@@ -168,3 +168,9 @@ textarea.source:focus { outline: none; border-color: var(--soft); }
 
 /* Source beside a picture is no taller than the picture needs it to be. */
 .beside pre.source { max-height: 40rem; overflow: auto; }
+
+/* The derivative page. */
+.choices .gap { flex: 0 0 0.6rem; }
+.pixels .wanted { fill: none; stroke: var(--soft); stroke-width: 0.12; stroke-dasharray: 0.35 0.25; }
+button.act { justify-self: start; margin-top: 0.4rem; padding: 0.5rem 0.9rem; border: 1px solid var(--ink); border-radius: 6px; background: var(--ink); color: var(--paper); cursor: pointer; font: 0.9rem/1.2 system-ui, sans-serif; }
+button.act:hover { background: var(--accent); border-color: var(--accent); }

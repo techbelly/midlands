@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Derivative · midlands</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- top -->
+<article>
+<h1>What nobody wrote</h1>
+<p class="lede">Here the rasterizer has been compiled as its own derivative. Every pixel comes back with its cover and with how that cover would change if a point of the curve moved. Choose a point and a direction; drag the curve.</p>
+
+<div class="figure" data-figure="Derivative" data-nile="gezira/types.nl gezira/bezier.nl gezira/rasterize.nl gezira/texture.nl roda/rasterize-parallel.nl roda/rasterize-exact.nl"></div>
+
+<h2>What to notice</h2>
+<ul>
+<li>One colour marks the pixels that would gain cover, the other those that would lose it. Only the edge is coloured: move a point and the middle stays as full as it was.</li>
+<li>Nobody differentiated the rasterizer. The compiler knows the rule for a sum and the rule for a product, as on <a href="meaning.html">the meaning page</a>, and applies them to every line of the Nile. The Nile is not touched.</li>
+<li>Added up over the picture, the pixels' slopes say how the area changes, and that can be checked against the curve's formula. With roda's exact rasterizer the two agree. Choose gezira's and they do not: it nudges its cuts onto the pixel grid, so its picture changes in small steps and the slope of a step is not the slope of the hill. Nothing showed that until its derivative was taken.</li>
+<li>A slope is something to follow. <i>Find the grey shape</i> moves the three points, a little at a time, towards whatever makes this picture more like that one. Try it with each rasterizer.</li>
+</ul>
+
+<h2>Further</h2>
+<p>The notebook has this at full size: <a href="notebook/derivative.html">a circle of thirty-two points finds a letter</a>, and <a href="notebook/hinting.html">a paragraph of small text finds the pixel grid</a>, its stems coming to rest on pixel lines without anything saying what a stem is.</p>
+
+<p class="next">Back to <a href="index.html">the beginning</a>.</p>
+</article>
+<!-- foot -->
+<script src="figures.js"></script>
+<script src="start.js"></script>
+</body>
+</html>
