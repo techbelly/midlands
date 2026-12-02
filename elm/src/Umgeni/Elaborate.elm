@@ -22,6 +22,7 @@ import Nile.Decode
 import Nile.Encode
 import Set exposing (Set)
 import Umgeni.Ir as Ir
+import Umgeni.Ir.Read as Read
 import Umgeni.Meaning as Meaning exposing (OpEntry)
 import Umgeni.Shape as Shape exposing (ParamGroup, Shape(..), Stream)
 import Umgeni.Staged as Staged exposing (Semantics, Staging, V)
@@ -709,7 +710,7 @@ elabPipeline loaded p elems =
                                     Shape.paramEnv groups (\shape at -> Shape.fromSlots shape "param" at)
                             in
                             call loaded.pipelines "pipeline" [ Str p.name, List (List.map Nile.Encode.pipelineElem elems), Rec (Dict.fromList params), Rec Dict.empty, Shape.encode stream.input ]
-                                |> Result.andThen (\made -> Result.mapError Broken (Ir.decodeStages (field "stages" made)))
+                                |> Result.andThen (\made -> Result.mapError Broken (Read.stages (field "stages" made)))
                                 |> Result.map (\stages -> { name = p.name, paramWidth = width, stages = stages })
                         )
             )

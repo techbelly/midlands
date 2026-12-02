@@ -13,6 +13,7 @@ and what it makes of a kernel that way.
 import Dict
 import Mooi exposing (Error(..), M, Value(..), andThen, succeed)
 import Set exposing (Set)
+import Umgeni.Ir.Read as Read
 import Umgeni.Ir as Ir
 import Umgeni.Meaning as Meaning exposing (Domain, ProgramInfo)
 import Umgeni.Shape as Shape exposing (ParamGroup, Stream)
@@ -46,7 +47,7 @@ run m =
 
 node : String -> List ( String, V ) -> V
 node k fields =
-    Rec (Dict.fromList (( "k", Str k ) :: fields))
+    Rec (Dict.fromList (( "kind", Str k ) :: fields))
 
 
 
@@ -214,10 +215,10 @@ stageKernel semantics context access =
                             , access = access
                             }
                         )
-                        (List.foldr (\x rest -> Result.map2 (::) (Ir.decodeExpr x) rest) (Ok []) parts.initial)
-                        (Ir.decodeStmts parts.prologue)
-                        (Ir.decodeStmts parts.body)
-                        (Ir.decodeStmts parts.flush)
+                        (List.foldr (\x rest -> Result.map2 (::) (Read.expr x) rest) (Ok []) parts.initial)
+                        (Read.stmts parts.prologue)
+                        (Read.stmts parts.body)
+                        (Read.stmts parts.flush)
                     )
             )
 
@@ -235,7 +236,7 @@ stageGenerator semantics context =
             Rec (Dict.fromList [ ( "input", Shape.encode context.stream.input ), ( "output", Shape.encode context.stream.output ), ( "flush", Bool True ) ])
     in
     run (recording (Meaning.call semantics "execs" [ io, context.prologue, Rec (Dict.fromList params) ]))
-        |> Result.andThen (\stmts -> decoded (Ir.decodeStmts stmts))
+        |> Result.andThen (\stmts -> decoded (Read.stmts stmts))
         |> Result.map (\body -> { name = context.name, paramWidth = paramWidth, body = body })
 
 

@@ -27,12 +27,12 @@ stages c [] s             = {stages: [], output: s.shape}
 stages c [el, ...rest] s  = let r = stage c el s, more = stages c rest r.stream
                             in {stages: r.stages ++ more.stages, output: more.output}
 
-stage c identityPipeline{} s   = {stages: [{k: "identity"}], stream: s}
+stage c identityPipeline{} s   = {stages: [identity{}], stream: s}
 stage c groupBy{keys, stable} s =
-  {stages: [{k: "groupBy", keyIndexes: map (\k -> P.realField s.shape k "GroupBy key") keys, stable: stable}],
+  {stages: [groupBy{keyIndexes: map (\k -> P.realField s.shape k "GroupBy key") keys, stable: stable}],
    stream: {shape: s.shape, unordered: not stable}}
 stage c reduceBy{keys, fields} s =
-  {stages: [{k: "reduceBy", width: width s.shape,
+  {stages: [reduceBy{width: width s.shape,
              keyIndexes: map (\k -> (P.field s.shape k).offset) keys, fields: map (reduction c s) fields}],
    stream: {shape: s.shape, unordered: false}}
 stage c stageRef{name} s        = named c name [] s
@@ -40,7 +40,7 @@ stage c stageApp{name, args} s  = named c name args s
 
 -- A reduced field: combined by its operator, a scalar expression over the
 -- two values being combined (#ra, #rb): locals the back end names.
-local n = scalar {k: "local", name: n}
+local n = scalar local{name: n}
 reduction c s f
   | s.unordered && not (commutative f.op) =
       fail (fmt "ReduceBy in '%' uses '%', not known to be commutative, on unordered groups; use 'GroupBy stable (…)'" [c.who, f.op])
@@ -61,9 +61,9 @@ ordered c what s
 -- parameter, a template, or a plain process. Every one but SortBy reads
 -- tokens in arrival order, so each checks `ordered` before building its
 -- stage (`;` runs the check, which fails or passes, then the right side).
-named c "SortBy" [offset{field}] s = {stages: [{k: "sortBy", keyIndexes: [(P.field s.shape field).offset]}], stream: s}
+named c "SortBy" [offset{field}] s = {stages: [sortBy{keyIndexes: [(P.field s.shape field).offset]}], stream: s}
 named c "SortBy" args s  = fail (fmt "SortBy in '%' expects a single @field key" [c.who])
-named c "Reverse" args s = ordered c "Reverse" s; {stages: [{k: "reverse"}], stream: s}
+named c "Reverse" args s = ordered c "Reverse" s; {stages: [reverse{}], stream: s}
 named c "DupCat" args s  = ordered c "DupCat" s; dupCat c (branches c "DupCat" args s)
 named c "DupZip" args s  = ordered c "DupZip" s; dupZip (branches c "DupZip" args s)
 named c name args s
@@ -72,18 +72,18 @@ named c name args s
   | not (P.known name)              = fail (fmt "pipeline '%' references unknown process '%'" [c.who, name])
   | P.stream name == null           = fail (fmt "pipeline stage '%' is not a plain stream" [name])
   | otherwise                       = ordered c name s;
-                                      {stages: [{k: "stage", name: name, args: map (argument c name) args}],
+                                      {stages: [stage{name: name, args: map (argument c name) args}],
                                        stream: {shape: (P.stream name).output, unordered: false}}
 
 -- DupCat: both branches' output, the first's then the second's, so they
 -- must agree. DupZip: the two outputs paired.
 dupCat c [a, b]
   | width a.output != width b.output = fail (fmt "DupCat in '%' takes two pipelines with the same output type" [c.who])
-  | otherwise                        = {stages: [{k: "dupCat", branches: [a.stages, b.stages]}],
+  | otherwise                        = {stages: [dupCat{branches: [a.stages, b.stages]}],
                                         stream: {shape: a.output, unordered: false}}
-dupZip [a, b]   = {stages: [{k: "dupZip", branches: [a.stages, b.stages]}],
+dupZip [a, b]   = {stages: [dupZip{branches: [a.stages, b.stages]}],
                    stream: {shape: pairOf a.output b.output, unordered: false}}
-pairOf x y      = {k: "record", name: null, fields: [{name: null, shape: x}, {name: null, shape: y}]}
+pairOf x y      = record{name: null, fields: [{name: null, shape: x}, {name: null, shape: y}]}
 
 -- A process-typed parameter: its argument's pipeline, spliced in, in the
 -- scope the argument was written in.

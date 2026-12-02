@@ -114,7 +114,7 @@ const CALLS = [
   ['field', [null], {"broken": "Mooi: '.f' of null"}],
   ['isNull', [null], {"value": true}],
   ['isNull', [0], {"value": false}],
-  ['tagK', [{ k: 'scalar', expr: 9 }], {"value": 9}],
+  ['tagK', [{ kind: 'scalar', expr: 9 }], {"value": 9}],
   ['once', [], {"value": 1}],
   ['once', [], {"value": 1}],
   ['viaAddTo', [1], {"value": 5}],

@@ -26,6 +26,7 @@ import Umgeni.Gpu.Sink
 import Umgeni.Gpu.Wire
 import Umgeni.Gpu.Texture
 import Umgeni.Ir
+import Umgeni.Ir.Wire
 import Umgeni.Run
 
 
@@ -382,7 +383,7 @@ encode said =
 
         Elaborated { ir, unsupported, templates } ->
             E.object
-                [ ( "ir", Mooi.Json.encode (Umgeni.Ir.encodeModule ir) )
+                [ ( "ir", Umgeni.Ir.Wire.module_ ir )
                 , ( "unsupported", E.list refusal unsupported )
                 , ( "templates", E.list E.string templates )
                 ]
@@ -393,7 +394,7 @@ encode said =
         Compiled { source, ir, unsupported, templates, modules } ->
             E.object
                 [ ( "source", E.string source )
-                , ( "ir", Mooi.Json.encode (Umgeni.Ir.encodeModule ir) )
+                , ( "ir", Umgeni.Ir.Wire.module_ ir )
                 , ( "unsupported", E.list refusal unsupported )
                 , ( "templates", E.list E.string templates )
                 , ( "modules", E.list (\m -> Mooi.Json.encode (Nile.Encode.module_ m)) modules )

@@ -67,11 +67,11 @@ encode : Shape -> Value s
 encode shape =
     case shape of
         Real ->
-            record [ ( "k", Str "real" ) ]
+            record [ ( "kind", Str "real" ) ]
 
         Record name fields ->
             record
-                [ ( "k", Str "record" )
+                [ ( "kind", Str "record" )
                 , ( "name", text name )
                 , ( "fields", List (List.map (\f -> record [ ( "name", text f.name ), ( "shape", encode f.shape ) ]) fields) )
                 ]
@@ -81,7 +81,7 @@ decode : Value s -> Maybe Shape
 decode v =
     case v of
         Rec has ->
-            case Dict.get "k" has of
+            case Dict.get "kind" has of
                 Just (Str "real") ->
                     Just Real
 
@@ -206,11 +206,11 @@ fromSlots : Shape -> String -> Int -> Value s
 fromSlots shape kind base =
     case shape of
         Real ->
-            record [ ( "k", Str "scalar" ), ( "expr", record [ ( "k", Str kind ), ( "index", Num (toFloat base) ) ] ) ]
+            record [ ( "kind", Str "scalar" ), ( "expr", record [ ( "kind", Str kind ), ( "index", Num (toFloat base) ) ] ) ]
 
         Record _ fields ->
             record
-                [ ( "k", Str "agg" )
+                [ ( "kind", Str "agg" )
                 , ( "shape", encode shape )
                 , ( "parts"
                   , List
@@ -229,11 +229,11 @@ fromScalars : Shape -> List (Value s) -> Value s
 fromScalars shape scalars =
     case shape of
         Real ->
-            record [ ( "k", Str "scalar" ), ( "expr", Maybe.withDefault Null (List.head scalars) ) ]
+            record [ ( "kind", Str "scalar" ), ( "expr", Maybe.withDefault Null (List.head scalars) ) ]
 
         Record _ fields ->
             record
-                [ ( "k", Str "agg" )
+                [ ( "kind", Str "agg" )
                 , ( "shape", encode shape )
                 , ( "parts"
                   , List

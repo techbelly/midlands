@@ -258,7 +258,8 @@ toStr v =
             "function"
 
 
-{-| A node's tag: `kind` in a syntax tree, `k` in the host's own values.
+{-| What kind of node a value is, if it is one: a node is a record with a
+`kind`.
 -}
 tagOf : Value s -> Maybe String
 tagOf v =
@@ -269,12 +270,7 @@ tagOf v =
                     Just tag
 
                 _ ->
-                    case Dict.get "k" fields of
-                        Just (Str tag) ->
-                            Just tag
-
-                        _ ->
-                            Nothing
+                    Nothing
 
         _ ->
             Nothing
@@ -602,12 +598,7 @@ tagged name fields =
             tag == name
 
         _ ->
-            case Dict.get "k" fields of
-                Just (Str tag) ->
-                    tag == name
-
-                _ ->
-                    False
+            False
 
 
 literal : Lit -> Value s
