@@ -1,79 +1,97 @@
--- The value algebra: Nile values are trees with scalars at the leaves; a
--- shape is a tree's skeleton. Operators are defined on scalars and lifted:
--- a scalar broadcasts against a record, records of one shape zip.
+-- Values.
+--
+-- A Nile value is a tree with scalars at its leaves: a Real is one scalar,
+-- a Point is two, a Bezier is three Points. A shape is a tree's skeleton,
+-- the tree without its scalars. An operator is defined on scalars and
+-- lifted: a scalar spreads over a record, and records of one shape go
+-- together part by part.
+--
+-- What a scalar is, these equations do not say. It is whatever the reader
+-- (D, in nile.mooi) makes of a number: a number, or the expression that
+-- will work one out.
 
-scalar x       = scalar{expr: x}
-agg sh parts   = agg{shape: sh, parts: parts}
-s v            = v.expr
+scalar x          = scalar{expr: x}
+agg shape parts   = agg{shape: shape, parts: parts}
+bare value        = value.expr
 
 width real{}         = 1
-width record{fields} = sum (map (\f -> width f.shape) fields)
+width record{fields} = fields |> map (\field -> width field.shape) |> sum
 
-shapeOf scalar{}     = R
-shapeOf agg{shape}   = shape
+shapeOf scalar{}   = R
+shapeOf agg{shape} = shape
 
-leaves scalar{expr}  = [expr]
-leaves agg{parts}    = concatMap leaves parts
+leaves scalar{expr} = [expr]
+leaves agg{parts}   = concatMap leaves parts
 
--- The tree of a shape whose leaves are xs, in order.
-tree real{} xs          = scalar (head xs)
-tree sh xs              = agg sh (chunks sh.fields xs)
-chunks [] xs            = []
-chunks [f, ...fs] xs    = [tree f.shape (take (width f.shape) xs)] ++ chunks fs (drop (width f.shape) xs)
+-- The tree of a shape, given its leaves in order.
+tree real{} scalars = scalar (head scalars)
+tree shape scalars  = agg shape (chunks shape.fields scalars)
+chunks [] scalars                 = []
+chunks [field, ...fields] scalars =
+  let own = width field.shape
+  in [tree field.shape (take own scalars)] ++ chunks fields (drop own scalars)
 
-tuple parts = agg record{name: null, fields: map (\p -> {name: null, shape: shapeOf p}) parts} parts
+tuple parts = agg record{name: null, fields: map (\part -> {name: null, shape: shapeOf part}) parts} parts
 
--- A scalar fills any shape; a record fits a shape of the same arity, field
--- by field. (null: it does not fit.)
-fit v@scalar{} real{} = v
-fit v@scalar{} sh     = agg sh (map (\f -> fit v f.shape) sh.fields)
-fit v real{}          = null
-fit v sh
-  | length v.parts != length sh.fields = null
-  | otherwise = let fs = zipWith (\p f -> fit p f.shape) v.parts sh.fields
-                in if all (\x -> x != null) fs then agg sh fs else null
+-- A value made to fit a shape, or null if it does not. A scalar fills any
+-- shape. A record fits a shape with as many fields, field by field.
+fit value@scalar{} real{} = value
+fit value@scalar{} shape  = agg shape (map (\field -> fit value field.shape) shape.fields)
+fit value real{}          = null
+fit value shape
+  | length value.parts != length shape.fields = null
+  | otherwise =
+      let parts = zipWith (\part field -> fit part field.shape) value.parts shape.fields
+      in if all present parts then agg shape parts else null
 
--- A value fitted to a shape, or the failure named; and its leaves.
-fitted v sh msg   = must (fit v sh) msg
-fitLeaves v sh msg = leaves (fitted v sh msg)
+present x = x != null
 
--- Apply f to arguments fitted to its parameter shapes, or — when some
--- argument is a bigger record — componentwise over that record's shape.
+-- A value fitted to a shape, or the program refused with a message; and
+-- that value's leaves.
+fitted value shape message    = must (fit value shape) message
+fitLeaves value shape message = leaves (fitted value shape message)
+
+-- A function applied to arguments fitted to its parameters' shapes. If an
+-- argument is a bigger record than its parameter, the function is applied
+-- to each part of that record in turn, and the answers are a record again:
+-- that is how `A + 1` and `A ~ B` work on Points.
 lift shapes f args =
-  let fs = zipWith fit args shapes
-  in if all (\x -> x != null) fs then f fs else liftOver shapes f args fs
+  let fits = zipWith fit args shapes
+  in if all present fits then f fits else liftOver shapes f args fits
 
--- The arguments that did not fit (the misfits) must share one record
--- shape; component i of the result applies f with each misfit replaced
--- by its component i.
-liftOver shapes f args fs =
-  let misfits = compact (zipWith (\a x -> if x == null then a else null) args fs),
-      sh      = liftShape misfits,
-      argsAt  = \i -> zipWith (\a x -> if x == null then component a i else a) args fs
-  in agg sh (map (\i -> lift shapes f (argsAt i)) (indices sh.fields))
+-- The arguments that did not fit (the misfits) must all be records of one
+-- shape. Part i of the answer is f applied with each misfit replaced by
+-- its part i.
+liftOver shapes f args fits =
+  let misfits = compact (zipWith (\arg itsFit -> if itsFit == null then arg else null) args fits),
+      shape   = liftShape misfits,
+      argsAt  = \i -> zipWith (\arg itsFit -> if itsFit == null then component arg i else arg) args fits
+  in agg shape (map (\i -> lift shapes f (argsAt i)) (indices shape.fields))
 
-liftShape [scalar{}, ...rest] = fail "operator argument does not fit its parameter"
-liftShape [a, ...rest]
-  | any (\b -> not (sameShape (shapeOf b) a.shape)) rest = fail "cannot lift an operator across different record shapes"
-  | otherwise                                            = a.shape
+liftShape [scalar{}, ...others] = fail "operator argument does not fit its parameter"
+liftShape [first, ...others]
+  | any (\other -> not (sameShape (shapeOf other) first.shape)) others = fail "cannot lift an operator across different record shapes"
+  | otherwise                                                          = first.shape
 
-component v@scalar{} i = v
-component v i          = at v.parts i
+component value@scalar{} i = value
+component value i          = at value.parts i
 
 sameShape real{} real{}                       = true
 sameShape record{fields: a} record{fields: b} = length a == length b && all id (zipWith (\x y -> sameShape x.shape y.shape) a b)
 sameShape _ _                                 = false
 
-part scalar{} f = fail (fmt "field '.%' on a scalar" [f])
-part v f
-  | fieldIndex v f == null = fail (fmt "no field '.%'" [f])
-  | otherwise              = at v.parts (fieldIndex v f)
-fieldIndex v f = indexOf f (map (\x -> x.name) v.shape.fields)
+-- A field of a record, by name.
+part scalar{} name = fail (fmt "field '.%' on a scalar" [name])
+part value name
+  | fieldIndex value name == null = fail (fmt "no field '.%'" [name])
+  | otherwise                     = at value.parts (fieldIndex value name)
+fieldIndex value name = indexOf name (map (\field -> field.name) value.shape.fields)
 
--- Take a value apart by a (possibly nested) tuple pattern.
-destructure varPat{name} v        = [[name, v]]
-destructure wildcardPat{} v       = []
-destructure tuplePat{} scalar{}   = fail "cannot destructure a Real"
-destructure tuplePat{elements} v
-  | length elements != length v.parts = fail "pattern binds the wrong number of components"
-  | otherwise                         = concat (zipWith destructure elements v.parts)
+-- A value taken apart by a pattern (which may have patterns inside it):
+-- each name the pattern binds, with what it is bound to.
+destructure varPat{name} value      = [[name, value]]
+destructure wildcardPat{} value     = []
+destructure tuplePat{} scalar{}     = fail "cannot destructure a Real"
+destructure tuplePat{elements} value
+  | length elements != length value.parts = fail "pattern binds the wrong number of components"
+  | otherwise                             = concat (zipWith destructure elements value.parts)

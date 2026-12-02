@@ -1,3 +1,6 @@
+// Mooi's grammar, written out in Ohm's notation (https://ohmjs.org). It is
+// an account of the syntax to read, and what the parser in Elm
+// (src/Mooi/Parse.elm) follows; nothing runs it.
 Mooi {
   // A program is equations, one definition per paragraph: the preprocessor
   // puts the separator ¶ before every line that starts at column 0.
@@ -18,6 +21,7 @@ Mooi {
       | string                                             -- str
       | literal                                            -- lit
       | ident                                              -- var
+      | "(" ")"                                            -- nothing
       | "(" Pat ")"                                        -- paren
   FieldPat = name ":" Pat   -- rename
            | name           -- same
@@ -27,8 +31,12 @@ Mooi {
        | "if" Expr "then" Expr "else" Expr                 -- if
        | Seq
   Binding = Pat "=" Expr
-  Seq = Seq ";" Coal   -- seq
-      | Coal
+  Seq = Seq ";" Pipe   -- seq
+      | Pipe
+  // x |> f is f x. What follows an operator may also be a lambda, a let
+  // or an if, which then runs to the end of the expression.
+  Pipe = Pipe "|>" Coal  -- pipe
+       | Coal
   Coal = Coal "??" Or  -- coal
        | Or
   Or = Or "||" And     -- or
@@ -50,7 +58,8 @@ Mooi {
       | Post
   Post = Post "." name -- field
        | Atom
-  Atom = "(" Expr ")"                          -- paren
+  Atom = "(" ")"                               -- nothing
+       | "(" Expr ")"                          -- paren
        | "[" ListOf<Expr, ","> "]"             -- list
        | nodeOpen ListOf<FieldInit, ","> "}"   -- node
        | "{" ListOf<FieldInit, ","> "}"        -- record
@@ -66,9 +75,9 @@ Mooi {
   ident = ~keyword name
   name = (letter | "_") (alnum | "_" | "'")*
   keyword = ("let" | "in" | "if" | "then" | "else" | literal) ~(alnum | "_" | "'")
-  // The language's own values: the one missing value under two names
-  // (null, and unit for "nothing to pass"), and the booleans.
-  literal = ("null" | "unit" | "true" | "false") ~(alnum | "_" | "'")
+  // The language's own values: the one missing value (null, also written
+  // () where it is "nothing to pass"), and the booleans.
+  literal = ("null" | "true" | "false") ~(alnum | "_" | "'")
   number = digit+ ("." digit+)?
   string = "\"" (~"\"" any)* "\""
   space += comment

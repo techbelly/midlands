@@ -61,7 +61,7 @@ type alias Cell s =
 
 
 {-| The domain as the equations call it: `D.num`, `D.emit`,
-`(D.state i).get unit`.
+`(D.state i).get ()`.
 -}
 asValue : Domain s -> Value s
 asValue domain =

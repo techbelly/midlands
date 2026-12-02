@@ -55,7 +55,7 @@ field r      = r.f
 isNull null  = true
 isNull _     = false
 tagK scalar{expr} = expr
-once         = tick unit
+once         = tick ()
 addTo n      = \\x -> x + n
 viaAddTo x   = twice (addTo 2) x
 
@@ -67,7 +67,7 @@ lists xs = { doubled: map (\\x -> x * 2) xs, numbered: mapi (\\x i -> [i, x]) xs
            , len: length xs, head: head xs, third: at xs 2, sum: sum xs, upTo: range 3, has: member 2 xs, lacks: member 7 xs
            , where: indexOf 3 xs, nowhere: indexOf 7 xs, negated: not (head xs), same: id xs }
 logic a b = { or: a || b, and: a && b, eq: a == b, ne: a != b }
-effects xs = each (\\x -> tick unit) xs; eachi (\\x i -> tick unit) xs; tick unit
+effects xs = each (\\x -> tick ()) xs; eachi (\\x i -> tick ()) xs; tick ()
 `;
 
 const num = (value) => ({ kind: 'num', value });

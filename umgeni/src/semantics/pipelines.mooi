@@ -1,132 +1,146 @@
--- The meaning of a pipeline: its stages, each over the stream the one
--- before it leaves. A stream between stages is its shape, and whether its
--- order is known: GroupBy promises key order only, so after it, until a
--- ReduceBy has made each key one token, only a stage that does not read
--- tokens in arrival order may follow (a ReduceBy by commutative operators).
--- That is what licenses a parallel back end to accumulate in any order.
+-- What a pipeline means: its stages, each over the stream the one before
+-- it leaves.
 --
--- A stage is a kernel, a builtin that needs the whole stream (SortBy,
--- Reverse, DupCat, DupZip), a process-typed parameter (spliced in from the
--- closure its argument made), or a template (a process with process-typed
--- parameters, instantiated here: no process is a value at run time).
+-- A stream between two stages is its shape, and whether its order is
+-- known. GroupBy promises only that equal keys come together. So after
+-- it, until a ReduceBy has made each group one token, the only stage that
+-- may follow is one that does not care what order tokens arrive in: a
+-- ReduceBy by operators that commute. That is what lets a parallel back
+-- end add things up in any order.
 --
--- The host supplies: P.field (a field's offset and shape in a shape),
--- P.realField (the offset of a field that must be a Real),
--- P.expr (an argument, staged), P.type, P.stream (a process's stream types,
--- or null; P.known says whether the name exists), P.template (a template's
--- parameters and the pipeline that is its body, or null), P.isStream (a type names a process type), and the
--- environments: empty, bind, lookupProc, bindProc. Values come from
+-- A stage is a kernel; a builtin that needs the whole stream (SortBy,
+-- Reverse, DupCat, DupZip); a parameter that is a process (spliced in,
+-- from the closure its argument made); or a template (a process with
+-- process parameters, written out here with them filled in: no process is
+-- a value when the program runs).
+--
+-- From the host:
+--   P.field, P.realField   a field's offset and shape in a shape; the
+--                          offset of a field that must be a Real
+--   P.expr                 an argument's value, read with symbols
+--   P.type, P.isStream     a type; whether it names a process type
+--   P.stream, P.known      a process's stream types (or null); whether
+--                          the name exists at all
+--   P.template             a template's parameters and the pipeline that
+--                          is its body (or null)
+-- and the environments: empty, bind, lookupProc, bindProc. Values are in
 -- values.mooi, loaded with this file.
 
--- A context: the pipeline being defined (for messages), the values its
--- parameters are bound to, and its process-typed parameters' closures.
-pipeline who elems ρ procs input = stages (context who ρ procs) elems {shape: input, unordered: false}
-context who env procs = {who: who, env: env, procs: procs}
+-- A scope is where a pipeline is being read: the pipeline being defined
+-- (for messages), what its parameters are bound to, and the closures of
+-- its process parameters.
+pipeline who elements ρ procs input = stages (scope who ρ procs) elements {shape: input, unordered: false}
+scope who env procs = {who: who, env: env, procs: procs}
 
-stages c [] s             = {stages: [], output: s.shape}
-stages c [el, ...rest] s  = let r = stage c el s, more = stages c rest r.stream
-                            in {stages: r.stages ++ more.stages, output: more.output}
+stages here [] stream                 = {stages: [], output: stream.shape}
+stages here [element, ...rest] stream =
+  let first = stage here element stream,
+      more  = stages here rest first.stream
+  in {stages: first.stages ++ more.stages, output: more.output}
 
-stage c identityPipeline{} s   = {stages: [identity{}], stream: s}
-stage c groupBy{keys, stable} s =
-  {stages: [groupBy{keyIndexes: map (\k -> P.realField s.shape k "GroupBy key") keys, stable: stable}],
-   stream: {shape: s.shape, unordered: not stable}}
-stage c reduceBy{keys, fields} s =
-  {stages: [reduceBy{width: width s.shape,
-             keyIndexes: map (\k -> (P.field s.shape k).offset) keys, fields: map (reduction c s) fields}],
-   stream: {shape: s.shape, unordered: false}}
-stage c stageRef{name} s        = named c name [] s
-stage c stageApp{name, args} s  = named c name args s
+stage here identityPipeline{} stream    = {stages: [identity{}], stream: stream}
+stage here groupBy{keys, stable} stream =
+  {stages: [groupBy{keyIndexes: map (\key -> P.realField stream.shape key "GroupBy key") keys, stable: stable}],
+   stream: {shape: stream.shape, unordered: not stable}}
+stage here reduceBy{keys, fields} stream =
+  {stages: [reduceBy{width: width stream.shape,
+                     keyIndexes: map (\key -> (P.field stream.shape key).offset) keys,
+                     fields: map (reduction here stream) fields}],
+   stream: {shape: stream.shape, unordered: false}}
+stage here stageRef{name} stream       = named here name [] stream
+stage here stageApp{name, args} stream = named here name args stream
 
--- A reduced field: combined by its operator, a scalar expression over the
--- two values being combined (#ra, #rb): locals the back end names.
-local n = scalar local{name: n}
-reduction c s f
-  | s.unordered && not (commutative f.op) =
-      fail (fmt "ReduceBy in '%' uses '%', not known to be commutative, on unordered groups; use 'GroupBy stable (…)'" [c.who, f.op])
+-- A reduced field is combined by its operator: a scalar expression over
+-- the two values being combined, #ra and #rb, which the back end names.
+local name = scalar local{name: name}
+reduction here stream field
+  | stream.unordered && not (commutative field.op) =
+      fail (fmt "ReduceBy in '%' uses '%', not known to be commutative, on unordered groups; use 'GroupBy stable (…)'" [here.who, field.op])
   | otherwise =
       let operands = bind (bind empty "#ra" (local "#ra")) "#rb" (local "#rb")
-      in combined s f (P.expr binOp{op: f.op, left: var{name: "#ra"}, right: var{name: "#rb"}} operands)
-combined s f scalar{expr} = {index: P.realField s.shape f.name "ReduceBy field", op: expr}
-combined s f _            = fail (fmt "ReduceBy operator '%' must combine Reals" [f.op])
+      in combined stream field (P.expr binOp{op: field.op, left: var{name: "#ra"}, right: var{name: "#rb"}} operands)
+combined stream field scalar{expr} = {index: P.realField stream.shape field.name "ReduceBy field", op: expr}
+combined stream field _            = fail (fmt "ReduceBy operator '%' must combine Reals" [field.op])
 
 commutative op = member op ["+", "×", "◁", "▷", "∧", "∨"]
 
--- A stage that reads tokens in arrival order may not follow unordered groups.
-ordered c what s
-  | s.unordered = fail (fmt "'%' in '%' consumes tokens in arrival order after a non-stable GroupBy; use 'GroupBy stable (…)' or reduce the groups first" [what, c.who])
-  | otherwise   = unit
+-- A stage that reads tokens in the order they arrive may not follow
+-- unordered groups.
+ordered here what stream
+  | stream.unordered = fail (fmt "'%' in '%' consumes tokens in arrival order after a non-stable GroupBy; use 'GroupBy stable (…)' or reduce the groups first" [what, here.who])
+  | otherwise        = ()
 
--- A named stage: a builtin that needs the whole stream, a process-typed
+-- A stage by name: a builtin that needs the whole stream, a process
 -- parameter, a template, or a plain process. Every one but SortBy reads
--- tokens in arrival order, so each checks `ordered` before building its
--- stage (`;` runs the check, which fails or passes, then the right side).
-named c "SortBy" [offset{field}] s = {stages: [sortBy{keyIndexes: [(P.field s.shape field).offset]}], stream: s}
-named c "SortBy" args s  = fail (fmt "SortBy in '%' expects a single @field key" [c.who])
-named c "Reverse" args s = ordered c "Reverse" s; {stages: [reverse{}], stream: s}
-named c "DupCat" args s  = ordered c "DupCat" s; dupCat c (branches c "DupCat" args s)
-named c "DupZip" args s  = ordered c "DupZip" s; dupZip (branches c "DupZip" args s)
-named c name args s
-  | lookupProc c.procs name != null = parameter c name args s
-  | P.template name != null         = ordered c name s; spliced (instantiate c (P.template name) args s)
-  | not (P.known name)              = fail (fmt "pipeline '%' references unknown process '%'" [c.who, name])
-  | P.stream name == null           = fail (fmt "pipeline stage '%' is not a plain stream" [name])
-  | otherwise                       = ordered c name s;
-                                      {stages: [stage{name: name, args: map (argument c name) args}],
-                                       stream: {shape: (P.stream name).output, unordered: false}}
+-- tokens in the order they arrive, so each checks `ordered` before it
+-- makes its stage (`;` does the check, which refuses or passes, and then
+-- gives what is on its right).
+named here "SortBy" [offset{field}] stream = {stages: [sortBy{keyIndexes: [(P.field stream.shape field).offset]}], stream: stream}
+named here "SortBy" args stream  = fail (fmt "SortBy in '%' expects a single @field key" [here.who])
+named here "Reverse" args stream = ordered here "Reverse" stream; {stages: [reverse{}], stream: stream}
+named here "DupCat" args stream  = ordered here "DupCat" stream; dupCat here (branches here "DupCat" args stream)
+named here "DupZip" args stream  = ordered here "DupZip" stream; dupZip (branches here "DupZip" args stream)
+named here name args stream
+  | lookupProc here.procs name != null = parameter here name args stream
+  | P.template name != null            = ordered here name stream; spliced (instantiate here (P.template name) args stream)
+  | not (P.known name)                 = fail (fmt "pipeline '%' references unknown process '%'" [here.who, name])
+  | P.stream name == null              = fail (fmt "pipeline stage '%' is not a plain stream" [name])
+  | otherwise                          = ordered here name stream;
+                                         {stages: [stage{name: name, args: map (argument here name) args}],
+                                          stream: {shape: (P.stream name).output, unordered: false}}
 
--- DupCat: both branches' output, the first's then the second's, so they
--- must agree. DupZip: the two outputs paired.
-dupCat c [a, b]
-  | width a.output != width b.output = fail (fmt "DupCat in '%' takes two pipelines with the same output type" [c.who])
-  | otherwise                        = {stages: [dupCat{branches: [a.stages, b.stages]}],
-                                        stream: {shape: a.output, unordered: false}}
-dupZip [a, b]   = {stages: [dupZip{branches: [a.stages, b.stages]}],
-                   stream: {shape: pairOf a.output b.output, unordered: false}}
-pairOf x y      = record{name: null, fields: [{name: null, shape: x}, {name: null, shape: y}]}
+-- DupCat gives both branches' output, the first's and then the second's,
+-- so the two must be of one type. DupZip gives the two outputs paired.
+dupCat here [first, second]
+  | width first.output != width second.output = fail (fmt "DupCat in '%' takes two pipelines with the same output type" [here.who])
+  | otherwise                                 = {stages: [dupCat{branches: [first.stages, second.stages]}],
+                                                 stream: {shape: first.output, unordered: false}}
+dupZip [first, second] = {stages: [dupZip{branches: [first.stages, second.stages]}],
+                          stream: {shape: pairOf first.output second.output, unordered: false}}
+pairOf x y             = record{name: null, fields: [{name: null, shape: x}, {name: null, shape: y}]}
 
--- A process-typed parameter: its argument's pipeline, spliced in, in the
+-- A process parameter: its argument's pipeline, spliced in, read in the
 -- scope the argument was written in.
-parameter c name [] s   = ordered c name s;
-                          (let cl = lookupProc c.procs name
-                           in spliced (stages (context c.who cl.env cl.procs) cl.elems s))
-parameter c name args s = fail (fmt "process parameter '%' takes no arguments" [name])
+parameter here name [] stream   = ordered here name stream;
+                                  (let closure = lookupProc here.procs name
+                                   in spliced (stages (scope here.who closure.env closure.procs) closure.elems stream))
+parameter here name args stream = fail (fmt "process parameter '%' takes no arguments" [name])
 
-argument c name pipelineArg{} = higherOrder c name
-argument c name stageApp{}    = higherOrder c name
-argument c name a             = leaves (P.expr a c.env)
-higherOrder c name = fail (fmt "'%' passes a pipeline to '%'; higher-order arguments are not yet supported" [c.who, name])
+argument here name pipelineArg{} = higherOrder here name
+argument here name stageApp{}    = higherOrder here name
+argument here name arg           = leaves (P.expr arg here.env)
+higherOrder here name = fail (fmt "'%' passes a pipeline to '%'; higher-order arguments are not yet supported" [here.who, name])
 
--- A pipeline spliced in as stages: it leaves its output, in order.
-spliced r = {stages: r.stages, stream: {shape: r.output, unordered: false}}
+-- A pipeline spliced in, as stages: it leaves its output, in order.
+spliced made = {stages: made.stages, stream: {shape: made.output, unordered: false}}
 
--- Two pipeline arguments, each elaborated over the same input.
-branches c what [a, b] s = map (\p -> stages c (pipelineOf p what) s) [a, b]
-branches c what args s   = fail (fmt "% in '%' takes two pipelines" [what, c.who])
+-- Two arguments that are pipelines, each read over the same input.
+branches here what [first, second] stream = map (\arg -> stages here (pipelineOf arg what) stream) [first, second]
+branches here what args stream            = fail (fmt "% in '%' takes two pipelines" [what, here.who])
 
--- An argument as a pipeline: written out, a single application, or a name.
-pipelineOf pipelineArg{elements} w  = elements
-pipelineOf a@stageApp{} w           = [a]
-pipelineOf a@identityPipeline{} w   = [a]
-pipelineOf var{name} w              = [stageRef{name: name}]
-pipelineOf a w                      = fail (fmt "% expects a process here" [w])
+-- An argument as a pipeline: one written out, a single stage, or a name.
+pipelineOf pipelineArg{elements} what   = elements
+pipelineOf arg@stageApp{} what          = [arg]
+pipelineOf arg@identityPipeline{} what  = [arg]
+pipelineOf var{name} what               = [stageRef{name: name}]
+pipelineOf arg what                     = fail (fmt "% expects a process here" [what])
 
--- A template's body is a pipeline; its parameters are bound to the
--- arguments, a process argument as a closure over the caller's scope, a
--- value argument fitted to its type.
-instantiate c k args s
-  | k.pipeline == null =
-      fail (fmt "'%' takes a process parameter, so it must be a pipeline definition (⇒ …)" [k.name])
-  | length args != length (parameters k) =
-      fail (fmt "'%' takes % arguments, given %" [k.name, length (parameters k), length args])
+-- A template's body is a pipeline. Its parameters are bound to the
+-- arguments: an argument that is a process as a closure over the scope it
+-- was written in, an argument that is a value fitted to its type.
+instantiate here template args stream
+  | template.pipeline == null =
+      fail (fmt "'%' takes a process parameter, so it must be a pipeline definition (⇒ …)" [template.name])
+  | length args != length (parameters template) =
+      fail (fmt "'%' takes % arguments, given %" [template.name, length (parameters template), length args])
   | otherwise =
-      let callee = foldl (bindArg c k) {env: empty, procs: noProcs} (zip (parameters k) args)
-      in stages (context c.who callee.env callee.procs) k.pipeline s
-parameters k = concatMap (\g -> map (\n -> {name: n, type: g.type}) g.names) k.params
-bindArg c k acc [p, a]
-  | P.isStream p.type =
-      let closure = {elems: pipelineOf a (fmt "'%'" [k.name]), env: c.env, procs: c.procs}
-      in {...acc, procs: bindProc acc.procs p.name closure}
+      let inside = foldl (bindArg here template) {env: empty, procs: noProcs} (zip (parameters template) args)
+      in stages (scope here.who inside.env inside.procs) template.pipeline stream
+parameters template = concatMap (\group -> map (\name -> {name: name, type: group.type}) group.names) template.params
+bindArg here template inside [param, arg]
+  | P.isStream param.type =
+      let closure = {elems: pipelineOf arg (fmt "'%'" [template.name]), env: here.env, procs: here.procs}
+      in {...inside, procs: bindProc inside.procs param.name closure}
   | otherwise =
-      let value = fitted (P.expr a c.env) (P.type p.type) (fmt "argument '%' of '%' does not fit its parameter" [p.name, k.name])
-      in {...acc, env: bind acc.env p.name value}
+      let value = fitted (P.expr arg here.env) (P.type param.type) (fmt "argument '%' of '%' does not fit its parameter" [param.name, template.name])
+      in {...inside, env: bind inside.env param.name value}

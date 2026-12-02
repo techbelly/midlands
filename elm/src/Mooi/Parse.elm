@@ -1,7 +1,7 @@
 module Mooi.Parse exposing (parse)
 
-{-| Mooi's text as its definitions. The grammar is the one in
-mooi/src/mooi.ohm, read the same way: a line that starts at column 0 starts
+{-| Mooi's text as its definitions. The grammar is written out in
+mooi/grammar.ohm, and this reads text the same way: a line that starts at column 0 starts
 a definition, `--` starts a comment, a node is a name with `{` hard against
 it, and the operators bind in the order ; |> ?? || && comparisons ++ + - \* /
 with application tighter than all of them.
@@ -266,16 +266,13 @@ show t =
 
 keywords : List String
 keywords =
-    [ "let", "in", "if", "then", "else", "null", "unit", "true", "false" ]
+    [ "let", "in", "if", "then", "else", "null", "true", "false" ]
 
 
 literal : String -> Maybe Lit
 literal name =
     case name of
         "null" ->
-            Just LNull
-
-        "unit" ->
             Just LNull
 
         "true" ->
