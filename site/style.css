@@ -9,7 +9,7 @@
   --line: #dedad1;
   --panel: #f2efe7;
   --accent: #c2410c;
-  --screen: #ffffff;
+  --screen: #fdfcf9;
   --lit: #1f1d1a;
   --plus: #c2410c;
   --minus: #1d5fa8;
@@ -23,10 +23,15 @@
     --line: #37342e;
     --panel: #211f1c;
     --accent: #f0764a;
-    --screen: #0e0d0c;
-    --lit: #f4f1ea;
-    --plus: #f0764a;
-    --minus: #6aa9ec;
+  }
+
+  /* A picture of pixels is a sheet of paper whatever the page is: the
+     prose says a covered pixel is dark. */
+  .pixels {
+    --line: #dedad1;
+    --paper: #fbfaf7;
+    --soft: #6b665e;
+    --accent: #c2410c;
   }
 }
 

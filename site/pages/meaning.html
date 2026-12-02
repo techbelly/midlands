@@ -10,19 +10,19 @@
 <!-- top -->
 <article>
 <h1>One meaning, four readings</h1>
-<p class="lede">The first four equations on the left say what a sum of products means. They leave out what a number is and what adding does. Whoever fills that in decides what comes out.</p>
+<p class="lede">The first four equations here say what a sum of products means. They leave out what a number is and what adding does. Whoever fills that in decides what comes out.</p>
 
 <div class="figure" data-figure="Meaning" data-texts="mooi/arithmetic.mooi"></div>
 
 <h2>What to notice</h2>
 <ul>
-<li>The equations are the program. Change one on the left, say the rule for <code>mul</code> under <code>slopes</code>, and the answers change as you type.</li>
+<li>The equations are the program. Change one, say the rule for <code>mul</code> under <code>slopes</code>, and the answers change as you type.</li>
 <li><code>eval</code> is written once. An interpreter, a compiler, a derivative and a simplifier are each a handful of lines beside it, and none of them walks the tree again.</li>
 <li>The language the equations are in is Mooi. It has equations, patterns shaped like the tree they match, and little else.</li>
 </ul>
 
 <h2>Why it matters here</h2>
-<p>The compiler is built this way. <a href="meaning/nile.mooi">What a Nile kernel means</a> is about 180 lines of such equations. Read with numbers they are an interpreter, which the tests use to say what the right answer is. Read with symbols, what they leave behind is the compiler's intermediate code: the same equations are its front end. Read with a value and its slopes they give <a href="derivative.html">a rasterizer's derivative</a>, which nobody wrote.</p>
+<p>The compiler is built this way. <a href="meaning/nile.mooi">What a Nile kernel means</a> is about 180 lines of such equations. Read with numbers they are an interpreter, which the tests use to say what the right answer is. Read with symbols, what they leave behind is the compiler's intermediate code: the same equations are its front end. Read with pairs, a value and its slopes, they give <a href="derivative.html">a rasterizer's derivative</a>, which nobody wrote.</p>
 
 <p class="next">Next: <a href="machines.html">the same Nile on three machines</a>.</p>
 </article>
