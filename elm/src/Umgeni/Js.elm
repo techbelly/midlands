@@ -82,7 +82,7 @@ the source and the rest is JavaScript as before.
 import Json.Encode as E
 import Umgeni.CLike as CLike exposing (Dialect)
 import Umgeni.Ir as Ir exposing (Fused, FusedStage, Kernel, Module, Process(..), Run(..), ScalarExpr(..), Stage(..), Stmt(..))
-import Umgeni.Pass.Tail as Tail exposing (Shape(..))
+import Umgeni.Pass.Tail as Tail exposing (Looping(..))
 import Umgeni.Wasm as Wasm
 
 
@@ -401,7 +401,7 @@ runStage o j hasNext st =
             String.fromInt j
 
         shape =
-            shapeOf k
+            loopingOf k
 
         -- a stage that feeds reads its token from locals it can overwrite; one that does not, from its arguments
         inputs =
@@ -447,18 +447,18 @@ runStage o j hasNext st =
 {-| A prologue that feeds needs the list of tokens waiting, whatever the
 body does.
 -}
-shapeOf : Kernel -> Shape
-shapeOf k =
-    if Tail.shapeOf k.prologue /= Straight then
+loopingOf : Kernel -> Looping
+loopingOf k =
+    if Tail.looping k.prologue /= Straight then
         Worklist
 
     else
-        Tail.shapeOf k.body
+        Tail.looping k.body
 
 
 {-| The body as `stj(a0, …)`, in the stage's shape.
 -}
-body : Options -> Slots -> String -> Shape -> Bool -> List String -> Kernel -> List String
+body : Options -> Slots -> String -> Looping -> Bool -> List String -> Kernel -> List String
 body o env n shape seeded inputs k =
     let
         params =

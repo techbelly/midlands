@@ -3,6 +3,13 @@ module Umgeni.Gpu.Lower exposing (Options, Over(..), Pass, Plan, defaultStackCap
 {-| A fused pipeline for the GPU: a plan of compute passes, each a WGSL
 shader with the buffers it wants.
 
+This directory makes two things, and they are separate. A **plan** is a
+whole pipeline as passes (this module, with Umgeni.Gpu.Stage for the
+kernels of one pass and Umgeni.Gpu.Sink for where the last `>>` goes). A
+**texture** is one process from a point to a colour, written as a WGSL
+function for a fragment shader to call (Umgeni.Gpu.Texture). Both write
+statements through Umgeni.Gpu.Wgsl, and Umgeni.Gpu.Wire is a plan as JSON.
+
 The lowering walks the pipeline's runs once, knowing at each step how the
 stream stands on the GPU. There are two ways it can stand:
 

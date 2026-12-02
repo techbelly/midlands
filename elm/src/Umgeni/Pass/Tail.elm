@@ -1,4 +1,4 @@
-module Umgeni.Pass.Tail exposing (Shape(..), shapeOf, tail)
+module Umgeni.Pass.Tail exposing (Looping(..), looping, tail)
 
 {-| Tail feeds: a `<<` that is the last thing its token does.
 
@@ -41,14 +41,14 @@ mark stmts =
 loop over one token if every feed is a tail feed; and otherwise from a
 list of the tokens waiting.
 -}
-type Shape
+type Looping
     = Straight
     | Loop
     | Worklist
 
 
-shapeOf : List Stmt -> Shape
-shapeOf body =
+looping : List Stmt -> Looping
+looping body =
     let
         all =
             Ir.allStmts body

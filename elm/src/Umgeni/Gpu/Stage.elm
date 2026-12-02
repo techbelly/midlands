@@ -21,7 +21,7 @@ Not every kernel can run this way, and `admit` says which cannot and why.
 import Umgeni.Gpu.Sink exposing (Sink)
 import Umgeni.Gpu.Wgsl as Wgsl
 import Umgeni.Ir as Ir exposing (Access(..), FusedStage, Kernel, ScalarExpr(..), Stmt(..))
-import Umgeni.Pass.Tail as Tail exposing (Shape(..))
+import Umgeni.Pass.Tail as Tail exposing (Looping(..))
 
 
 type alias Settings =
@@ -232,7 +232,7 @@ stage settings j hasNext st =
             String.fromInt j
 
         shape =
-            Tail.shapeOf k.body
+            Tail.looping k.body
 
         waits =
             shape == Worklist
@@ -318,7 +318,7 @@ stage that feeds reads its token from `Tj`, which a tail feed overwrites;
 one that does not reads its arguments. `>>` calls the next stage, or is
 the sink's from the last.
 -}
-slots : Settings -> FusedStage -> Int -> Shape -> Bool -> List String -> Wgsl.Env
+slots : Settings -> FusedStage -> Int -> Looping -> Bool -> List String -> Wgsl.Env
 slots settings st j shape hasNext arguments =
     let
         n =
@@ -349,7 +349,7 @@ slots settings st j shape hasNext arguments =
 {-| The stage's function, in its shape (Umgeni.Pass.Tail says what the
 shapes are).
 -}
-function : Settings -> Int -> Shape -> Wgsl.Env -> Kernel -> String
+function : Settings -> Int -> Looping -> Wgsl.Env -> Kernel -> String
 function settings j shape env k =
     let
         n =

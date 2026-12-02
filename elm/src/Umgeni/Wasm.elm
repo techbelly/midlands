@@ -34,7 +34,7 @@ in JavaScript (`inWasm` says which; Umgeni.Js does the choosing).
 -}
 
 import Umgeni.Ir exposing (FusedStage, Run(..), Stage(..), Stmt(..))
-import Umgeni.Pass.Tail as Tail exposing (Shape(..))
+import Umgeni.Pass.Tail as Tail exposing (Looping(..))
 import Umgeni.Wasm.Binary as Binary exposing (..)
 import Umgeni.Wasm.Expression as Expression exposing (Slots)
 import Umgeni.Wasm.InPlace as InPlace
@@ -233,7 +233,7 @@ function its `>>` calls.
 -}
 type alias Slot =
     { stage : FusedStage
-    , shape : Shape
+    , shape : Looping
     , stackBase : Int
     , stackEnd : Int
     , stackPointer : Int
@@ -374,7 +374,7 @@ placeSlot : FusedStage -> Free -> ( Slot, Free )
 placeSlot stage free =
     let
         shape =
-            Tail.shapeOf stage.kernel.body
+            Tail.looping stage.kernel.body
 
         stack =
             if shape == Worklist then
