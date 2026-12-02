@@ -2,7 +2,7 @@ module Mooi exposing
     ( Error(..), M, Program, St, Value(..)
     , load, global, call, apply
     , succeed, refuse, broken, andThen, map, each, traverse, fold
-    , same, truthy, isNull, toStr, describe, tagOf
+    , same, truthy, isNull, toStr, describe, tagOf, plain
     , fn1, fn2, fn3, pure1, pure2, pure3
     )
 
@@ -280,6 +280,35 @@ tagOf v =
             Nothing
 
 
+{-| The same value, for a program with another host. Numbers, text, lists
+and records are plain data and go as they are. A function belongs to the
+host it was made for, and goes as the missing value.
+-}
+plain : Value a -> Value b
+plain v =
+    case v of
+        Null ->
+            Null
+
+        Bool b ->
+            Bool b
+
+        Num n ->
+            Num n
+
+        Str s ->
+            Str s
+
+        List xs ->
+            List (List.map plain xs)
+
+        Rec fields ->
+            Rec (Dict.map (\_ x -> plain x) fields)
+
+        Fn _ _ _ ->
+            Null
+
+
 describe : Value s -> String
 describe v =
     case v of
@@ -528,7 +557,7 @@ match pat v env =
         PNode name fields ->
             case v of
                 Rec has ->
-                    if tagOf v == Just name then
+                    if tagged name has then
                         List.foldl (\( f, sub ) so -> so |> Maybe.andThen (match sub (Maybe.withDefault Null (Dict.get f has)))) (Just env) fields
 
                     else
@@ -561,6 +590,24 @@ match pat v env =
 
                 _ ->
                     Nothing
+
+
+{-| Whether a record is a node of this name (`tagOf`, asked the way that
+costs least: every equation tried asks it of every node pattern).
+-}
+tagged : String -> Dict String (Value s) -> Bool
+tagged name fields =
+    case Dict.get "kind" fields of
+        Just (Str tag) ->
+            tag == name
+
+        _ ->
+            case Dict.get "k" fields of
+                Just (Str tag) ->
+                    tag == name
+
+                _ ->
+                    False
 
 
 literal : Lit -> Value s

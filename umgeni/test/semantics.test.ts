@@ -5,10 +5,8 @@
 // agree bit for bit (Object.is on every output value).
 import { describe, expect, it } from 'vitest';
 import { compileLibrary } from '../src/compile.js';
-import { parseProgram } from '../src/parser.js';
-import { kernelContexts } from '../src/elaborate.js';
-import { interpretKernel } from '../src/semantics/concrete.js';
 import { agree } from './agree.js';
+import { interpreter } from './interpret.js';
 import { fixture, gezira, roda, strokeOracle, strokeSources } from './sources.js';
 
 const library = ['types', 'bezier', 'stroke', 'rasterize', 'texture', 'compositor', 'gradient', 'filter'].map((n) => gezira(`${n}.nl`));
@@ -23,18 +21,14 @@ describe.each(PROGRAMS)('interpreter ≡ compiler, kernel by kernel: %s', (_, so
 
 // Mid-stream ⇒, interpreted literally (the process becomes the pipeline, as
 // in the 2012 C runtime) vs the compiler's defunctionalization
-// (substitute.ts) vs the 2012 runtime itself (fixtures/stroke-oracle.json).
-import { dupCat, pipeline, reverse, run } from '../src/cpu/runtime.js';
+// (Umgeni.Substitute) vs the 2012 runtime itself (fixtures/stroke-oracle.json).
+import { dupCat, pipeline, reverse, run, type Op } from '../src/cpu/runtime.js';
 
 describe('mid-stream ⇒: interpreter ≡ compiler ≡ the 2012 runtime', () => {
   const sources = strokeSources();
   const compiled = compileLibrary(sources);
-  const { program, kernels } = kernelContexts(parseProgram(sources).modules, true);
-  const interp = (name: string, params: number[] = []) => {
-    const c = kernels.get(name)!;
-    return interpretKernel(program, c, params, (n) => kernels.get(n));
-  };
-  const build: Record<string, (p: number[]) => ReturnType<typeof interp>> = {
+  const interp = interpreter(sources).op;
+  const build: Record<string, (p: number[]) => Op> = {
     OffsetBezier: (p) => interp('OffsetBezier', p),
     StrokeOneSide: (p) => interp('StrokeOneSide', p),
     StrokeBezierPath: (p) => pipeline([
@@ -60,19 +54,15 @@ describe('mid-stream ⇒: interpreter ≡ compiler ≡ the 2012 runtime', () => 
 
 // The same ⇒, said in Mooi (streams.mooi: a process over a whole stream),
 // against the interpreter above, bit for bit, and the 2012 runtime.
-import { interpretProcess } from '../src/semantics/streams.js';
-
 describe('mid-stream ⇒ as streams.mooi says it ≡ the interpreter ≡ the 2012 runtime', () => {
   const sources = strokeSources();
-  const { program, kernels } = kernelContexts(parseProgram(sources).modules, true);
-  const interp = (name: string, params: number[] = []) => interpretKernel(program, kernels.get(name)!, params, (n) => kernels.get(n));
-  const proc = interpretProcess(program, (n) => kernels.get(n));
+  const { op: interp, byStreams: proc } = interpreter(sources);
   // StrokeBezierPath's DupCat and Reverse are pipeline structure, not ⇒.
   const strokePath = (p: number[], xs: number[][]) => {
     const s = proc('SanitizeBezierPath', [], xs);
     return [...proc('StrokeOneSide', p, s), ...proc('StrokeOneSide', p, proc('ReverseBeziers', [], [...s].reverse()))];
   };
-  const build: Record<string, [(p: number[], xs: number[][]) => number[][], (p: number[]) => ReturnType<typeof interp>]> = {
+  const build: Record<string, [(p: number[], xs: number[][]) => number[][], (p: number[]) => Op]> = {
     OffsetBezier: [(p, xs) => proc('OffsetBezier', p, xs), (p) => interp('OffsetBezier', p)],
     StrokeOneSide: [(p, xs) => proc('StrokeOneSide', p, xs), (p) => interp('StrokeOneSide', p)],
     StrokeBezierPath: [strokePath, (p) => pipeline([
@@ -80,11 +70,11 @@ describe('mid-stream ⇒ as streams.mooi says it ≡ the interpreter ≡ the 201
       dupCat(interp('StrokeOneSide', p), pipeline([reverse(), interp('ReverseBeziers'), interp('StrokeOneSide', p)])),
     ])],
   };
-  for (const [process, [mooi, ts]] of Object.entries(build)) {
+  for (const [process, [mooi, elm]] of Object.entries(build)) {
     it(process, () => {
       for (const c of strokeOracle().filter((x) => x.process === process)) {
         const got = mooi(c.params ?? [], c.input.map((t) => [...t]));
-        const want = run(ts(c.params ?? []), c.input.map((t) => [...t]));
+        const want = run(elm(c.params ?? []), c.input.map((t) => [...t]));
         expect(got.length).toBe(c.output.length);
         got.forEach((t, i) => t.forEach((x, j) => {
           expect(Math.abs(x - c.output[i][j])).toBeLessThan(1e-6);
@@ -100,9 +90,7 @@ describe('mid-stream ⇒ as streams.mooi says it ≡ the interpreter ≡ the 201
 // pieces), against the interpreter bit for bit.
 describe('streams.mooi ≡ the interpreter, beyond the recordings', () => {
   const sources = [...['types', 'bezier', 'stroke', 'rasterize'].map((n) => gezira(`${n}.nl`)), ...['vector', 'dash'].map((n) => roda(`${n}.nl`))];
-  const { program, kernels } = kernelContexts(parseProgram(sources).modules, true);
-  const interp = (name: string, params: number[]) => interpretKernel(program, kernels.get(name)!, params, (n) => kernels.get(n));
-  const proc = interpretProcess(program, (n) => kernels.get(n));
+  const { run: interp, byStreams: proc } = interpreter(sources);
   const line = (x0: number, y0: number, x1: number, y1: number) => [x0, y0, (x0 + x1) / 2, (y0 + y1) / 2, x1, y1];
   const cases: [string, number[], number[][][]][] = [
     ['RectangleSpans', [0, 0, 2, 2], [[], [[1.25, 0]], [[0.5, 0.5], [3, 3], [1.5, 1]]]],
@@ -114,9 +102,10 @@ describe('streams.mooi ≡ the interpreter, beyond the recordings', () => {
   for (const [process, params, inputs] of cases) {
     it(`${process} (${params})`, () => {
       for (const input of inputs) {
-        const got = proc(process, params, input.map((t) => [...t]));
-        const want = run(interp(process, params), input.map((t) => [...t]));
+        const got = proc(process, params, input);
+        const want = interp(process, params, input);
         expect(got.length).toBe(want.length);
+        expect(got.length).toBeGreaterThan(0);
         got.forEach((t, i) => t.forEach((x, j) => expect(Object.is(x, want[i][j])).toBe(true)));
       }
     });

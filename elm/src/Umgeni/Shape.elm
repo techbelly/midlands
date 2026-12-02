@@ -1,4 +1,4 @@
-module Umgeni.Shape exposing (Field, ParamGroup, Shape(..), Stream, decode, encode, fieldInfo, fromSlots, paramEnv, paramWidth, realField, tokenLayout, width)
+module Umgeni.Shape exposing (Field, ParamGroup, Shape(..), Stream, decode, encode, fieldInfo, fromScalars, fromSlots, paramEnv, paramWidth, realField, tokenLayout, width)
 
 {-| Shapes: a Nile value under elaboration is a tree with a scalar at each
 leaf and a record (or tuple) at each node, and its shape is the tree's
@@ -215,6 +215,29 @@ fromSlots shape kind base =
                 , ( "parts"
                   , List
                         (List.foldl (\f ( at, parts ) -> ( at + width f.shape, fromSlots f.shape kind at :: parts )) ( base, [] ) fields
+                            |> Tuple.second
+                            |> List.reverse
+                        )
+                  )
+                ]
+
+
+{-| The value of a shape whose leaves are these scalars, in order: a token,
+or a parameter, as the equations take one.
+-}
+fromScalars : Shape -> List (Value s) -> Value s
+fromScalars shape scalars =
+    case shape of
+        Real ->
+            record [ ( "k", Str "scalar" ), ( "expr", Maybe.withDefault Null (List.head scalars) ) ]
+
+        Record _ fields ->
+            record
+                [ ( "k", Str "agg" )
+                , ( "shape", encode shape )
+                , ( "parts"
+                  , List
+                        (List.foldl (\f ( rest, parts ) -> ( List.drop (width f.shape) rest, fromScalars f.shape rest :: parts )) ( scalars, [] ) fields
                             |> Tuple.second
                             |> List.reverse
                         )

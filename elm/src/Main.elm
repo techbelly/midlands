@@ -18,6 +18,8 @@ import Nile.Ast
 import Nile.Encode
 import Nile.Parse
 import Umgeni.Compile exposing (Target(..))
+import Umgeni.Concrete
+import Umgeni.Dual
 import Umgeni.Elaborate
 import Umgeni.Gpu.Lower
 import Umgeni.Gpu.Sink
@@ -65,6 +67,35 @@ type Request
     | Compile (List String) Umgeni.Elaborate.Sources Umgeni.Compile.Options -- Nile sources, the equations, and how to compile
     | Lower (List String) Umgeni.Elaborate.Sources Umgeni.Compile.Options (List Lowering) -- those, and pipelines of the library to lower for the GPU
     | Textures (List String) Umgeni.Elaborate.Sources Umgeni.Compile.Options (List String) -- those, and processes of the library wanted as GPU textures
+    | Interpret (List String) Umgeni.Elaborate.Sources Reading (List Interpreting) -- Nile sources, the equations, how to read them, and kernels to run by them
+    | Kernels (List String) Umgeni.Elaborate.Sources Bool -- Nile sources, the equations, and whether processes with a ⇒ mid-stream are wanted too
+
+
+{-| How the equations are to be read: with numbers, or with numbers and
+their derivatives along so many directions. And streams.mooi, if a run is
+to go by it.
+-}
+type alias Reading =
+    { directions : Int
+    , streams : Maybe String
+    }
+
+
+{-| A kernel to run on the interpreter: its name, its parameters and a
+stream for it, each as tokens hold them; and what is to say how the tokens
+follow one another.
+-}
+type alias Interpreting =
+    { process : String
+    , params : Umgeni.Concrete.Token
+    , input : List Umgeni.Concrete.Token
+    , by : By
+    }
+
+
+type By
+    = ByTheInterpreter -- Umgeni.Concrete, in Elm
+    | ByTheEquations -- streams.mooi
 
 
 {-| A pipeline to lower, by name, with the grid and the sink to lower it
@@ -84,6 +115,8 @@ type Answer
     | Compiled Umgeni.Compile.Compiled -- the generated code, and what it was generated from
     | Lowered (List (Result String Umgeni.Gpu.Lower.Plan)) -- for each pipeline its plan, or why the GPU cannot run it
     | Textured (List (Result String String)) -- for each process its WGSL, or why it is not a texture
+    | Interpreted (List (Result String Umgeni.Concrete.Ran)) -- for each kernel run the stream it made, or why it made none
+    | KernelsFound (List Umgeni.Concrete.KernelInfo) -- the program's kernels, in the order declared
 
 
 -- LOGIC
@@ -123,6 +156,41 @@ run asked =
             Umgeni.Compile.compile how mooi nile
                 |> Result.map (\compiled -> Textured (List.map (Umgeni.Gpu.Texture.texture compiled.ir) wanted))
 
+        Interpret nile mooi how wanted ->
+            Nile.Parse.parseProgram nile
+                |> Result.andThen (Umgeni.Concrete.load (numbers how.directions) mooi)
+                |> Result.map (\library -> Interpreted (List.map (interpret library how.streams) wanted))
+
+        Kernels nile mooi everything ->
+            Nile.Parse.parseProgram nile
+                |> Result.andThen (Umgeni.Concrete.kernels mooi everything)
+                |> Result.map KernelsFound
+
+
+{-| The kind of number to read the equations with.
+-}
+numbers : Int -> Umgeni.Concrete.Numbers s
+numbers directions =
+    if directions > 0 then
+        Umgeni.Dual.duals directions
+
+    else
+        Umgeni.Concrete.reals
+
+
+interpret : Umgeni.Concrete.Library -> Maybe String -> Interpreting -> Result String Umgeni.Concrete.Ran
+interpret library streams wanted =
+    case ( wanted.by, streams ) of
+        ( ByTheInterpreter, _ ) ->
+            Umgeni.Concrete.run library wanted.process wanted.params wanted.input
+
+        ( ByTheEquations, Just streamEquations ) ->
+            Umgeni.Concrete.byStreams streamEquations library wanted.process wanted.params wanted.input
+                |> Result.map (\output -> { output = output, mostWaiting = 0 })
+
+        ( ByTheEquations, Nothing ) ->
+            Err "a run by streams.mooi needs its text: send it as mooi.streams"
+
 
 -- DECODE
 
@@ -159,9 +227,52 @@ request =
                     "textures" ->
                         D.map4 Textures sources (D.field "mooi" equations) options (D.field "processes" (D.list D.string))
 
+                    "interpret" ->
+                        D.map4 Interpret sources (D.field "mooi" equations) reading (D.field "runs" (D.list interpreting))
+
+                    "kernels" ->
+                        D.map3 Kernels sources (D.field "mooi" equations) (D.oneOf [ D.field "all" D.bool, D.succeed False ])
+
                     _ ->
                         D.fail ("no task '" ++ task ++ "'")
             )
+
+
+{-| How to read the equations: "directions" if derivatives are wanted, and
+streams.mooi beside the other equations if any run is to go by it.
+-}
+reading : D.Decoder Reading
+reading =
+    D.map2 Reading
+        (D.oneOf [ D.field "directions" D.int, D.succeed 0 ])
+        (D.maybe (D.at [ "mooi", "streams" ] D.string))
+
+
+{-| A kernel to run: { process, params, input }, and "by": "streams" to
+have streams.mooi say how the tokens follow one another.
+-}
+interpreting : D.Decoder Interpreting
+interpreting =
+    let
+        token =
+            D.list D.float
+
+        by =
+            D.string
+                |> D.andThen
+                    (\name ->
+                        if name == "streams" then
+                            D.succeed ByTheEquations
+
+                        else
+                            D.fail ("nothing runs a kernel by '" ++ name ++ "'")
+                    )
+    in
+    D.map4 Interpreting
+        (D.field "process" D.string)
+        (D.oneOf [ D.field "params" token, D.succeed [] ])
+        (D.field "input" (D.list token))
+        (D.oneOf [ D.field "by" by, D.succeed ByTheInterpreter ])
 
 
 {-| A pipeline to lower: its name, how many values each key of its grid
@@ -293,6 +404,34 @@ encode said =
 
         Textured textures ->
             E.list texture textures
+
+        Interpreted runs ->
+            E.list interpreted runs
+
+        KernelsFound kernels ->
+            E.list
+                (\k ->
+                    E.object
+                        [ ( "name", E.string k.name )
+                        , ( "paramWidth", E.int k.paramWidth )
+                        , ( "inputWidth", E.int k.inputWidth )
+                        , ( "outputWidth", E.int k.outputWidth )
+                        ]
+                )
+                kernels
+
+
+{-| The stream a kernel made, and the most tokens that waited at once; or
+why it made none.
+-}
+interpreted : Result String Umgeni.Concrete.Ran -> E.Value
+interpreted r =
+    case r of
+        Ok ran ->
+            E.object [ ( "output", E.list (E.list E.float) ran.output ), ( "waiting", E.int ran.mostWaiting ) ]
+
+        Err why ->
+            E.object [ ( "error", E.string why ) ]
 
 
 {-| What was made, or why it was refused.

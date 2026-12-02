@@ -1,17 +1,13 @@
-// A library compiled as its own derivative (passes/derivative.ts), held to
+// A library compiled as its own derivative (the derivative pass), held to
 // the interpreter on dual numbers: the same meaning, the same arithmetic of
-// duals (semantics/dual.ts), once interpreted and once compiled. Kernel by
-// kernel on random streams, as agree.ts does for the values; then whole
-// pipelines, the stroker's mid-stream ⇒ among them, which the compiler has
-// by then turned into ordinary kernels.
+// duals, once interpreted and once compiled. Kernel by kernel on random
+// streams, as agree.ts does for the values; then whole pipelines, the
+// stroker's mid-stream ⇒ among them, which the compiler has by then turned
+// into ordinary kernels.
 import { describe, expect, it } from 'vitest';
 import { compileLibrary } from '../src/compile.js';
-import { parseProgram } from '../src/parser.js';
-import { kernelContexts } from '../src/elaborate.js';
-import { interpretKernelIn } from '../src/semantics/concrete.js';
-import { dualToken, duals } from '../src/semantics/dual.js';
 import { dupCat, groupBy, pipeline, reduceBy, reverse, run } from '../src/cpu/runtime.js';
-import { paramWidth, shapeWidth } from '../src/values.js';
+import { dualToken, interpreter, type Run } from './interpret.js';
 import { fixture, gezira, roda, strokeSources } from './sources.js';
 
 let seed = 1;
@@ -45,37 +41,34 @@ const PROGRAMS: [string, string[]][] = [
 const N = 2;
 
 describe.each(PROGRAMS)('compiled derivative ≡ interpreter on duals, kernel by kernel: %s', (_, sources) => {
-  const { program, kernels } = kernelContexts(parseProgram(sources).modules);
+  const interpreted = interpreter(sources, N);
   for (const target of ['js', 'wasm'] as const) {
     const compiled = compileLibrary(sources, { directions: N, ...(target === 'wasm' ? { target } : {}) });
     it(`${target}: every kernel`, () => {
-      let checked = 0;
-      for (const [name, ctx] of kernels) {
-        if (!(name in compiled.api)) continue;
-        const pw = paramWidth(ctx.params);
-        const iw = shapeWidth(ctx.stream.input);
-        for (let trial = 0; trial < 12; trial++) {
-          const params = Array.from({ length: pw }, value);
-          const input = Array.from({ length: 1 + (trial % 6) }, () => [...Array.from({ length: iw }, value), ...Array.from({ length: iw * N }, moves)]);
-          // Parameters are constants to the compiled derivative: on duals, values that do not move.
-          const want = run(interpretKernelIn(duals(N), program, ctx, dualToken(params, N, () => new Array<number>(pw).fill(0))), input.map((t) => [...t]));
-          same(run(compiled.api[name](params), input.map((t) => [...t])), want, N, name);
-        }
-        checked++;
-      }
-      expect(checked).toBeGreaterThan(10);
+      const kernels = interpreted.kernels().filter((k) => k.name in compiled.api);
+      // Twelve trials of each kernel; the interpreter is asked for them all at once.
+      const trials: Run[] = kernels.flatMap((k) =>
+        Array.from({ length: 12 }, (_, trial) => ({
+          process: k.name,
+          params: Array.from({ length: k.paramWidth }, value),
+          input: Array.from({ length: 1 + (trial % 6) }, () => [...Array.from({ length: k.inputWidth }, value), ...Array.from({ length: k.inputWidth * N }, moves)]),
+        })));
+      // Parameters are constants to the compiled derivative: on duals, values that do not move.
+      const still = (params: number[]) => dualToken(params, N, () => new Array<number>(params.length).fill(0));
+      const wants = interpreted.runs(trials.map((t) => ({ ...t, params: still(t.params!) })));
+      trials.forEach((t, i) => same(run(compiled.api[t.process](t.params), t.input.map((token) => [...token])), wants[i].output, N, t.process));
+      expect(kernels.length).toBeGreaterThan(10);
     });
   }
 });
 
 describe('compiled derivative ≡ interpreter on duals, whole pipelines', () => {
   it('RasterizeExact: fusion, GroupBy and a ReduceBy that adds each direction\'s fields', () => {
-    const { program, kernels } = kernelContexts(parseProgram(rasterizers).modules, true);
     const points = [[19.1, 12.3], [14.2, 21.4], [8.7, 17.6], [3.9, 12.8], [9.3, 6.2], [16.8, 2.9]];
     const beziers = [[0, 1, 2], [2, 3, 4], [4, 5, 0]];
     const n = 2 * points.length;
     const input = beziers.map((b) => dualToken(b.flatMap((i) => points[i]), n, (d) => b.flatMap((i) => [d === 2 * i ? 1 : 0, d === 2 * i + 1 ? 1 : 0])));
-    const kernel = (name: string) => interpretKernelIn(duals(n), program, kernels.get(name)!, []);
+    const kernel = interpreter(rasterizers, n).op;
     const add = (a: number, b: number) => a + b;
     const summed = Array.from({ length: 1 + n }, (_, j) => [{ index: 4 * j + 2, fn: add }, { index: 4 * j + 3, fn: add }]).flat();
     const want = run(pipeline([kernel('MonotoneBeziers'), kernel('DecomposeExact'), groupBy([1, 0]), reduceBy([1, 0], summed), kernel('WindScan'), kernel('SpansOf')]), input.map((t) => [...t]));
@@ -89,13 +82,12 @@ describe('compiled derivative ≡ interpreter on duals, whole pipelines', () => 
 
   it('StrokeBezierPath: mid-stream ⇒ compiled away, DupCat and Reverse, with its parameters constant', () => {
     const sources = strokeSources();
-    const { program, kernels } = kernelContexts(parseProgram(sources).modules, true);
     const params = [3, 2, 1]; // width, miter limit, cap
     const path = [[1, 1, 5, 0.5, 9, 2], [9, 2, 12, 5, 11, 9]];
     const n = 12;
     const input = path.map((t, i) => dualToken(t, n, (d) => Array.from({ length: 6 }, (_, k) => (d === 6 * i + k ? 1 : 0))));
     const still = dualToken(params, n, () => [0, 0, 0]);
-    const interp = (name: string, p: number[] = []) => interpretKernelIn(duals(n), program, kernels.get(name)!, p, (m) => kernels.get(m));
+    const interp = interpreter(sources, n).op;
     const want = run(pipeline([
       interp('SanitizeBezierPath'),
       dupCat(interp('StrokeOneSide', still), pipeline([reverse(), interp('ReverseBeziers'), interp('StrokeOneSide', still)])),

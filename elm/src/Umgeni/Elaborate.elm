@@ -1,4 +1,4 @@
-module Umgeni.Elaborate exposing (Outcome, Sources, elaborate)
+module Umgeni.Elaborate exposing (Context, Outcome, Sources, contexts, elaborate)
 
 {-| Elaboration: a program's structure to IR.
 
@@ -22,8 +22,9 @@ import Nile.Decode
 import Nile.Encode
 import Set exposing (Set)
 import Umgeni.Ir as Ir
+import Umgeni.Meaning as Meaning exposing (OpEntry)
 import Umgeni.Shape as Shape exposing (ParamGroup, Shape(..), Stream)
-import Umgeni.Staged as Staged exposing (OpEntry, Semantics, Staging, V)
+import Umgeni.Staged as Staged exposing (Semantics, Staging, V)
 import Umgeni.Substitute as Substitute
 
 
@@ -296,7 +297,7 @@ declare decls =
 
                                     A.Operator def ->
                                         Result.map2
-                                            (\params result -> { d | ops = Dict.insert (opKey def) { params = params, result = result, body = Nile.Encode.expr def.body } d.ops })
+                                            (\params result -> { d | ops = Dict.insert (opKey def) { params = params, result = result, body = def.body } d.ops })
                                             (all (\( name, t ) -> resolve d.types Nothing t |> Result.map (Tuple.pair name)) def.params)
                                             (resolve d.types Nothing def.resultType)
 
@@ -355,10 +356,10 @@ typeOf d v =
         |> Result.andThen (resolve d.types Nothing)
 
 
-programInfo : Declared -> Staged.ProgramInfo
+programInfo : Declared -> Meaning.ProgramInfo
 programInfo d =
-    { resolve = typeOf d
-    , op = \key -> Dict.get key d.ops
+    { resolve = resolve d.types Nothing
+    , ops = d.ops
     , params = \name -> Dict.get name d.processes |> Maybe.map (\p -> paramGroups d p |> Result.map (List.concatMap (\g -> List.map (always g.shape) g.names)))
     }
 
@@ -417,14 +418,14 @@ pipelineHost d semantics =
                         (\shape name ->
                             shapeOf shape
                                 |> andThen
-                                    (\s -> Staged.hostFunction (Shape.fieldInfo s (text name) |> Result.map (\( offset, found ) -> record [ ( "offset", Num (toFloat offset) ), ( "shape", Shape.encode found ) ])))
+                                    (\s -> Meaning.hostFunction (Shape.fieldInfo s (text name) |> Result.map (\( offset, found ) -> record [ ( "offset", Num (toFloat offset) ), ( "shape", Shape.encode found ) ])))
                         )
                   )
                 , ( "realField"
-                  , fn3 (\shape name what -> shapeOf shape |> andThen (\s -> Staged.hostFunction (Shape.realField s (text name) (text what) |> Result.map (\offset -> Num (toFloat offset)))))
+                  , fn3 (\shape name what -> shapeOf shape |> andThen (\s -> Meaning.hostFunction (Shape.realField s (text name) (text what) |> Result.map (\offset -> Num (toFloat offset)))))
                   )
                 , ( "expr", fn2 (\e env -> lifted (Staged.stageExpr semantics e env)) )
-                , ( "type", fn1 (\t -> Staged.hostFunction (Result.map Shape.encode (typeOf d t))) )
+                , ( "type", fn1 (\t -> Meaning.hostFunction (Result.map Shape.encode (typeOf d t))) )
                 , ( "stream"
                   , pure1
                         (\name ->
@@ -518,19 +519,18 @@ refused =
 -- THE SECOND PASS: kernels and pipelines
 
 
-{-| A kernel, staged: with ⇒ statements still in it if it has any.
+{-| A process with its sugar written out (sugar.mooi): a scan as the state
+it keeps, a window as the token it remembers. The answer has the kernel as
+the equations of nile.mooi take it, and what the sugar declared.
 -}
-elabKernel : Loaded -> A.Process -> Stream -> Result Error Ir.Kernel
-elabKernel loaded source stream =
+desugar : Mooi.Program Staging -> Declared -> A.Process -> Result Error V
+desugar sugar d source =
     let
-        d =
-            loaded.declared
-
         -- the field names of a record type, for sugar's patterns
         fieldsOf =
             fn1
                 (\t ->
-                    Staged.hostFunction
+                    Meaning.hostFunction
                         (typeOf d t
                             |> Result.map
                                 (\shape ->
@@ -543,13 +543,24 @@ elabKernel loaded source stream =
                                 )
                         )
                 )
+    in
+    call sugar "desugar" [ Nile.Encode.process source, fieldsOf ]
+
+
+{-| A kernel, staged: with ⇒ statements still in it if it has any.
+-}
+elabKernel : Loaded -> A.Process -> Stream -> Result Error Ir.Kernel
+elabKernel loaded source stream =
+    let
+        d =
+            loaded.declared
 
         key name what =
             refused (Shape.realField stream.input name what)
     in
     -- Scans and windows are sugar; what they declared is kept, for a back
     -- end that would lower them another way.
-    call loaded.sugar "desugar" [ Nile.Encode.process source, fieldsOf ]
+    desugar loaded.sugar d source
         |> Result.andThen
             (\desugared ->
                 let
@@ -859,29 +870,8 @@ elaborate sources modules =
                     signature groups =
                         List.concatMap (\g -> List.map (\n -> ( n, Shape.width g.shape )) g.names) groups
 
-                    -- what was declared, in the order the program first names each
                     asDeclared nameOf declared =
-                        List.filterMap nameOf decls
-                            |> List.foldl
-                                (\name ( seen, names ) ->
-                                    if Set.member name seen then
-                                        ( seen, names )
-
-                                    else
-                                        ( Set.insert name seen, name :: names )
-                                )
-                                ( Set.empty, [] )
-                            |> Tuple.second
-                            |> List.reverse
-                            |> List.filterMap (\name -> Dict.get name declared |> Maybe.map (Tuple.pair name))
-
-                    processNamed decl =
-                        case decl of
-                            A.ProcessDef p ->
-                                Just p.name
-
-                            _ ->
-                                Nothing
+                        inOrder decls nameOf declared
 
                     typeNamed decl =
                         case decl of
@@ -934,4 +924,103 @@ elaborate sources modules =
                                         }
                                     )
                         )
+            )
+
+
+{-| What was declared, in the order the program first names each.
+-}
+inOrder : List A.TopLevel -> (A.TopLevel -> Maybe String) -> Dict String a -> List ( String, a )
+inOrder decls nameOf declared =
+    List.filterMap nameOf decls
+        |> List.foldl
+            (\name ( seen, names ) ->
+                if Set.member name seen then
+                    ( seen, names )
+
+                else
+                    ( Set.insert name seen, name :: names )
+            )
+            ( Set.empty, [] )
+        |> Tuple.second
+        |> List.reverse
+        |> List.filterMap (\name -> Dict.get name declared |> Maybe.map (Tuple.pair name))
+
+
+processNamed : A.TopLevel -> Maybe String
+processNamed decl =
+    case decl of
+        A.ProcessDef p ->
+            Just p.name
+
+        _ ->
+            Nothing
+
+
+
+-- FOR ANOTHER READING
+
+
+{-| A kernel as the equations of nile.mooi take it: its syntax with the
+sugar written out, its parameters and its stream types. The syntax is plain
+data, so a reader with any host can have it (Mooi.plain).
+-}
+type alias Context =
+    { kernel : Value ()
+    , params : List ParamGroup
+    , stream : Stream
+    }
+
+
+{-| For whoever would read Nile's meaning another way than the compiler
+does (Umgeni.Concrete reads it with numbers): what the equations ask of
+the program, and every kernel, in the order declared. `everything` asks
+for the processes with a ⇒ mid-stream too, and for those that only emit
+and then pass their input on. Pipelines and templates are not kernels. A
+kernel beyond what is supported is left out.
+-}
+contexts : Sources -> Bool -> List A.Module -> Result String { program : Meaning.ProgramInfo, kernels : List ( String, Context ) }
+contexts sources everything modules =
+    let
+        decls =
+            List.concat modules
+
+        wanted d p =
+            case kindOf d p of
+                Kernel ->
+                    everything || not (Set.member p.name d.generators)
+
+                Family ->
+                    everything
+
+                _ ->
+                    False
+
+        context sugar d p =
+            case streamOf d p.type_ of
+                Err why ->
+                    Err why
+
+                Ok Nothing ->
+                    Ok Nothing
+
+                Ok (Just stream) ->
+                    if not (wanted d p) then
+                        Ok Nothing
+
+                    else
+                        case Result.map2 Tuple.pair (desugar sugar d p) (refused (paramGroups d p)) of
+                            Ok ( desugared, params ) ->
+                                Ok (Just ( p.name, { kernel = Mooi.plain (field "kernel" desugared), params = params, stream = stream } ))
+
+                            Err (Refused _) ->
+                                Ok Nothing
+
+                            Err (Broken why) ->
+                                Err ("'" ++ p.name ++ "': " ++ why)
+    in
+    Result.map2 Tuple.pair (declare decls) (Mooi.load sources.sugar Mooi.Prelude.prelude)
+        |> Result.andThen
+            (\( d, sugar ) ->
+                all (\( _, p ) -> context sugar d p) (inOrder decls processNamed d.processes)
+                    |> Result.map (\found -> { program = programInfo d, kernels = List.filterMap identity found })
             )

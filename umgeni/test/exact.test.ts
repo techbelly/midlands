@@ -13,11 +13,8 @@
 // end was just under a grid line.
 import { describe, expect, it } from 'vitest';
 import { compileLibrary } from '../src/compile.js';
-import { parseProgram } from '../src/parser.js';
-import { kernelContexts } from '../src/elaborate.js';
-import { interpretKernelIn, kernelSteps, reals, type Scalars } from '../src/semantics/concrete.js';
-import { duals } from '../src/semantics/dual.js';
 import { groupBy, pipeline, reduceBy, run, type Op } from '../src/cpu/runtime.js';
+import { interpreter } from './interpret.js';
 import { gezira, roda } from './sources.js';
 
 const sources = [gezira('types.nl'), gezira('bezier.nl'), gezira('rasterize.nl'), gezira('texture.nl'), roda('rasterize-parallel.nl'), roda('rasterize-exact.nl')];
@@ -234,30 +231,20 @@ describe('MonotoneBeziers → DecomposeExact: every curve ends, and says nothing
   // What waits while a piece is cut. The GPU gives each thread a small stack:
   // a feed in tail position is taken at once and the others wait there. Cut
   // from A, the short piece is taken and only the rest waits, however long
-  // the curve and whichever way it runs.
+  // the curve and whichever way it runs. The interpreter takes what was fed
+  // last first, as the stack does, and says the most that ever waited while
+  // one was being cut.
   it('never has more than a few pieces waiting, on a line 600 pixels long each way', () => {
-    const { program, kernels } = kernelContexts(parseProgram(sources).modules, true);
-    const steps = kernelSteps(program, kernels.get('DecomposeExact')!, []);
-    const waiting = (line: number[]): number => {
-      const stack: number[][] = [line];
-      let most = 0;
-      while (stack.length > 0) {
-        let piece: number[] = stack.pop()!;
-        for (;;) {
-          const fed: number[][] = steps.step(piece).fed;
-          if (fed.length === 0) break;
-          stack.push(...fed.slice(0, -1));
-          most = Math.max(most, stack.length);
-          piece = fed[fed.length - 1];
-        }
-      }
-      return most;
-    };
-    for (let i = 0; i < 16; i++) {
-      const angle = (i / 16) * 2 * Math.PI + 0.01;
+    const angles = Array.from({ length: 16 }, (_, i) => (i / 16) * 2 * Math.PI + 0.01);
+    const lines = angles.map((angle) => {
       const a = [400.3, 400.7], c = [400.3 + 600 * Math.cos(angle), 400.7 + 600 * Math.sin(angle)];
-      expect(waiting([...a, ...mid(a, c), ...c]), `towards ${Math.round((angle * 180) / Math.PI)}°`).toBeLessThanOrEqual(3);
-    }
+      return [...a, ...mid(a, c), ...c];
+    });
+    const cut = interpreter(sources).runs(lines.map((line) => ({ process: 'DecomposeExact', input: [line] })));
+    cut.forEach((ran, i) => {
+      expect(ran.output.length, 'pieces').toBeGreaterThan(600);
+      expect(ran.waiting, `towards ${Math.round((angles[i] * 180) / Math.PI)}°`).toBeLessThanOrEqual(3);
+    });
   });
 
   // Coordinates that land on the grid, beside it, far from it and nowhere.
@@ -303,12 +290,12 @@ describe('MonotoneBeziers → DecomposeExact: every curve ends, and says nothing
 });
 
 describe('RasterizeExact on dual numbers: the derivative of the area itself', () => {
-  const { program, kernels } = kernelContexts(parseProgram(sources).modules, true);
-  const rasterize = <S>(A: Scalars<S>, n: number, decompose: string[]): Op => {
-    const kernel = (name: string) => interpretKernelIn(A, program, kernels.get(name)!, []);
+  // The pipeline of interpreted kernels, on duals in n directions (none: on the reals).
+  const rasterize = (n: number, decompose: string[]): Op => {
+    const kernel = interpreter(sources, n).op;
     const add = (a: number, b: number) => a + b;
     const summed = Array.from({ length: 1 + n }, (_, j) => [{ index: 4 * j + 2, fn: add }, { index: 4 * j + 3, fn: add }]).flat();
-    return pipeline([...decompose.map(kernel), groupBy([1, 0]), reduceBy([1, 0], summed), kernel('WindScan'), kernel('SpansOf')]);
+    return pipeline([...decompose.map((name) => kernel(name)), groupBy([1, 0]), reduceBy([1, 0], summed), kernel('WindScan'), kernel('SpansOf')]);
   };
   const EXACT = ['MonotoneBeziers', 'DecomposeExact'], GEZIRA = ['DecomposeBeziers'];
   const moved = (path: Path, direction: number, by: number): Path => ({
@@ -322,7 +309,7 @@ describe('RasterizeExact on dual numbers: the derivative of the area itself', ()
       ...b.flatMap((i) => path.points[i]),
       ...Array.from({ length: n }, (_, d) => b.flatMap((i) => [d === 2 * i ? 1 : 0, d === 2 * i + 1 ? 1 : 0])).flat(),
     ]);
-    return pixels(run(rasterize(duals(n), n, decompose), input), n);
+    return pixels(run(rasterize(n, decompose), input), n);
   };
   const slopes = (px: Map<string, number[]>, n: number) => Array.from({ length: n }, (_, d) => [...px.values()].reduce((sum, v) => sum + v[1 + d], 0));
   // The closed form is quadratic in the points, so its central difference is its derivative.
@@ -345,7 +332,7 @@ describe('RasterizeExact on dual numbers: the derivative of the area itself', ()
     const got = withDerivatives(path, EXACT);
     const h = 1e-5;
     for (let d = 0; d < n; d++) {
-      const plus = pixels(run(rasterize(reals, 0, EXACT), tokens(moved(path, d, h)))), minus = pixels(run(rasterize(reals, 0, EXACT), tokens(moved(path, d, -h))));
+      const plus = pixels(run(rasterize(0, EXACT), tokens(moved(path, d, h)))), minus = pixels(run(rasterize(0, EXACT), tokens(moved(path, d, -h))));
       for (const key of new Set([...plus.keys(), ...minus.keys(), ...got.keys()])) {
         const difference = ((plus.get(key)?.[0] ?? 0) - (minus.get(key)?.[0] ?? 0)) / (2 * h);
         expect(Math.abs((got.get(key)?.[1 + d] ?? 0) - difference), `pixel ${key}, direction ${d}`).toBeLessThan(1e-6);
@@ -364,7 +351,7 @@ describe('RasterizeExact on dual numbers: the derivative of the area itself', ()
     // corner 0 moving in x takes its two sides' middles half as far
     const slope = (t: Path) => {
       const input = tokens(t).map((b, i) => [...b, ...(i === 0 ? [1, 0, 0.5, 0, 0, 0] : i === 2 ? [0, 0, 0.5, 0, 1, 0] : [0, 0, 0, 0, 0, 0])]);
-      return run(rasterize(duals(1), 1, EXACT), input).reduce((sum, s) => sum + s[6] * s[3], 0);
+      return run(rasterize(1, EXACT), input).reduce((sum, s) => sum + s[6] * s[3], 0);
     };
     expect(Math.abs(slope(beside) - -3.85)).toBeLessThan(1e-9);
     expect(Math.abs(slope(through) - -3.85)).toBeGreaterThan(1);
