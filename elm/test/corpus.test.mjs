@@ -1,7 +1,8 @@
 // The Elm compiler's generated code, held to the hashes recorded in
-// tools/corpus.json: every demo library and gezira whole, as JavaScript.
-// The TypeScript compiler is held to the same recording
-// (tools/corpus.test.ts), so the two write the same text.
+// tools/corpus.json: every demo library as JavaScript and as JavaScript
+// with WebAssembly inside (a module's bytes are written out in the source),
+// and gezira whole as JavaScript. The TypeScript compiler is held to the
+// same recording (tools/corpus.test.ts), so the two write the same text.
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -21,6 +22,11 @@ describe.skipIf(!hasElm)('the code the Elm compiler generates', () => {
     it(`for ${lib}, as JavaScript, is what is recorded`, () => {
       const compiled = ask({ task: 'compile', sources: librarySourceTexts(`demos/nl/${lib}`), mooi });
       expect(hashOf(compiled.source)).toBe(recorded[lib]);
+    });
+
+    it(`for ${lib}, with WebAssembly inside, is what is recorded`, () => {
+      const compiled = ask({ task: 'compile', sources: librarySourceTexts(`demos/nl/${lib}`), mooi, options: { target: 'wasm' } });
+      expect(hashOf(compiled.source)).toBe(recorded[`${lib} (wasm)`]);
     });
   }
 
