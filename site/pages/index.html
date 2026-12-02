@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>midlands: a graphics library you can read</title>
+<meta name="description" content="A 2D graphics library in about a thousand lines of Nile, a compiler that reads what Nile means from equations, and what follows when a program says only what its problem is.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- top -->
+<article>
+<h1>A graphics library you can read in an afternoon</h1>
+<p class="lede">Here is a rasterizer. It turns a curve into pixels with smooth edges, it is forty lines long, and it is running on this page. Drag a point.</p>
+
+<div class="figure" data-figure="Coverage" data-nile="gezira/types.nl gezira/rasterize.nl"></div>
+
+<h2>Where did the rest go?</h2>
+<p>Cairo, which draws the text and shapes on a great many screens, is about a hundred thousand lines of C. The mathematics in it would fit in a chapter. So what is the rest?</p>
+<p>Some fifteen years ago Dan Amelang tried writing only the chapter. He made a language for it, Nile, in which a program is a few small processes passing a stream of numbers along, and wrote a graphics library in it called gezira: curves, strokes, a rasterizer, gradients, compositing, filters. It came to about six hundred lines. It was part of STEPS, a project of Alan Kay's group to write a whole personal computing system in twenty thousand.</p>
+<p>What I cannot get over is not that the program is short. It is that it looks like the problem. The forty lines above are the formula for the area under a curve, cut up by pixel and added up along each row, and that is how they read. Nothing in them is there for the machine's sake.</p>
+
+<h2>What midlands is</h2>
+<p>midlands picks that work up, a decade on, to see how far it goes.</p>
+<ul>
+<li><b>gezira</b>, as Amelang wrote it, and <b>roda</b>: another four hundred and fifty lines of Nile for what gezira left out. Cubic curves, text layout, dashes, clipping, a second fill rule, a rasterizer a graphics card can run. Together, about a thousand lines.</li>
+<li><b>umgeni</b>, a compiler for Nile that tries to be as readable as the Nile. From one source it writes JavaScript, WebAssembly and shaders for the GPU, and it is small enough to run in a web page, which is where these pages compile theirs.</li>
+<li><b>Mooi</b>, a second small language, for writing down what the first one means. Nile's meaning is five hundred lines of equations. The compiler reads them, and so does the interpreter it is tested against. They are the same equations.</li>
+</ul>
+
+<h2>What you get for it</h2>
+<p>A program that says only what its problem is can be asked other questions.</p>
+<p>Ask the rasterizer how its picture would change if a point moved, and it can tell you, because the compiler can take the derivative of every line of it. Nobody wrote that rasterizer. With it a shape can find a letter, and small text can find the pixel grid. Say in the Nile that some sums may be done in any order, and the same program runs on a graphics card, a thread to each curve. Nobody wrote that one twice.</p>
+<p>That is the part I would like to persuade you of. Small is pleasant, but the point of small is that you can see what you have, and then it starts giving you things.</p>
+
+<h2>Five short demos</h2>
+<ol class="tour">
+<li><a href="coverage.html">A rasterizer you can read</a><span>One curve, and the forty lines that fill it.</span></li>
+<li><a href="streams.html">What flows between the stages</a><span>Stop the pipeline anywhere and look.</span></li>
+<li><a href="meaning.html">One meaning, four readings</a><span>Equations that are an interpreter, a compiler and a derivative, depending on who reads them.</span></li>
+<li><a href="machines.html">One program, four machines</a><span>The same Nile as JavaScript, as WebAssembly and on the GPU, with the code to read.</span></li>
+<li><a href="derivative.html">What nobody wrote</a><span>The rasterizer's derivative, and a curve that follows it home.</span></li>
+</ol>
+<p>The <a href="notebook/index.html">notebook</a> has the larger pieces, with more words: text set from real fonts, the Ghostscript tiger, strokes, Cairo's own samples redrawn, a paint editor, and the two experiments with derivatives.</p>
+
+<h2>What it is not</h2>
+<p>It is not fast: a hand-tuned engine is many times quicker and does far more. It is not finished, and it is one person's project. It is an argument, with working parts, that the software under our feet could be small enough for a person to read, and that getting it small is mostly a matter of finding the language in which the problem says itself.</p>
+
+<h2>If this interests you</h2>
+<p>Read <a href="gezira/rasterize.nl">the rasterizer</a>, then <a href="meaning/nile.mooi">what Nile means</a>, then <a href="https://github.com/techbelly/midlands">the compiler</a>, which has a map at its front door. Then tell me where it is wrong, what it reminds you of, and what else you think might have this shape. I would like to know.</p>
+<p class="small">Ben Griffiths</p>
+</article>
+<!-- foot -->
+<script src="figures.js"></script>
+<script src="start.js"></script>
+</body>
+</html>
