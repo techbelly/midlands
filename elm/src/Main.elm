@@ -17,6 +17,7 @@ import Mooi.Trial
 import Nile.Ast
 import Nile.Encode
 import Nile.Parse
+import Umgeni.Compile exposing (Target(..))
 import Umgeni.Elaborate
 import Umgeni.Ir
 import Umgeni.Run
@@ -57,6 +58,7 @@ type Request
     | Parse (List String) -- Nile sources
     | Elaborate (List String) Umgeni.Elaborate.Sources -- Nile sources, and the equations that say what Nile means
     | Run (List String) Umgeni.Elaborate.Sources String (List Float) (List Umgeni.Run.Token) -- those, and one of the processes, its parameters and a stream for it
+    | Compile (List String) Umgeni.Elaborate.Sources Umgeni.Compile.Options -- Nile sources, the equations, and how to compile
 
 
 type Answer
@@ -64,6 +66,7 @@ type Answer
     | Parsed (List Nile.Ast.Module) -- a syntax tree for each source
     | Elaborated Umgeni.Elaborate.Outcome -- the IR, and what was left out of it
     | Ran (List Umgeni.Run.Token) -- the stream the process made
+    | Compiled Umgeni.Compile.Compiled -- the generated code, and what it was generated from
 
 
 -- LOGIC
@@ -90,6 +93,10 @@ run asked =
                 |> Result.andThen (Umgeni.Elaborate.elaborate mooi)
                 |> Result.andThen (\outcome -> Umgeni.Run.run outcome.ir process params input)
                 |> Result.map Ran
+
+        Compile nile mooi how ->
+            Umgeni.Compile.compile how mooi nile
+                |> Result.map Compiled
 
 
 -- DECODE
@@ -118,9 +125,48 @@ request =
                             (D.field "params" (D.list D.float))
                             (D.field "input" (D.list (D.list D.float)))
 
+                    "compile" ->
+                        D.map3 Compile sources (D.field "mooi" equations) options
+
                     _ ->
                         D.fail ("no task '" ++ task ++ "'")
             )
+
+
+{-| How to compile: each thing as the host says, or as `defaults` has it.
+-}
+options : D.Decoder Umgeni.Compile.Options
+options =
+    let
+        or default name decoder =
+            D.oneOf [ D.at [ "options", name ] decoder, D.succeed default ]
+
+        to =
+            Umgeni.Compile.defaults
+
+        target =
+            D.string
+                |> D.andThen
+                    (\name ->
+                        case name of
+                            "js" ->
+                                D.succeed JavaScript
+
+                            "wasm" ->
+                                D.succeed WebAssembly
+
+                            _ ->
+                                D.fail ("no target '" ++ name ++ "'")
+                    )
+    in
+    D.map7 Umgeni.Compile.Options
+        (or to.target "target" target)
+        (or to.directions "directions" D.int)
+        (or to.fuse "fuse" D.bool)
+        (or to.share "cse" D.bool)
+        (or to.tail "tail" D.bool)
+        (or to.boolCond "boolCond" D.bool)
+        (or to.countOps "countOps" D.bool)
 
 
 sources : D.Decoder (List String)
@@ -161,12 +207,28 @@ encode said =
         Elaborated { ir, unsupported, templates } ->
             E.object
                 [ ( "ir", Mooi.Json.encode (Umgeni.Ir.encodeModule ir) )
-                , ( "unsupported", E.list (\( name, reason ) -> E.object [ ( "name", E.string name ), ( "reason", E.string reason ) ]) unsupported )
+                , ( "unsupported", E.list refusal unsupported )
                 , ( "templates", E.list E.string templates )
                 ]
 
         Ran tokens ->
             E.list (E.list E.float) tokens
+
+        Compiled { source, ir, unsupported, templates, modules } ->
+            E.object
+                [ ( "source", E.string source )
+                , ( "ir", Mooi.Json.encode (Umgeni.Ir.encodeModule ir) )
+                , ( "unsupported", E.list refusal unsupported )
+                , ( "templates", E.list E.string templates )
+                , ( "modules", E.list (\m -> Mooi.Json.encode (Nile.Encode.module_ m)) modules )
+                ]
+
+
+{-| A process that did not compile, and why.
+-}
+refusal : ( String, String ) -> E.Value
+refusal ( name, reason ) =
+    E.object [ ( "name", E.string name ), ( "reason", E.string reason ) ]
 
 
 {-| What one call came to: its value, or why it has none.

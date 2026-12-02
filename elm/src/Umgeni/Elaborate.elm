@@ -759,16 +759,6 @@ compile loaded decls =
         decls
 
 
-processName : Ir.Process -> String
-processName process =
-    case process of
-        Ir.KernelProcess k ->
-            k.name
-
-        Ir.PipelineProcess p ->
-            p.name
-
-
 stageNames : List Ir.Stage -> List String
 stageNames stages =
     List.concatMap
@@ -868,6 +858,38 @@ elaborate sources modules =
 
                     signature groups =
                         List.concatMap (\g -> List.map (\n -> ( n, Shape.width g.shape )) g.names) groups
+
+                    -- what was declared, in the order the program first names each
+                    asDeclared nameOf declared =
+                        List.filterMap nameOf decls
+                            |> List.foldl
+                                (\name ( seen, names ) ->
+                                    if Set.member name seen then
+                                        ( seen, names )
+
+                                    else
+                                        ( Set.insert name seen, name :: names )
+                                )
+                                ( Set.empty, [] )
+                            |> Tuple.second
+                            |> List.reverse
+                            |> List.filterMap (\name -> Dict.get name declared |> Maybe.map (Tuple.pair name))
+
+                    processNamed decl =
+                        case decl of
+                            A.ProcessDef p ->
+                                Just p.name
+
+                            _ ->
+                                Nothing
+
+                    typeNamed decl =
+                        case decl of
+                            A.TypeDef name _ ->
+                                Just name
+
+                            _ ->
+                                Nothing
                 in
                 hosts
                     |> Result.andThen
@@ -878,11 +900,11 @@ elaborate sources modules =
                                         let
                                             ( compiled, unsupported ) =
                                                 dropBroken compiling.processes
-                                                    (Set.fromList (List.map processName compiling.processes ++ List.map (\( h, _ ) -> h.name) host))
+                                                    (Set.fromList (List.map Ir.processName compiling.processes ++ List.map (\( h, _ ) -> h.name) host))
                                                     compiling.unsupported
                                         in
                                         { ir =
-                                            { processes = List.filter (\p -> Set.member (processName p) compiled) compiling.processes
+                                            { processes = List.filter (\p -> Set.member (Ir.processName p) compiled) compiling.processes
                                             , host = List.map Tuple.first host
                                             , signatures =
                                                 List.map (\( h, groups ) -> ( h.name, signature groups )) host
@@ -894,7 +916,7 @@ elaborate sources modules =
                                                             else
                                                                 Nothing
                                                         )
-                                                        (Dict.toList d.processes)
+                                                        (asDeclared processNamed d.processes)
                                             , types =
                                                 List.filterMap
                                                     (\( name, shape ) ->
@@ -905,7 +927,7 @@ elaborate sources modules =
                                                             Real ->
                                                                 Nothing
                                                     )
-                                                    (Dict.toList d.types)
+                                                    (asDeclared typeNamed d.types)
                                             }
                                         , unsupported = unsupported
                                         , templates = compiling.templates

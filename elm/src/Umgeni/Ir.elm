@@ -1,10 +1,27 @@
-module Umgeni.Ir exposing (Access(..), Host, Kernel, Module, Pipeline, Process(..), ScalarExpr(..), Stage(..), Stmt(..), decodeExpr, decodeStages, decodeStmts, encodeModule, mapLeaves)
+module Umgeni.Ir exposing
+    ( Module, Process(..), Kernel, Pipeline, Fused, Host, Access(..)
+    , Stage(..), Run(..), FusedStage
+    , Stmt(..), ScalarExpr(..)
+    , processName, mapKernels, mapRegions, inputWidthOf, paramReads
+    , allStmts, stmtExprs, mapStmts, localReads
+    , operands, mapOperands, mapLeaves, allNodes, opCount
+    , decodeExpr, decodeStages, decodeStmts, encodeModule, encodeProcess
+    )
 
 {-| The IR: a library's processes, each a kernel (state, a prologue, a body
 for each token and a flush, all in scalar statements) or a pipeline (stages
 by name with their arguments, or builtins that need the whole stream).
 Inside a kernel everything is scalars: records are gone, a token is so many
 Reals.
+
+Fusion (Umgeni.Pass.Fuse) makes of a pipeline a fused one: the pipelines it
+names written out in place, and its kernels gathered into runs, each run to
+be one piece of generated code.
+
+There is no SSA form and no control-flow graph. Expressions are trees,
+control is `if`, and the only names assigned twice are the primed state
+locals. That is close enough to JavaScript, WebAssembly and WGSL to be
+written out as each.
 
 Staging (Umgeni.Staged) leaves the IR as the plain data the equations made;
 `decode…` reads that into these types, and `encodeModule` writes a module
@@ -14,6 +31,7 @@ out as plain data again.
 
 import Dict exposing (Dict)
 import Mooi exposing (Value(..))
+import Set
 
 
 type ScalarExpr
@@ -33,6 +51,7 @@ type Stmt
     | If ScalarExpr (List Stmt) (List Stmt)
     | Emit (List ScalarExpr)
     | Feed (List ScalarExpr)
+    | TailFeed (List ScalarExpr) -- a feed that nothing follows: simply the stage's next token (Umgeni.Pass.Tail)
     | SetState Int ScalarExpr
     | Forward (List (Maybe ( String, List ScalarExpr ))) -- a mid-stream ⇒, as staging leaves it: gone before a kernel is done
 
@@ -76,9 +95,34 @@ type Stage
     | ReduceBy Int (List Int) (List ( Int, ScalarExpr ))
 
 
+{-| A pipeline after fusion: nothing in it is a pipeline by name any more.
+-}
+type alias Fused =
+    { name : String
+    , paramWidth : Int
+    , runs : List Run
+    }
+
+
+{-| Kernels one after another, each handing its tokens straight to the
+next; or one of the stages that needs the whole stream (never a `Named`).
+-}
+type Run
+    = Kernels (List FusedStage)
+    | Whole Stage
+
+
+type alias FusedStage =
+    { name : String
+    , kernel : Kernel
+    , args : List (List ScalarExpr) -- the kernel's parameters, over the pipeline's
+    }
+
+
 type Process
     = KernelProcess Kernel
     | PipelineProcess Pipeline
+    | FusedProcess Fused
 
 
 {-| A process the host supplies, known by its signature alone.
@@ -97,6 +141,292 @@ type alias Module =
     , signatures : List ( String, List ( String, Int ) ) -- each process's parameters by name, with their widths
     , types : List ( String, ( Int, List ( String, ( Int, Int ) ) ) ) -- each named record's layout
     }
+
+
+processName : Process -> String
+processName process =
+    case process of
+        KernelProcess k ->
+            k.name
+
+        PipelineProcess p ->
+            p.name
+
+        FusedProcess f ->
+            f.name
+
+
+
+-- WALKING A MODULE
+
+
+{-| Every kernel of a module rewritten: by itself, or inside a fused run.
+-}
+mapKernels : (Kernel -> Kernel) -> Module -> Module
+mapKernels f m =
+    let
+        run r =
+            case r of
+                Kernels stages ->
+                    Kernels (List.map (\st -> { st | kernel = f st.kernel }) stages)
+
+                Whole _ ->
+                    r
+
+        process p =
+            case p of
+                KernelProcess k ->
+                    KernelProcess (f k)
+
+                FusedProcess fused ->
+                    FusedProcess { fused | runs = List.map run fused.runs }
+
+                PipelineProcess _ ->
+                    p
+    in
+    { m | processes = List.map process m.processes }
+
+
+{-| A kernel's three regions of statements, each rewritten. They are
+separate scopes: a prologue runs once, a body for each token, a flush at
+the end.
+-}
+mapRegions : (List Stmt -> List Stmt) -> Kernel -> Kernel
+mapRegions f k =
+    { k | prologue = f k.prologue, body = f k.body, flush = f k.flush }
+
+
+{-| How wide a fused pipeline's input is: its first kernel says, or the
+reduction it starts with.
+-}
+inputWidthOf : Fused -> Maybe Int
+inputWidthOf fused =
+    List.filterMap
+        (\run ->
+            case run of
+                Kernels (first :: _) ->
+                    Just first.kernel.inputWidth
+
+                Whole (ReduceBy width _ _) ->
+                    Just width
+
+                _ ->
+                    Nothing
+        )
+        fused.runs
+        |> List.head
+
+
+{-| The parameter slots a run reads, in order. A run's output depends on
+its input and these alone, which is what lets a runtime keep it between
+runs.
+-}
+paramReads : Run -> List Int
+paramReads run =
+    let
+        ofExpr e =
+            List.filterMap
+                (\part ->
+                    case part of
+                        Param index ->
+                            Just index
+
+                        _ ->
+                            Nothing
+                )
+                (allNodes e)
+
+        ofStage stage =
+            case stage of
+                Named _ args ->
+                    List.concatMap ofExpr (List.concat args)
+
+                DupCat a b ->
+                    List.concatMap ofStage (a ++ b)
+
+                DupZip a b ->
+                    List.concatMap ofStage (a ++ b)
+
+                ReduceBy _ _ fields ->
+                    List.concatMap (\( _, op ) -> ofExpr op) fields
+
+                _ ->
+                    []
+    in
+    (case run of
+        Kernels stages ->
+            List.concatMap (\st -> List.concatMap ofExpr (List.concat st.args)) stages
+
+        Whole stage ->
+            ofStage stage
+    )
+        |> Set.fromList
+        |> Set.toList
+
+
+
+-- WALKING STATEMENTS
+
+
+{-| Every statement, those inside an `if` after it.
+-}
+allStmts : List Stmt -> List Stmt
+allStmts stmts =
+    List.concatMap
+        (\st ->
+            case st of
+                If _ then_ else_ ->
+                    st :: allStmts then_ ++ allStmts else_
+
+                _ ->
+                    [ st ]
+        )
+        stmts
+
+
+{-| The expressions a statement holds itself (an `if` holds its condition;
+its branches are statements of their own).
+-}
+stmtExprs : Stmt -> List ScalarExpr
+stmtExprs st =
+    case st of
+        Let _ e ->
+            [ e ]
+
+        Assign _ e ->
+            [ e ]
+
+        If cond _ _ ->
+            [ cond ]
+
+        Emit values ->
+            values
+
+        Feed values ->
+            values
+
+        TailFeed values ->
+            values
+
+        SetState _ e ->
+            [ e ]
+
+        Forward stages ->
+            List.concatMap (\stage -> Maybe.withDefault [] (Maybe.map Tuple.second stage)) stages
+
+
+{-| The same statements with every expression rewritten, in the branches of
+an `if` too.
+-}
+mapStmts : (ScalarExpr -> ScalarExpr) -> List Stmt -> List Stmt
+mapStmts f stmts =
+    List.map (mapStmt f) stmts
+
+
+mapStmt : (ScalarExpr -> ScalarExpr) -> Stmt -> Stmt
+mapStmt f st =
+    case st of
+        Let name e ->
+            Let name (f e)
+
+        Assign name e ->
+            Assign name (f e)
+
+        If cond then_ else_ ->
+            If (f cond) (mapStmts f then_) (mapStmts f else_)
+
+        Emit values ->
+            Emit (List.map f values)
+
+        Feed values ->
+            Feed (List.map f values)
+
+        TailFeed values ->
+            TailFeed (List.map f values)
+
+        SetState index e ->
+            SetState index (f e)
+
+        Forward stages ->
+            Forward (List.map (Maybe.map (Tuple.mapSecond (List.map f))) stages)
+
+
+{-| How many times each local is read: what tells a pass that a `let` is
+dead, or shared, or read just once.
+-}
+localReads : List Stmt -> Dict String Int
+localReads stmts =
+    List.foldl
+        (\part reads ->
+            case part of
+                Local name ->
+                    Dict.update name (\n -> Just (Maybe.withDefault 0 n + 1)) reads
+
+                _ ->
+                    reads
+        )
+        Dict.empty
+        (List.concatMap allNodes (List.concatMap stmtExprs (allStmts stmts)))
+
+
+
+-- WALKING EXPRESSIONS
+
+
+{-| What an operation works on, in order; a leaf has none.
+-}
+operands : ScalarExpr -> List ScalarExpr
+operands e =
+    case e of
+        Bin _ a b ->
+            [ a, b ]
+
+        Un _ a ->
+            [ a ]
+
+        Select c t f ->
+            [ c, t, f ]
+
+        _ ->
+            []
+
+
+{-| The same operation over each of its operands rewritten; a leaf is left.
+-}
+mapOperands : (ScalarExpr -> ScalarExpr) -> ScalarExpr -> ScalarExpr
+mapOperands f e =
+    case e of
+        Bin op a b ->
+            Bin op (f a) (f b)
+
+        Un op a ->
+            Un op (f a)
+
+        Select c t x ->
+            Select (f c) (f t) (f x)
+
+        _ ->
+            e
+
+
+{-| Every node of an expression, each before its operands.
+-}
+allNodes : ScalarExpr -> List ScalarExpr
+allNodes e =
+    e :: List.concatMap allNodes (operands e)
+
+
+{-| How many operations are in an expression: what the passes count as
+work.
+-}
+opCount : ScalarExpr -> Int
+opCount e =
+    case operands e of
+        [] ->
+            0
+
+        xs ->
+            1 + List.sum (List.map opCount xs)
 
 
 {-| An expression with each leaf (not an operation) replaced.
@@ -220,7 +550,14 @@ decodeStmt v =
                     Result.map Emit (listOf decodeExpr (field "values" has))
 
                 Str "feed" ->
-                    Result.map Feed (listOf decodeExpr (field "values" has))
+                    Result.map
+                        (if Mooi.truthy (field "tail" has) then
+                            TailFeed
+
+                         else
+                            Feed
+                        )
+                        (listOf decodeExpr (field "values" has))
 
                 Str "setState" ->
                     Result.map2 SetState (int (field "index" has)) (decodeExpr (field "expr" has))
@@ -382,6 +719,9 @@ encodeStmt st =
         Feed values ->
             node "feed" [ ( "values", exprs values ) ]
 
+        TailFeed values ->
+            node "feed" [ ( "values", exprs values ), ( "tail", Bool True ) ]
+
         SetState index e ->
             node "setState" [ ( "index", whole index ), ( "expr", encodeExpr e ) ]
 
@@ -440,30 +780,52 @@ encodeProcess : Process -> Value s
 encodeProcess process =
     case process of
         KernelProcess k ->
-            node "kernel"
-                ([ ( "name", Str k.name )
-                 , ( "paramWidth", whole k.paramWidth )
-                 , ( "inputWidth", whole k.inputWidth )
-                 , ( "outputWidth", whole k.outputWidth )
-                 , ( "stateInit", exprs k.stateInit )
-                 , ( "prologue", List (List.map encodeStmt k.prologue) )
-                 , ( "body", List (List.map encodeStmt k.body) )
-                 , ( "flush", List (List.map encodeStmt k.flush) )
-                 ]
-                    ++ (case k.access of
-                            Nothing ->
-                                []
-
-                            Just (Scan key op identity) ->
-                                [ ( "access", record [ ( "scan", record [ ( "key", whole key ), ( "op", Str op ), ( "identity", Num identity ) ] ) ] ) ]
-
-                            Just (Window key) ->
-                                [ ( "access", record [ ( "window", record [ ( "key", Maybe.withDefault Null (Maybe.map whole key) ) ] ) ] ) ]
-                       )
-                )
+            encodeKernel k
 
         PipelineProcess p ->
             node "pipeline" [ ( "name", Str p.name ), ( "paramWidth", whole p.paramWidth ), ( "stages", List (List.map encodeStage p.stages) ) ]
+
+        FusedProcess f ->
+            node "fused" [ ( "name", Str f.name ), ( "paramWidth", whole f.paramWidth ), ( "runs", List (List.map encodeRun f.runs) ) ]
+
+
+encodeRun : Run -> Value s
+encodeRun run =
+    case run of
+        Kernels stages ->
+            node "kernels"
+                [ ( "stages"
+                  , List (List.map (\st -> record [ ( "name", Str st.name ), ( "kernel", encodeKernel st.kernel ), ( "args", List (List.map exprs st.args) ) ]) stages)
+                  )
+                ]
+
+        Whole stage ->
+            encodeStage stage
+
+
+encodeKernel : Kernel -> Value s
+encodeKernel k =
+    node "kernel"
+        ([ ( "name", Str k.name )
+         , ( "paramWidth", whole k.paramWidth )
+         , ( "inputWidth", whole k.inputWidth )
+         , ( "outputWidth", whole k.outputWidth )
+         , ( "stateInit", exprs k.stateInit )
+         , ( "prologue", List (List.map encodeStmt k.prologue) )
+         , ( "body", List (List.map encodeStmt k.body) )
+         , ( "flush", List (List.map encodeStmt k.flush) )
+         ]
+            ++ (case k.access of
+                    Nothing ->
+                        []
+
+                    Just (Scan key op identity) ->
+                        [ ( "access", record [ ( "scan", record [ ( "key", whole key ), ( "op", Str op ), ( "identity", Num identity ) ] ) ] ) ]
+
+                    Just (Window key) ->
+                        [ ( "access", record [ ( "window", record [ ( "key", Maybe.withDefault Null (Maybe.map whole key) ) ] ) ] ) ]
+               )
+        )
 
 
 encodeModule : Module -> Value s

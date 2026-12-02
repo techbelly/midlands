@@ -275,6 +275,9 @@ lower layout mi atEnd depth rename stmts =
                         Feed values ->
                             Ok ( [ Feed (List.map rx values) ], fresh )
 
+                        TailFeed values ->
+                            Ok ( [ TailFeed (List.map rx values) ], fresh )
+
                         If cond t f ->
                             lower layout mi atEnd depth rename t fresh
                                 |> Result.andThen

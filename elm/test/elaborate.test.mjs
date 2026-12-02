@@ -14,9 +14,9 @@ export const mooi = Object.fromEntries(['values', 'nile', 'sugar', 'pipelines'].
 
 describe.skipIf(!hasElm)('elaboration in Elm', () => {
   for (const lib of libraries) {
-    it(`gives ${lib} the IR the TypeScript elaboration does`, async () => {
+    it(`gives ${lib} the IR the TypeScript elaboration does`, () => {
       const sources = librarySourceTexts(`demos/nl/${lib}`);
-      const elm = await ask({ task: 'elaborate', sources, mooi });
+      const elm = ask({ task: 'elaborate', sources, mooi });
       const ts = JSON.parse(JSON.stringify(elaborateProgram(parseProgram(sources).modules)));
       expect(elm.templates).toEqual(ts.templates);
       expect(elm.unsupported).toEqual(ts.unsupported);
@@ -28,7 +28,7 @@ describe.skipIf(!hasElm)('elaboration in Elm', () => {
 
   // What is beyond the compiler, or wrong, is refused process by process,
   // with the same reason, and the rest compiles.
-  it('refuses what the TypeScript elaboration refuses, for the same reasons', async () => {
+  it('refuses what the TypeScript elaboration refuses, for the same reasons', () => {
     const sources = [`Point <: (x, y : Real)
 
 UnknownOperator : Point >> Point
@@ -72,7 +72,7 @@ Swap : Point >> Point
 Twice : Point >> Point
     ⇒ Swap → Swap
 `];
-    const elm = await ask({ task: 'elaborate', sources, mooi });
+    const elm = ask({ task: 'elaborate', sources, mooi });
     const ts = JSON.parse(JSON.stringify(elaborateProgram(parseProgram(sources).modules)));
     expect(ts.unsupported.length).toBeGreaterThanOrEqual(8);
     expect(elm.unsupported).toEqual(ts.unsupported);
@@ -80,9 +80,9 @@ Twice : Point >> Point
     expect(elm.ir.processes.map((p) => p.name)).toEqual(['Swap', 'Twice']);
   });
 
-  it('says so when a program names a type nobody declared', async () => {
+  it('says so when a program names a type nobody declared', () => {
     const sources = ['Odd <: (a : Missing)\n'];
     expect(() => elaborateProgram(parseProgram(sources).modules)).toThrow(/unknown type 'Missing'/);
-    await expect(ask({ task: 'elaborate', sources, mooi })).rejects.toThrow(/unknown type 'Missing'/);
+    expect(() => ask({ task: 'elaborate', sources, mooi })).toThrow(/unknown type 'Missing'/);
   });
 });

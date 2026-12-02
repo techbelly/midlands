@@ -23,18 +23,7 @@ run : Ir.Module -> String -> List Float -> List Token -> Result String (List Tok
 run program name params input =
     let
         processes =
-            Dict.fromList
-                (List.map
-                    (\p ->
-                        case p of
-                            KernelProcess k ->
-                                ( k.name, p )
-
-                            PipelineProcess pipeline ->
-                                ( pipeline.name, p )
-                    )
-                    program.processes
-                )
+            Dict.fromList (List.map (\p -> ( Ir.processName p, p )) program.processes)
     in
     process processes name params input
 
@@ -56,8 +45,24 @@ process processes name params input =
         Just (PipelineProcess p) ->
             stages processes params p.stages input
 
+        Just (FusedProcess f) ->
+            List.foldl (\r so -> Result.andThen (fusedRun processes params r) so) (Ok input) f.runs
+
         Nothing ->
             Err ("there is no process '" ++ name ++ "' to run")
+
+
+{-| A run of a fused pipeline: its kernels are there to be run, with no
+name to look up.
+-}
+fusedRun : Processes -> List Float -> Ir.Run -> List Token -> Result String (List Token)
+fusedRun processes params r input =
+    case r of
+        Ir.Kernels list ->
+            Ok (List.foldl (\st tokens -> kernel st.kernel (List.map (expr (reading params)) (List.concat st.args)) tokens) input list)
+
+        Ir.Whole s ->
+            stage processes params s input
 
 
 stages : Processes -> List Float -> List Stage -> List Token -> Result String (List Token)
@@ -231,6 +236,9 @@ exec stmt r =
             { r | emitted = List.map (expr slots) values :: r.emitted }
 
         Feed values ->
+            { r | waiting = List.map (expr slots) values :: r.waiting }
+
+        TailFeed values ->
             { r | waiting = List.map (expr slots) values :: r.waiting }
 
         If cond then_ else_ ->

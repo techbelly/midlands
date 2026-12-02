@@ -11,9 +11,9 @@ const libraries = readdirSync(new URL('../../demos/nl/', import.meta.url)).filte
 
 describe.skipIf(!hasElm)('the Nile parser in Elm', () => {
   for (const lib of libraries) {
-    it(`reads ${lib} as the TypeScript parser does`, async () => {
+    it(`reads ${lib} as the TypeScript parser does`, () => {
       const sources = librarySourceTexts(`demos/nl/${lib}`);
-      const elm = await ask({ task: 'parse', sources });
+      const elm = ask({ task: 'parse', sources });
       const ts = JSON.parse(JSON.stringify(parseProgram(sources).modules));
       expect(elm.length).toBe(ts.length);
       ts.forEach((module, m) => module.decls.forEach((decl, d) => expect(elm[m].decls[d], `${lib}, file ${m}, ${decl.name ?? decl.op}`).toEqual(decl)));
@@ -21,8 +21,8 @@ describe.skipIf(!hasElm)('the Nile parser in Elm', () => {
     });
   }
 
-  it('says where a program is not Nile', async () => {
-    await expect(ask({ task: 'parse', sources: ['Point <: (x, y : Real)\n\nBroken : Point >> Point\n    ∀ (x, y)\n        >> (x, , y)\n'] })).rejects.toThrow(/Broken/);
-    await expect(ask({ task: 'parse', sources: ['A : Real >> Real\n    ∀ x\n        >> (x\n'] })).rejects.toThrow(/unclosed bracket/);
+  it('says where a program is not Nile', () => {
+    expect(() => ask({ task: 'parse', sources: ['Point <: (x, y : Real)\n\nBroken : Point >> Point\n    ∀ (x, y)\n        >> (x, , y)\n'] })).toThrow(/Broken/);
+    expect(() => ask({ task: 'parse', sources: ['A : Real >> Real\n    ∀ x\n        >> (x\n'] })).toThrow(/unclosed bracket/);
   });
 });

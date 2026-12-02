@@ -131,14 +131,14 @@ function byTypeScript() {
 }
 
 describe.skipIf(!hasElm)('Mooi in Elm', () => {
-  it('answers as Mooi in TypeScript does', async () => {
-    const elm = await ask({ task: 'mooi', source: TOY, calls: CALLS });
+  it('answers as Mooi in TypeScript does', () => {
+    const elm = ask({ task: 'mooi', source: TOY, calls: CALLS });
     const ts = byTypeScript();
     expect(elm.length).toBe(CALLS.length);
     CALLS.forEach(([name, args], i) => expect(elm[i], `${name} ${JSON.stringify(args)}`).toEqual(ts[i]));
   });
 
-  it('refuses clauses of one name with different arities', async () => {
-    await expect(ask({ task: 'mooi', source: 'f x = 1\nf x y = 2\n', calls: [] })).rejects.toThrow(/differ in arity/);
+  it('refuses clauses of one name with different arities', () => {
+    expect(() => ask({ task: 'mooi', source: 'f x = 1\nf x y = 2\n', calls: [] })).toThrow(/differ in arity/);
   });
 });

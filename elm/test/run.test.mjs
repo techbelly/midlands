@@ -21,8 +21,8 @@ describe.skipIf(!hasElm)('the IR run in Elm', () => {
   const sources = librarySourceTexts(LIBRARY);
   for (const process of ['Rasterize', 'RasterizeParallel', 'RasterizeExact']) {
     for (const [name, input] of Object.entries(SHAPES)) {
-      it(`gives ${process} of ${name} the spans the TypeScript back end does`, async () => {
-        const elm = await ask({ task: 'run', sources, mooi, process, params: [], input });
+      it(`gives ${process} of ${name} the spans the TypeScript back end does`, () => {
+        const elm = ask({ task: 'run', sources, mooi, process, params: [], input });
         const expected = ts[process]().run(input.map((t) => [...t]));
         if (input.length > 0) expect(expected.length).toBeGreaterThan(3);
         expect(elm).toEqual(expected.map((t) => [...t]));
@@ -30,7 +30,7 @@ describe.skipIf(!hasElm)('the IR run in Elm', () => {
     }
   }
 
-  it('says so when asked for a process there is not', async () => {
-    await expect(ask({ task: 'run', sources, mooi, process: 'Nowhere', params: [], input: [] })).rejects.toThrow(/no process 'Nowhere'/);
+  it('says so when asked for a process there is not', () => {
+    expect(() => ask({ task: 'run', sources, mooi, process: 'Nowhere', params: [], input: [] })).toThrow(/no process 'Nowhere'/);
   });
 });
