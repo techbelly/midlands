@@ -1,4 +1,4 @@
-module Umgeni.Pass.Fold exposing (fold, foldExpr)
+module Umgeni.Pass.Fold exposing (fold)
 
 {-| Folding: an operation on constants is the constant. A Bézier's midpoint
 divides by `1 / 2`; a guard on a literal is one of its branches.

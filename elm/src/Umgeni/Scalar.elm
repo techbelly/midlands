@@ -1,8 +1,8 @@
 module Umgeni.Scalar exposing (Class(..), Op, binary, unary)
 
 {-| The scalar operators, said once: what each does to numbers, how a
-C-like language spells it, and its WebAssembly opcode. Folding, the
-interpreter and every code generator read this table.
+C-like language spells it, and its WebAssembly opcode. Folding, the IR
+run as it stands and every code generator read this table.
 
 A truth value is 1 or 0 where a number is wanted, and anything but 0 is
 true.

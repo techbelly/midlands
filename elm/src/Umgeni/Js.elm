@@ -17,6 +17,63 @@ in first out, and works until the list is empty: recursion in the Nile is
 a loop here, as deep as memory and not as the JavaScript stack. A tail feed
 (Umgeni.Pass.Tail) is the loop going round again.
 
+An example. This Nile, a span spread into its pixels and each scaled,
+
+    Expand : Span >> Point
+        ∀ (x, y, c, l)
+            if l > 0
+                >> (x, y, c)
+                << (x + 1, y, c, l - 1)
+
+    Scale (k : Real) : Point >> Point
+        ∀ (x, y, c)
+            >> (x, y, c × k)
+
+    Pixels (k : Real) : Span >> Point
+        ⇒ Expand → Scale (k)
+
+becomes this (`P` is the pipeline's parameters; stage 0's `<<` is a tail
+feed, so it sets the token's locals and goes round):
+
+    R["Pixels"] = (P = []) => rt.memoPipeline(M2, P, [
+        () => (() => { // run: Expand → Scale
+      let EMIT = (t) => {};
+      const S0 = new Float64Array(0);
+      function st0(a0, a1, a2, a3) {
+        let i0_0 = a0, i0_1 = a1, i0_2 = a2, i0_3 = a3;
+        for (;;) {
+          if ((i0_3 > 0)) {
+            st1(i0_0, i0_1, i0_2);
+            { const n0 = (i0_0 + 1); … i0_0 = n0; … continue; }
+          }
+          return;
+        }
+      }
+      const S1 = new Float64Array(0);
+      function st1(a0, a1, a2) {
+        EMIT([a0, a1, (a2 * P[0])]);
+      }
+      return {
+        push(t) { st0(t[0], t[1], t[2], t[3]); },
+        end() {  },
+        setEmit(e) { EMIT = e; },
+      };
+    })(),
+      ], [false], [[0]]);
+
+The names, for stage j: `Sj` its state, `stj` its body, `aN` its token's
+numbers as arguments and `ij_N` the same as locals it may overwrite, `qj`
+the list of tokens waiting, `runj` the loop that empties it, `sdj` its
+prologue and `flj` its flush.
+
+`rt` is the runtime the code runs on (the JavaScript in the runtime
+directory): it joins runs into pipelines, supplies the stages that need a
+whole stream (`rt.sortBy` and the rest), and keeps work between runs. That
+last is `rt.memoPipeline`: every process is wrapped in it, with its parts,
+which of them hold a whole stream, and the parameters each part reads, so
+that a second run over the same tokens starts from the last part that
+nothing has changed for.
+
 With WebAssembly asked for, what Umgeni.Wasm takes is a module's bytes in
 the source and the rest is JavaScript as before.
 
@@ -496,7 +553,10 @@ type alias Slots =
     }
 
 
-{-| A process's own parameters: `P`, as it was called with them.
+{-| Slots as an expression over a process's own parameters spells them:
+`P`, as it was called with them. Such an expression (a stage's argument, a
+reduction's operator) reads no state and no token and has no `>>` or `<<`,
+so only `param` is ever asked for; the rest are here to make up the record.
 -}
 ownSlots : Slots
 ownSlots =

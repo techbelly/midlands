@@ -1,4 +1,4 @@
-module Nile.Parse exposing (OpTable, emptyOps, parseModule, parseProgram)
+module Nile.Parse exposing (parseProgram)
 
 {-| Nile source to its syntax tree. The grammar is the one in
 umgeni/src/grammar/nile.ohm, read as that reads it: a rule's alternatives

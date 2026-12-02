@@ -13,6 +13,7 @@ gives NaN: IR that elaboration made does not.
 import Array exposing (Array)
 import Dict exposing (Dict)
 import Umgeni.Ir as Ir exposing (Kernel, Process(..), ScalarExpr(..), Stage(..), Stmt(..))
+import Umgeni.Scalar as Scalar
 
 
 type alias Token =
@@ -299,10 +300,10 @@ expr slots e =
             Maybe.withDefault nan (Dict.get name slots.locals)
 
         Bin op a b ->
-            bin op (expr slots a) (expr slots b)
+            (Scalar.binary op).apply (expr slots a) (expr slots b)
 
         Un op a ->
-            un op (expr slots a)
+            (Scalar.unary op).apply (expr slots a)
 
         Select cond then_ else_ ->
             if expr slots cond /= 0 then
@@ -310,80 +311,6 @@ expr slots e =
 
             else
                 expr slots else_
-
-
-bin : String -> Float -> Float -> Float
-bin op a b =
-    case op of
-        "add" ->
-            a + b
-
-        "sub" ->
-            a - b
-
-        "mul" ->
-            a * b
-
-        "div" ->
-            a / b
-
-        "lt" ->
-            truth (a < b)
-
-        "le" ->
-            truth (a <= b)
-
-        "gt" ->
-            truth (a > b)
-
-        "ge" ->
-            truth (a >= b)
-
-        "eq" ->
-            truth (a == b)
-
-        "ne" ->
-            truth (a /= b)
-
-        "and" ->
-            truth (a /= 0 && b /= 0)
-
-        "or" ->
-            truth (a /= 0 || b /= 0)
-
-        _ ->
-            nan
-
-
-un : String -> Float -> Float
-un op a =
-    case op of
-        "neg" ->
-            -a
-
-        "not" ->
-            truth (a == 0)
-
-        "sqrt" ->
-            sqrt a
-
-        "floor" ->
-            toFloat (floor a)
-
-        "ceil" ->
-            toFloat (ceiling a)
-
-        _ ->
-            nan
-
-
-truth : Bool -> Float
-truth b =
-    if b then
-        1
-
-    else
-        0
 
 
 nan : Float

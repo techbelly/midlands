@@ -41,7 +41,13 @@ texture m name =
             Err ("'" ++ name ++ "' did not compile")
 
         Just root ->
-            process processes root [] [ "px", "py" ] { lines = [], kernels = 0 }
+            (if paramWidth root > 0 then
+                -- a texture is called with a point and nothing else
+                Err ("'" ++ name ++ "' takes parameters, and a texture is given none: name a pipeline that gives it them")
+
+             else
+                process processes root [] [ "px", "py" ] { lines = [], kernels = 0 }
+            )
                 |> Result.andThen
                     (\( colour, painting ) ->
                         if List.length colour /= 4 then
@@ -62,6 +68,20 @@ texture m name =
                                     )
                                 )
                     )
+
+
+
+paramWidth : Process -> Int
+paramWidth p =
+    case p of
+        KernelProcess k ->
+            k.paramWidth
+
+        PipelineProcess pipeline ->
+            pipeline.paramWidth
+
+        FusedProcess fused ->
+            fused.paramWidth
 
 
 

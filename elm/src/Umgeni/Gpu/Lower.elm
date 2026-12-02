@@ -1,4 +1,4 @@
-module Umgeni.Gpu.Lower exposing (Options, Over(..), Pass, Plan, defaultStackCap, lower, lowerFused)
+module Umgeni.Gpu.Lower exposing (Options, Over(..), Pass, Plan, defaultStackCap, lower)
 
 {-| A fused pipeline for the GPU: a plan of compute passes, each a WGSL
 shader with the buffers it wants.
@@ -187,9 +187,15 @@ walk options fused runs so =
         (Whole Identity) :: rest ->
             walk options fused rest so
 
-        (Whole (GroupBy keys stable)) :: (Whole (ReduceBy width _ fields)) :: rest ->
+        (Whole (GroupBy keys stable)) :: (Whole (ReduceBy width reducedBy fields)) :: rest ->
             -- the pass before ends in a grid, and the stream stands as that grid from here
-            gridOf fused.name options.extent (List.length so.grids) keys stable width fields
+            (if reducedBy /= keys then
+                -- a cell of the grid is a group only if both name the same keys
+                refuse "ReduceBy reduces by other keys than the GroupBy before it groups by"
+
+             else
+                gridOf fused.name options.extent (List.length so.grids) keys stable width fields
+            )
                 |> Result.andThen
                     (\grid ->
                         close options fused (gridSink grid) so

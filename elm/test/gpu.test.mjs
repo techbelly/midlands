@@ -51,6 +51,9 @@ describe.skipIf(!hasElm)('the GPU lowering', () => {
       .toBe("'JustSorted': cannot tell its input width");
     expect(refused(parallel, 'Rasterize'))
       .toBe("'Rasterize': SortBy needs the whole stream in order, which has no parallel lowering");
+    // A cell of the grid is a group only if the reduction is by the keys grouped by.
+    expect(refused(parallel.replace('ReduceBy (@y, @x;', 'ReduceBy (@y;'), 'RasterizeParallel'))
+      .toBe("'RasterizeParallel': ReduceBy reduces by other keys than the GroupBy before it groups by");
     // A kernel that keeps state: only by a declared scan or window, by the grid's major key.
     expect(refused(parallel.replace('+[ h ] by @y', '+[ h ] by @x'), 'RasterizeParallel'))
       .toBe("'WindScan' in 'RasterizeParallel': scans by a field that is not the grid's major key");
@@ -72,5 +75,9 @@ describe.skipIf(!hasElm)('the GPU lowering', () => {
     const [said] = ask({ task: 'lower', sources, mooi, pipelines: [{ process: 'Nowhere', extent: [8, 8], sink: 'coverage' }] });
     expect(said.refused).toMatch(/'Nowhere' is not a fused pipeline/);
     expect(ask({ task: 'textures', sources, mooi, processes: ['Nowhere'] })).toEqual([{ ok: false, reason: "'Nowhere' did not compile" }]);
+    // A texture is called with a point and nothing else, so a process that wants parameters is not one by itself.
+    expect(ask({ task: 'textures', sources, mooi, processes: ['UniformColor'] })).toEqual([
+      { ok: false, reason: "'UniformColor' takes parameters, and a texture is given none: name a pipeline that gives it them" },
+    ]);
   });
 });
