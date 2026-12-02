@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Coverage · midlands</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- top -->
+<article>
+<h1>A rasterizer you can read</h1>
+<p class="lede">The forty lines on the right turn a curve into pixels, with smooth edges. They are Dan Amelang's, and they are running on this page. Drag A, B or C.</p>
+
+<div class="figure" data-figure="Coverage" data-nile="gezira/types.nl gezira/rasterize.nl"></div>
+
+<h2>What to notice</h2>
+<ul>
+<li>A pixel is as dark as the share of it the shape covers. Nothing is sampled and nothing is blurred: the darkness is an area, worked out from the curve.</li>
+<li>The program is two processes with a sort between them. <code>DecomposeBeziers</code> cuts a curve in half until each piece lies inside one pixel. Each piece then says two things: how much of its own pixel lies to its right, and how tall it is, which is how much it covers of every pixel further along the row.</li>
+<li><code>CombineEdgeSamples</code> adds up what the pieces said, along each row. That is the whole of it.</li>
+<li>The two figures under the picture nearly agree. Gezira moves a cut onto the pixel grid when it falls within a tenth of a pixel of it, and treats each small piece as a straight line, so its area is close to the curve's and not equal to it.</li>
+</ul>
+
+<h2>How it runs here</h2>
+<p>The page fetched <a href="gezira/rasterize.nl">rasterize.nl</a> as text and compiled it when it opened. Each time the curve moves, the compiled program is given two Béziers (the curve, and the straight line back to its start) and the spans it gives back are drawn as squares.</p>
+
+<p class="next">Next: <a href="streams.html">what flows between the stages</a>.</p>
+</article>
+<!-- foot -->
+<script src="figures.js"></script>
+<script src="start.js"></script>
+</body>
+</html>
