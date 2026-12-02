@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Streams · midlands</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- top -->
+<article>
+<h1>What flows between the stages</h1>
+<p class="lede">A Nile program is small processes joined by arrows. Each takes a stream of tokens and gives a stream of tokens, so you can stop between any two and look. Choose a stage to see what comes out of it.</p>
+
+<div class="figure" data-figure="Streams" data-nile="gezira/types.nl gezira/rasterize.nl"></div>
+
+<h2>What to notice</h2>
+<ul>
+<li>This is the rasterizer from <a href="coverage.html">the page before</a>, one line of Nile:<br><code>⇒ DecomposeBeziers → SortBy (@x) → SortBy (@y) → CombineEdgeSamples</code></li>
+<li>A token is a few numbers and nothing else. No stage knows what is before it or after it, which is why they can be joined in any order that fits, and why the same line runs as a loop in JavaScript or as passes on a graphics card.</li>
+<li>The cutting says its pieces in the order of the curve, which is no use to a screen. It does not have to care. Putting them in rows is the sort's job, and the adding up needs only the rows.</li>
+</ul>
+
+<p class="next">Next: <a href="meaning.html">how the compiler knows what Nile means</a>.</p>
+</article>
+<!-- foot -->
+<script src="figures.js"></script>
+<script src="start.js"></script>
+</body>
+</html>
