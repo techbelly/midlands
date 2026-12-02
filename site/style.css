@@ -185,3 +185,9 @@ ol.tour span { grid-column: 2; color: var(--soft); font-size: 0.95rem; }
 /* A picture in the prose. */
 figure.plate { margin: 2rem 0; }
 figure.plate img { display: block; width: 100%; height: auto; border-radius: 6px; background: #fff; }
+
+/* On a narrow page the sum and its readings come before the equations. */
+@media (max-width: 46rem) {
+  .sum-first .readings { order: -1; }
+  .sum-first textarea.source { min-height: 24rem; }
+}

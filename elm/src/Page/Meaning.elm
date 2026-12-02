@@ -273,7 +273,7 @@ takeWhile keep items =
 
 view : Model -> Html Msg
 view model =
-    Html.div [ HA.class "beside" ]
+    Html.div [ HA.class "beside sum-first" ]
         [ Html.textarea
             [ HA.class "source"
             , HA.spellcheck False
