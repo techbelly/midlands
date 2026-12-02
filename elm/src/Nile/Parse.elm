@@ -520,7 +520,17 @@ opDef =
 
 process : P A.TopLevel
 process =
-    succeed (\name ( params, t ) ( prologue, forAlls, flush ) -> A.ProcessDef { name = name, params = params, type_ = t, prologue = prologue, forAlls = forAlls, flush = flush })
+    succeed (\( name, ( params, t ) ) ( prologue, forAlls, flush ) -> A.ProcessDef { name = name, params = params, type_ = t, prologue = prologue, forAlls = forAlls, flush = flush })
+        |> keep processLine
+        |> keep (succeed (\a b c -> ( a, b, c )) |> skip indent |> keep (many stmt) |> keep (many forAll) |> keep (many stmt) |> skip dedent)
+
+
+{-| A process's first line: its name, its parameters if it has any, and
+its type.
+-}
+processLine : P ( String, ( Maybe (List A.Param), A.ProcessType ) )
+processLine =
+    succeed Tuple.pair
         |> keep ident
         |> keep
             (oneOf
@@ -529,12 +539,20 @@ process =
                 ]
             )
         |> skip eol
-        |> keep (succeed (\a b c -> ( a, b, c )) |> skip indent |> keep (many stmt) |> keep (many forAll) |> keep (many stmt) |> skip dedent)
 
 
 forAll : P A.ForAll
 forAll =
-    succeed (\pat cons scan body -> { pattern = pat, cons = Maybe.withDefault A.NoCons cons, scan = scan, body = Maybe.withDefault [] body })
+    succeed (\arm body -> { arm | body = Maybe.withDefault [] body })
+        |> keep forAllLine
+        |> keep (optional block)
+
+
+{-| A ∀'s own line: what it takes from the stream, with no body yet.
+-}
+forAllLine : P A.ForAll
+forAllLine =
+    succeed (\pat cons scan -> { pattern = pat, cons = Maybe.withDefault A.NoCons cons, scan = scan, body = [] })
         |> skip (lit "∀")
         |> keep pattern
         |> keep
@@ -564,7 +582,6 @@ forAll =
                 )
             )
         |> skip eol
-        |> keep (optional block)
 
 
 block : P (List Stmt)
@@ -578,28 +595,31 @@ block ctx i =
 
 stmt : P Stmt
 stmt ctx i =
-    oneOf
-        [ succeed Out |> keep (some (succeed identity |> skip (lit ">>") |> keep expr)) |> skip eol
-        , succeed In |> keep (some (succeed identity |> skip (lit "<<") |> keep expr)) |> skip eol
-        , ifStmt
-        , succeed Forward |> skip (lit "⇒") |> keep (sepBy1 "→" stage) |> skip eol
-        , succeed (\name t value -> Decl name (Just t) value) |> keep ident |> skip (lit ":") |> keep aType |> skip (lit "=") |> keep expr |> skip eol
-        , succeed
-            (\name value ->
-                if String.endsWith "'" name then
-                    Assign (String.dropRight 1 name) value
+    oneOf (ifStmt :: oneLineStmts) ctx i
 
-                else
-                    Decl name Nothing value
-            )
-            |> keep ident
-            |> skip (lit "=")
-            |> keep expr
-            |> skip eol
-        , succeed PatAssign |> keep pattern |> skip (lit "=") |> keep expr |> skip eol
-        ]
-        ctx
-        i
+
+{-| The statements that are a line each (an `if` has a block under it).
+-}
+oneLineStmts : List (P Stmt)
+oneLineStmts =
+    [ succeed Out |> keep (some (succeed identity |> skip (lit ">>") |> keep expr)) |> skip eol
+    , succeed In |> keep (some (succeed identity |> skip (lit "<<") |> keep expr)) |> skip eol
+    , succeed Forward |> skip (lit "⇒") |> keep (sepBy1 "→" stage) |> skip eol
+    , succeed (\name t value -> Decl name (Just t) value) |> keep ident |> skip (lit ":") |> keep aType |> skip (lit "=") |> keep expr |> skip eol
+    , succeed
+        (\name value ->
+            if String.endsWith "'" name then
+                Assign (String.dropRight 1 name) value
+
+            else
+                Decl name Nothing value
+        )
+        |> keep ident
+        |> skip (lit "=")
+        |> keep expr
+        |> skip eol
+    , succeed PatAssign |> keep pattern |> skip (lit "=") |> keep expr |> skip eol
+    ]
 
 
 ifStmt : P Stmt
@@ -928,23 +948,140 @@ parseModule source table =
                     ctx =
                         { src = Array.fromList (String.toList text), ops = ops }
                 in
-                topLevels ctx 0 []
+                topLevels ctx (Pre.lineNumbers source) 0 []
                     |> Result.map (\decls -> ( decls, ops ))
             )
 
 
-topLevels : Ctx -> Int -> List A.TopLevel -> Result String (List A.TopLevel)
-topLevels ctx i done =
+topLevels : Ctx -> List Int -> Int -> List A.TopLevel -> Result String (List A.TopLevel)
+topLevels ctx lines i done =
     if spaces ctx i >= Array.length ctx.src then
         Ok (List.reverse done)
 
     else
         case oneOf [ typeDef, opDef, process ] ctx i of
             Just ( decl, j ) ->
-                topLevels ctx j (decl :: done)
+                topLevels ctx lines j (decl :: done)
 
             Nothing ->
-                Err ("parse error in the definition that starts: " ++ String.left 60 (slice ctx i (while (\c -> c /= Pre.eol) ctx i)))
+                Err (complaint ctx lines i)
+
+
+
+
+-- SAYING WHAT IS WRONG
+
+
+{-| Why the definition that starts here could not be read. Most mistakes
+are inside one line, so each of its lines is tried by itself, as any kind
+of line Nile has; the first that cannot be read is the one named. If every
+line reads, they do not go together (a statement where a ∀ should be, a
+block under nothing), and the definition is named.
+-}
+complaint : Ctx -> List Int -> Int -> String
+complaint ctx lines start =
+    let
+        numbered at =
+            "line " ++ String.fromInt (lineAt ctx lines at) ++ ": "
+
+        text at =
+            String.left 60 (slice ctx at (while (\c -> c /= Pre.eol) ctx at))
+    in
+    case firstUnreadable ctx (afterMarks ctx start) (definitionEnd ctx start) of
+        Just at ->
+            numbered at ++ "this is not Nile: " ++ text at
+
+        Nothing ->
+            numbered start ++ "the lines of this definition can each be read, but not together: " ++ text start
+
+
+{-| The physical line a place in the text is on: as many end of line marks
+come before it as logical lines do.
+-}
+lineAt : Ctx -> List Int -> Int -> Int
+lineAt ctx lines at =
+    let
+        before =
+            List.length (List.filter (\c -> c == Pre.eol) (Array.toList (Array.slice 0 at ctx.src)))
+    in
+    Maybe.withDefault 0 (List.head (List.drop before lines))
+
+
+{-| Where the definition that starts here ends: at the next line that
+starts at the margin, which is where no block is open.
+-}
+definitionEnd : Ctx -> Int -> Int
+definitionEnd ctx start =
+    let
+        walk at depth =
+            case Array.get at ctx.src of
+                Nothing ->
+                    at
+
+                Just c ->
+                    if c == Pre.indent then
+                        walk (at + 1) (depth + 1)
+
+                    else if c == Pre.dedent then
+                        walk (at + 1) (depth - 1)
+
+                    else if c == Pre.eol && depth == 0 && Array.get (at + 1) ctx.src /= Just Pre.indent then
+                        at + 1
+
+                    else
+                        walk (at + 1) depth
+    in
+    walk start 0
+
+
+afterMarks : Ctx -> Int -> Int
+afterMarks ctx at =
+    case Array.get at ctx.src of
+        Just c ->
+            if c == Pre.indent || c == Pre.dedent then
+                afterMarks ctx (at + 1)
+
+            else
+                at
+
+        Nothing ->
+            at
+
+
+{-| The first line from here to there that is no kind of line.
+-}
+firstUnreadable : Ctx -> Int -> Int -> Maybe Int
+firstUnreadable ctx at end =
+    if at >= end then
+        Nothing
+
+    else
+        case oneOf aLine ctx at of
+            Just ( _, next ) ->
+                firstUnreadable ctx (afterMarks ctx next) end
+
+            Nothing ->
+                Just at
+
+
+{-| Every kind of line, each read to its end and no further.
+-}
+aLine : List (P ())
+aLine =
+    let
+        ignored rule =
+            map (\_ -> ()) rule
+    in
+    [ ignored typeDef
+    , ignored (opDefHeader |> skip eol)
+    , ignored processLine
+    , ignored forAllLine
+    , ignored (succeed identity |> skip (keyword "if") |> keep expr |> skip eol)
+    , ignored (succeed identity |> skip (keyword "else") |> skip (keyword "if") |> keep expr |> skip eol)
+    , ignored (succeed () |> skip (keyword "else") |> skip eol)
+    ]
+        ++ List.map ignored oneLineStmts
+        ++ [ ignored (expr |> skip eol) ]
 
 
 {-| Files in order, sharing one table of operators.

@@ -174,10 +174,17 @@ describe.skipIf(!hasElm)('the syntax tree', () => {
     expect(fwd.pipeline[1].args[0]).toEqual({ kind: 'offset', field: 'x' });
   });
 
-  it('says which definition is not Nile', () => {
-    expect(() => parsed('Point <: (x, y : Real)\n\nBroken : Point >> Point\n    ∀ (x, y)\n        >> (x, , y)\n')).toThrow(/Broken/);
-    expect(() => parsed('K : Real >> Real\n    ∀ a\n        >> +++\n')).toThrow(/the definition that starts: K : Real >> Real/);
+  it('says which line is not Nile', () => {
+    expect(() => parsed('Point <: (x, y : Real)\n\nBroken : Point >> Point\n    ∀ (x, y)\n        >> (x, , y)\n')).toThrow('line 5: this is not Nile: >> (x, , y)');
+    expect(() => parsed('K : Real >> Real\n    ∀ a\n        if a < 0\n            >> a\n        else\n            x = = 3\n')).toThrow('line 6: this is not Nile: x = = 3');
+    // Lines 2 and 3 are one line to the grammar (a bracket is open): it is named by where it starts.
+    expect(() => parsed('K : Real >> Real\n    ⇒ A (1,\n         2 ⇒ 3)\n')).toThrow(/^line 2: this is not Nile/);
     expect(() => parsed('A : Real >> Real\n    ∀ x\n        >> (x\n')).toThrow(/unclosed bracket/);
+  });
+
+  it('names the definition whose lines read but do not go together', () => {
+    // A statement before the header's block: each line is Nile, the whole is not.
+    expect(() => parsed('Good : Real >> Real\n    ∀ a\n        >> a\n\nOdd : Real >> Real\n    ∀ a\n        else\n')).toThrow(/^line 5: the lines of this definition can each be read, but not together: Odd/);
   });
 });
 

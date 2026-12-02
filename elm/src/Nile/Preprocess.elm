@@ -1,4 +1,4 @@
-module Nile.Preprocess exposing (dedent, eol, indent, preprocess)
+module Nile.Preprocess exposing (dedent, eol, indent, lineNumbers, preprocess)
 
 {-| Nile's layout made plain for the grammar: physical lines are joined into
 logical ones (inside brackets, or after a line that ends with →), `--`
@@ -142,6 +142,17 @@ logicalLines source =
                         else
                             Ok (List.reverse (c :: joining.done))
             )
+
+
+{-| Where in the source each logical line starts: the number of its first
+physical line, for each in order. (The text the grammar reads has an end
+of line mark for each, so the nth mark closes the line that starts here.)
+-}
+lineNumbers : String -> List Int
+lineNumbers source =
+    logicalLines source
+        |> Result.map (List.map .line)
+        |> Result.withDefault []
 
 
 {-| The text the grammar reads.
