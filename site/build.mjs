@@ -59,4 +59,9 @@ cpSync(at('gezira'), `${dist}gezira`, { recursive: true });
 cpSync(at('roda'), `${dist}roda`, { recursive: true });
 cpSync(at('umgeni/src/semantics'), `${dist}meaning`, { recursive: true, filter: (path) => !/\.ts$/.test(path) });
 cpSync(at('mooi/examples'), `${dist}mooi`, { recursive: true });
+
+// The notebook: the older, longer pages (demos/), built by their own script
+// and put beside these.
+execFileSync('node', [at('demos/tools/build.mjs')], { stdio: 'inherit' });
+cpSync(at('demos/dist'), `${dist}notebook`, { recursive: true });
 console.log(`site/dist: ${readdirSync(dist).join(' ')}`);

@@ -53,10 +53,10 @@ const SHARED_CSS = `
   footer { margin: 2rem 0 1rem; padding-top: 0.6rem; border-top: 1px solid #ddd; color: #777; font-size: 0.85rem; }
 `;
 
-const FOOTER = '<a href="https://github.com/techbelly/midlands">midlands on GitHub</a> — the Nile, the compiler and these demos.';
+const FOOTER = 'The notebook of <a href="../index.html">midlands</a>: the longer pages, as they were written. <a href="https://github.com/techbelly/midlands">midlands on GitHub</a> has the Nile, the compiler and these demos.';
 
 const nav = (file) =>
-  '<nav>' + PAGES.map(([href, name]) => `<a href="${href}">${href === file ? `<b>${name}</b>` : name}</a>`).join(' ') + '</nav>';
+  '<nav><a href="../index.html">← midlands</a> ' + PAGES.map(([href, name]) => `<a href="${href}">${href === file ? `<b>${name}</b>` : name}</a>`).join(' ') + '</nav>';
 
 function pick(fragment, re, what, file) {
   const m = fragment.match(re);

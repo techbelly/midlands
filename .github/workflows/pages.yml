@@ -1,4 +1,4 @@
-# Publishes the demos (demos/dist) to GitHub Pages. Enable it once in the
+# Publishes the site (site/dist: the short demos, with the notebook under it) to GitHub Pages. Enable it once in the
 # repository: Settings → Pages → Source: GitHub Actions.
 name: pages
 on:
@@ -22,11 +22,13 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
-      - run: npm run demo:build
+      # The compiler is written in Elm.
+      - run: npm install --global elm@0.19.1-6
+      - run: npm run site:build
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: demos/dist
+          path: site/dist
   deploy:
     needs: build
     runs-on: ubuntu-latest

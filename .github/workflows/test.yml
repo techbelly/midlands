@@ -12,5 +12,7 @@ jobs:
           node-version: 24
           cache: npm
       - run: npm ci
+      # The compiler is written in Elm.
+      - run: npm install --global elm@0.19.1-6
       - run: npm run typecheck
       - run: npm test

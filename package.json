@@ -21,7 +21,9 @@
     "record:gpu": "deno run --allow-read --allow-write --allow-env --allow-run --unstable-sloppy-imports demos/tools/check-lowering.ts --record && deno run --allow-read --allow-write --allow-env --allow-run --unstable-sloppy-imports demos/tools/check-samples-gpu.ts --record",
     "check:tiger": "deno run --allow-read --allow-env --allow-run --unstable-sloppy-imports demos/tools/check-tiger-gpu.ts",
     "check:paint": "deno run --allow-read --allow-env --allow-run --unstable-sloppy-imports demos/tools/check-paint-gpu.ts",
-    "check:tools": "deno check --unstable-sloppy-imports demos/tools/*.ts"
+    "check:tools": "deno check --unstable-sloppy-imports demos/tools/*.ts",
+    "site:build": "node site/build.mjs",
+    "site:serve": "node site/build.mjs && npx esbuild --servedir=site/dist"
   },
   "devDependencies": {
     "@types/node": "^26.0.1",
