@@ -181,3 +181,7 @@ ol.tour li { counter-increment: tour; display: grid; grid-template-columns: 2rem
 ol.tour li::before { content: counter(tour); grid-row: 1 / span 2; color: var(--soft); font: 0.85rem/1.9 system-ui, sans-serif; }
 ol.tour a { font-weight: 600; text-decoration: none; }
 ol.tour span { grid-column: 2; color: var(--soft); font-size: 0.95rem; }
+
+/* A picture in the prose. */
+figure.plate { margin: 2rem 0; }
+figure.plate img { display: block; width: 100%; height: auto; border-radius: 6px; background: #fff; }

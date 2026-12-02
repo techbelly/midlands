@@ -48,7 +48,7 @@ for (const file of readdirSync(at('site/pages')).filter((f) => f.endsWith('.html
   const page = readFileSync(at(`site/pages/${file}`), 'utf8');
   writeFileSync(`${dist}${file}`, page.replace('<!-- top -->', top(file)).replace('<!-- foot -->', foot));
 }
-cpSync(at('site/style.css'), `${dist}style.css`);
+for (const file of ['style.css', 'tiger.png']) cpSync(at(`site/${file}`), `${dist}${file}`);
 
 // What starts the figures, with what runs the code they generate (the
 // runtime a compiled library runs on, for the CPU and for the GPU).
