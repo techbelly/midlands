@@ -1,8 +1,8 @@
-# Mooi
+# mooi
 
 A small language for writing down what another language means.
 
-A Mooi program is a list of equations. Each names a function, says what
+A mooi program is a list of equations. Each names a function, says what
 shape of input it applies to, and gives the answer. The first equation that
 fits is the one used. Shapes are written the way a syntax tree is built, so
 `add{left, right}` fits an addition and names its two parts.
@@ -42,7 +42,7 @@ and nobody differentiated anything. The file has two more readers, one that
 gives a program as text and one that gives a simpler tree. It is live, and
 can be changed, on [the site's meaning page](https://techbelly.github.io/midlands/meaning.html).
 
-This is what Mooi is for. [What Nile means](../umgeni/meaning/nile.mooi) is
+This is what mooi is for. [What Nile means](../umgeni/meaning/nile.mooi) is
 about two hundred lines of such equations, with a reader left open. Given numbers
 they are an interpreter. Given symbols, what they leave behind is the
 compiler's intermediate code, so the same equations are the compiler's front
@@ -186,5 +186,5 @@ syntax written out as a grammar, which the parser follows.
 
 ## The name
 
-The Mooi River in KwaZulu-Natal joins the Umgeni. *Mooi* is also Afrikaans
+The Mooi River in KwaZulu-Natal joins the Umgeni. *mooi* is also Afrikaans
 for "beautiful".

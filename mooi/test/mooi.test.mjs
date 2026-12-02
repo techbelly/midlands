@@ -1,4 +1,4 @@
-// Mooi: one program that uses the whole language and its prelude, calls of
+// mooi: one program that uses the whole language and its prelude, calls of
 // its definitions, and what each comes to.
 import { describe, expect, it } from 'vitest';
 import { ask, hasElm } from '../../umgeni/umgeni.mjs';
@@ -85,7 +85,7 @@ const CALLS = [
   ['fold', [mul(num(1), add(v('x'), num(0)))], {"value": {"kind": "var", "name": "x"}}],
   ['fold', [add(v('x'), mul(num(2), num(3)))], {"value": {"kind": "add", "left": {"kind": "var", "name": "x"}, "right": {"kind": "num", "value": 6}}}],
   ['sizes', [[3, 12, 9, 10]], {"value": ["small", "big", "small", "big"]}],
-  ['sizes', ['nope'], {"broken": "Mooi: no clause of 'sizes' matches (nope)"}],
+  ['sizes', ['nope'], {"broken": "mooi: no clause of 'sizes' matches (nope)"}],
   ['pairSum', [[1, 2, 3]], {"value": {"sum": 3, "rest": [3]}}],
   ['sign', [-2], {"value": "neg"}],
   ['sign', [0], {"value": "zero"}],
@@ -111,7 +111,7 @@ const CALLS = [
   ['pairs', [['a', 'b'], [7, 8]], {"value": [[0, 7], [1, 8]]}],
   ['field', [{ f: 4 }], {"value": 4}],
   ['field', [{ g: 4 }], {"value": null}],
-  ['field', [null], {"broken": "Mooi: '.f' of null"}],
+  ['field', [null], {"broken": "mooi: '.f' of null"}],
   ['isNull', [null], {"value": true}],
   ['isNull', [0], {"value": false}],
   ['tagK', [{ kind: 'scalar', expr: 9 }], {"value": 9}],
@@ -127,7 +127,7 @@ const CALLS = [
   ['once', [], {"value": 1}],
 ];
 
-describe.skipIf(!hasElm)('Mooi', () => {
+describe.skipIf(!hasElm)('mooi', () => {
   const answers = ask({ task: 'mooi', source: TOY, calls: CALLS.map(([name, args]) => [name, args]) });
   CALLS.forEach(([name, args, expected], i) => {
     it(`${name} ${JSON.stringify(args)}`, () => expect(answers[i]).toEqual(expected));

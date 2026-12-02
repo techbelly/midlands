@@ -21,7 +21,7 @@ records
 
     emit{values: [bin{op: "mul", a: input{index: 0}, b: param{index: 0}}, …]}
 
-All of that is Mooi's data, since it passes through the equations'
+All of that is mooi's data, since it passes through the equations'
 hands. When they have finished, what was recorded is read into the IR's
 own types (Umgeni.Ir.Read):
 

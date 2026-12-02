@@ -1,6 +1,6 @@
 module Mooi.Json exposing (decoder, encode)
 
-{-| Mooi's values to and from JSON: everything but a function has a JSON of
+{-| mooi's values to and from JSON: everything but a function has a JSON of
 its own. (A function is written as the text "<function>".)
 -}
 

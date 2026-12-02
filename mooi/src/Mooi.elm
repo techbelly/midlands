@@ -6,12 +6,12 @@ module Mooi exposing
     , fn1, fn2, fn3, pure1, pure2, pure3
     )
 
-{-| Mooi: a small equational language for writing down what another
+{-| mooi: a small equational language for writing down what another
 language means. A program is definitions; a definition is clauses tried in
 order, each with patterns, perhaps a guard, and an expression. Functions are
-curried by their arity, the host's and Mooi's alike.
+curried by their arity, the host's and mooi's alike.
 
-This is the evaluator. Mooi's values are numbers, strings, truth values, one
+This is the evaluator. mooi's values are numbers, strings, truth values, one
 missing value, lists, records and functions. A function may do something as
 well as answer (a host's `emit` records a statement), so evaluation carries
 the host's state along: everything that runs is an `M s a`, which takes the
@@ -78,7 +78,7 @@ refuse msg _ =
 
 broken : String -> M s a
 broken msg _ =
-    Err (Broken ("Mooi: " ++ msg))
+    Err (Broken ("mooi: " ++ msg))
 
 
 andThen : (a -> M s b) -> M s a -> M s b
@@ -157,7 +157,7 @@ fold f acc list st =
 -- VALUES
 
 
-{-| Mooi has one missing value; numbers, strings and truth values are the
+{-| mooi has one missing value; numbers, strings and truth values are the
 same when they are equal. A list or a record is the same as itself: here,
 as one of the same contents (the host's language tells two apart by where
 they were made, which this one cannot; the equations compare only names,
@@ -425,7 +425,7 @@ load src host =
                 in
                 case Dict.keys uneven of
                     name :: _ ->
-                        Err ("Mooi: clauses of '" ++ name ++ "' differ in arity")
+                        Err ("mooi: clauses of '" ++ name ++ "' differ in arity")
 
                     [] ->
                         Ok { clauses = clauses, host = host }

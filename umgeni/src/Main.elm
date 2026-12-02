@@ -67,7 +67,7 @@ respond asked =
 
 
 type Request
-    = RunMooi String (List Mooi.Trial.Call) -- a Mooi program, and calls of its definitions
+    = RunMooi String (List Mooi.Trial.Call) -- a mooi program, and calls of its definitions
     | Parse (List String) -- Nile sources
     | Elaborate (List String) Umgeni.Elaborate.Sources -- Nile sources, and the equations that say what Nile means
     | Run (List String) Umgeni.Elaborate.Sources String (List Float) (List Umgeni.Run.Token) -- those, and one of the processes, its parameters and a stream for it

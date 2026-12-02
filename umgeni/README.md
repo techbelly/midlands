@@ -4,7 +4,7 @@ A compiler for Nile, written in [Elm](https://elm-lang.org). From Nile
 source it writes JavaScript, WebAssembly, and WGSL passes for a GPU.
 
 What Nile *means* is not in the Elm. It is in [meaning/](meaning/), as about
-six hundred lines of equations in [Mooi](../mooi/), and the compiler reads
+six hundred lines of equations in [mooi](../mooi/), and the compiler reads
 them. The equations leave open what a number is and what it is to emit one.
 Read with symbols, what they leave behind is the compiler's intermediate
 code. Read with numbers, they are an interpreter, and the compiler is tested
@@ -48,7 +48,7 @@ screen, and the place to start reading. Then, in order:
   [Decode](src/Nile/Decode.elm) turn it to and from the plain data the
   equations read.
 
-**What Nile means** ([meaning/](meaning/), in Mooi)
+**What Nile means** ([meaning/](meaning/), in mooi)
 
 - [values.mooi](meaning/values.mooi): a value is a tree with scalars at its
   leaves, so `+` on two Points is `+` on each coordinate.
@@ -132,7 +132,7 @@ things: a request in, an answer out, both plain data.
 | `kernels` | sources and equations | each kernel's name and widths |
 | `run` | sources, equations, a process, parameters, a stream | the IR run as it stands |
 | `parse`, `elaborate` | sources (and equations) | the syntax trees; the IR before any pass |
-| `mooi` | a Mooi program and calls of its definitions | what each call comes to |
+| `mooi` | a mooi program and calls of its definitions | what each call comes to |
 
 [umgeni.mjs](umgeni.mjs) is how Node asks (`ask(request)`), and
 [../runtime/compile.ts](../runtime/compile.ts) makes of the answer a library

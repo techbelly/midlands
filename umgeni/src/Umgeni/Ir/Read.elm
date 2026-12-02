@@ -4,8 +4,8 @@ module Umgeni.Ir.Read exposing (expr, stages, stmts)
 
 When Nile's meaning is read with symbols (Umgeni.Staged), a number is not a
 number but a description of how to work one out, and a `>>` is not done but
-written down. The equations are Mooi, so what they hand about and leave
-behind is Mooi's data: an addition is the node `bin{op: "add", a: …, b: …}`,
+written down. The equations are mooi, so what they hand about and leave
+behind is mooi's data: an addition is the node `bin{op: "add", a: …, b: …}`,
 an emit is `emit{values: […]}`. This module makes of that data the types in
 Umgeni.Ir, and says so if it is not what it should be (which would be a
 mistake in the equations or in the host, not in the Nile).

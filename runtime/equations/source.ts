@@ -1,4 +1,4 @@
-// Nile's definition, in Mooi, read from disk under node. Browser bundles swap
+// Nile's definition, in mooi, read from disk under node. Browser bundles swap
 // in source.browser.ts, which embeds the same files.
 import { readFileSync } from 'node:fs';
 

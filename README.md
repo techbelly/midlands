@@ -24,7 +24,7 @@ is a start.
 | [gezira/](gezira/) | Amelang's library, unmodified: Béziers, strokes, a rasterizer, textures, gradients, compositing, filters | 600 lines of Nile |
 | [roda/](roda/) | what gezira left out: cubics and matrices, a rasterizer a GPU can run and one exact for its curves, the even-odd rule, dashes, clipping, mesh gradients, images, text layout | 450 lines of Nile |
 | [mooi/](mooi/) | a small language of equations, for saying what another language means: a guide, examples, and its implementation | 1,950 lines of Elm |
-| [umgeni/](umgeni/) | the compiler, Nile to JavaScript, WebAssembly and WGSL. It is written in Elm, and reads what Nile means from [600 lines of Mooi](umgeni/meaning/) | 13,200 lines of Elm |
+| [umgeni/](umgeni/) | the compiler, Nile to JavaScript, WebAssembly and WGSL. It is written in Elm, and reads what Nile means from [600 lines of mooi](umgeni/meaning/) | 13,200 lines of Elm |
 | [runtime/](runtime/) | what a compiled library runs on: streams on the CPU, passes on the GPU | 1,650 lines of TypeScript |
 | [site/](site/) | the introduction and the short demos; each figure is an Elm program that compiles its Nile in the browser | |
 | [notebook/](notebook/) | the older, longer demos: text from real fonts, the Ghostscript tiger, strokes, a paint editor, Cairo's samples, two experiments with derivatives | |
@@ -93,7 +93,7 @@ check:lowering` and its neighbours in `package.json`.
   their sums unordered.
 - A mistake in Nile is reported by line, not yet by column.
 - The runtime and the notebook's pages are TypeScript; everything else that
-  is not Nile or Mooi is Elm.
+  is not Nile or mooi is Elm.
 
 ## Credits and licences
 
@@ -103,7 +103,7 @@ midlands is MIT licensed ([LICENSE](LICENSE)). It builds on:
   the [VPRI STEPS](https://tinlizzie.org/VPRIPapers/) project (gezira is
   MIT; see [gezira/LICENSE](gezira/LICENSE)).
 - [Ohm](https://ohmjs.org) by Alessandro Warth, Patrick Dubroy and others,
-  a descendant of OMeta: the grammars of Nile and Mooi are written in its
+  a descendant of OMeta: the grammars of Nile and mooi are written in its
   notation, and it parsed both until the compiler moved to Elm.
 - [Source Serif 4](https://github.com/adobe-fonts/source-serif) (SIL OFL
   1.1) and [Twemoji](https://github.com/twitter/twemoji) by way of

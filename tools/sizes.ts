@@ -22,7 +22,7 @@ const parts: [string, string[]][] = [
   ['gezira (Nile, unmodified)', files('gezira', /\.nl$/)],
   ['roda (Nile)', files('roda', /\.nl$/)],
   ["the notebook's own Nile", files('notebook/nl', /\.nl$/)],
-  ['what Nile means (Mooi)', files('umgeni/meaning', /\.mooi$/)],
+  ['what Nile means (mooi)', files('umgeni/meaning', /\.mooi$/)],
   ['mooi (Elm)', elm('mooi/src')],
   ['umgeni: Nile to a syntax tree', elm('umgeni/src/Nile')],
   ['umgeni: syntax tree to IR', elm('umgeni/src/Umgeni/Elaborate.elm', 'umgeni/src/Umgeni/Meaning.elm', 'umgeni/src/Umgeni/Staged.elm', 'umgeni/src/Umgeni/Substitute.elm', 'umgeni/src/Umgeni/Shape.elm', 'umgeni/src/Umgeni/Ir.elm', 'umgeni/src/Umgeni/Ir')],

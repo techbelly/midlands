@@ -1,6 +1,6 @@
 module Mooi.Parse exposing (parse)
 
-{-| Mooi's text as its definitions. The grammar is written out in
+{-| mooi's text as its definitions. The grammar is written out in
 mooi/grammar.ohm, and this reads text the same way: a line that starts at column 0 starts
 a definition, `--` starts a comment, a node is a name with `{` hard against
 it, and the operators bind in the order ; |> ?? || && comparisons ++ + - \* /
@@ -91,7 +91,7 @@ tokens chars done =
                         tokens more (Text (String.fromList inside) :: done)
 
                     [] ->
-                        Err "Mooi: a string is not closed"
+                        Err "mooi: a string is not closed"
 
             else if Char.isDigit c then
                 let
@@ -119,7 +119,7 @@ tokens chars done =
                         tokens more (Number n :: done)
 
                     Nothing ->
-                        Err "Mooi: a number is not one"
+                        Err "mooi: a number is not one"
 
             else if nameStart c then
                 let
@@ -139,7 +139,7 @@ tokens chars done =
                         tokens after (Sym sym :: done)
 
                     Nothing ->
-                        Err ("Mooi: unexpected '" ++ String.fromChar c ++ "'")
+                        Err ("mooi: unexpected '" ++ String.fromChar c ++ "'")
 
 
 firstSymbol : List Char -> List String -> Maybe ( String, List Char )
@@ -238,7 +238,7 @@ program ts done =
                                 program (dropParagraphs more) (def :: done)
 
                             other :: _ ->
-                                Err ("Mooi: unexpected " ++ show other ++ " in the definition of '" ++ Tuple.first def ++ "'")
+                                Err ("mooi: unexpected " ++ show other ++ " in the definition of '" ++ Tuple.first def ++ "'")
                     )
 
 
@@ -290,7 +290,7 @@ definition ts =
     case ts of
         (Name name) :: rest ->
             if List.member name keywords then
-                Err ("Mooi: a definition cannot be named '" ++ name ++ "'")
+                Err ("mooi: a definition cannot be named '" ++ name ++ "'")
 
             else
                 patterns rest []
@@ -306,14 +306,14 @@ definition ts =
                                         |> Result.map (\( clauses, left ) -> ( ( name, clauses ), left ))
 
                                 _ ->
-                                    Err ("Mooi: '" ++ name ++ "' has no '=' after its patterns")
+                                    Err ("mooi: '" ++ name ++ "' has no '=' after its patterns")
                         )
 
         other :: _ ->
-            Err ("Mooi: a definition starts with a name, not " ++ show other)
+            Err ("mooi: a definition starts with a name, not " ++ show other)
 
         [] ->
-            Err "Mooi: a definition is missing"
+            Err "mooi: a definition is missing"
 
 
 alternatives : List Pat -> List Token -> List Clause -> Result String ( List Clause, List Token )
@@ -329,7 +329,7 @@ alternatives pats ts done =
                                     |> Result.andThen (\( body, left ) -> alternatives pats left ({ pats = pats, guard = Just guard, body = body } :: done))
 
                             _ ->
-                                Err "Mooi: a guard has no '=' after it"
+                                Err "mooi: a guard has no '=' after it"
                     )
 
         _ ->
@@ -402,7 +402,7 @@ pattern ts =
 
                 Nothing ->
                     if List.member name keywords then
-                        Err ("Mooi: '" ++ name ++ "' where a pattern should be")
+                        Err ("mooi: '" ++ name ++ "' where a pattern should be")
 
                     else
                         Ok ( PVar name, rest )
@@ -419,11 +419,11 @@ pattern ts =
                                 Ok ( p, left )
 
                             _ ->
-                                Err "Mooi: a pattern in parentheses is not closed"
+                                Err "mooi: a pattern in parentheses is not closed"
                     )
 
         _ ->
-            Err "Mooi: a pattern should be here"
+            Err "mooi: a pattern should be here"
 
 
 fieldPattern : P ( String, Pat )
@@ -436,7 +436,7 @@ fieldPattern ts =
             Ok ( ( name, PVar name ), rest )
 
         _ ->
-            Err "Mooi: a field of a node pattern should be here"
+            Err "mooi: a field of a node pattern should be here"
 
 
 listPattern : List Token -> List Pat -> Result String ( Pat, List Token )
@@ -460,7 +460,7 @@ listPattern ts done =
                                 Ok ( PList (List.reverse (p :: done)) Nothing, left )
 
                             _ ->
-                                Err "Mooi: a list pattern is not closed"
+                                Err "mooi: a list pattern is not closed"
                     )
 
 
@@ -494,10 +494,10 @@ listMore item close ts done =
                             Ok ( List.reverse (x :: done), rest )
 
                         else
-                            Err ("Mooi: '" ++ close ++ "' or ',' should be here, not '" ++ s ++ "'")
+                            Err ("mooi: '" ++ close ++ "' or ',' should be here, not '" ++ s ++ "'")
 
                     _ ->
-                        Err ("Mooi: '" ++ close ++ "' is missing")
+                        Err ("mooi: '" ++ close ++ "' is missing")
             )
 
 
@@ -517,7 +517,7 @@ expr ts =
                                 expr more |> Result.map (\( body, left ) -> ( Lam pats body, left ))
 
                             _ ->
-                                Err "Mooi: a lambda is \\patterns -> expression"
+                                Err "mooi: a lambda is \\patterns -> expression"
                     )
 
         (Name "let") :: rest ->
@@ -529,7 +529,7 @@ expr ts =
                                 expr more |> Result.map (\( body, left ) -> ( Let binds body, left ))
 
                             _ ->
-                                Err "Mooi: a let has no 'in'"
+                                Err "mooi: a let has no 'in'"
                     )
 
         (Name "if") :: rest ->
@@ -546,11 +546,11 @@ expr ts =
                                                     expr last |> Result.map (\( f, left ) -> ( If c t f, left ))
 
                                                 _ ->
-                                                    Err "Mooi: an if has no 'else'"
+                                                    Err "mooi: an if has no 'else'"
                                         )
 
                             _ ->
-                                Err "Mooi: an if has no 'then'"
+                                Err "mooi: an if has no 'then'"
                     )
 
         _ ->
@@ -576,7 +576,7 @@ bindings ts done =
                                 )
 
                     _ ->
-                        Err "Mooi: a binding has no '='"
+                        Err "mooi: a binding has no '='"
             )
 
 
@@ -730,7 +730,7 @@ atom ts =
                                 Ok ( x, left )
 
                             _ ->
-                                Err "Mooi: an expression in parentheses is not closed"
+                                Err "mooi: an expression in parentheses is not closed"
                     )
 
         (Sym "[") :: rest ->
@@ -755,16 +755,16 @@ atom ts =
 
                 Nothing ->
                     if List.member name keywords then
-                        Err ("Mooi: '" ++ name ++ "' where an expression should be")
+                        Err ("mooi: '" ++ name ++ "' where an expression should be")
 
                     else
                         Ok ( Var name, rest )
 
         other :: _ ->
-            Err ("Mooi: an expression should be here, not " ++ show other)
+            Err ("mooi: an expression should be here, not " ++ show other)
 
         [] ->
-            Err "Mooi: an expression is missing"
+            Err "mooi: an expression is missing"
 
 
 fieldInit : P FieldInit
@@ -777,4 +777,4 @@ fieldInit ts =
             expr rest |> Result.map (\( x, left ) -> ( Named name x, left ))
 
         _ ->
-            Err "Mooi: a field of a record should be here"
+            Err "mooi: a field of a record should be here"

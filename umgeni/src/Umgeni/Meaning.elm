@@ -36,7 +36,7 @@ import Umgeni.Shape as Shape exposing (Shape, Stream)
 
 
 {-| Everything a reading must say. A scalar is whatever the reading takes a
-number to be, held as a Mooi value; the equations pass scalars about and
+number to be, held as a mooi value; the equations pass scalars about and
 never look inside one.
 -}
 type alias Domain s =

@@ -52,7 +52,7 @@ describe('mid-stream ⇒: interpreter ≡ compiler ≡ the 2012 runtime', () => 
   }
 });
 
-// The same ⇒, said in Mooi (streams.mooi: a process over a whole stream),
+// The same ⇒, said in mooi (streams.mooi: a process over a whole stream),
 // against the interpreter above, bit for bit, and the 2012 runtime.
 describe('mid-stream ⇒ as streams.mooi says it ≡ the interpreter ≡ the 2012 runtime', () => {
   const sources = strokeSources();

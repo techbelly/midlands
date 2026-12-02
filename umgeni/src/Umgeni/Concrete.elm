@@ -46,7 +46,7 @@ type alias Token =
     List Float
 
 
-{-| A kind of number, each held as a Mooi value so that the equations can
+{-| A kind of number, each held as a mooi value so that the equations can
 pass it about. `read` and `write` say how a token holds numbers of this
 kind.
 -}

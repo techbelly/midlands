@@ -1,4 +1,4 @@
-// Mooi's grammar, written out in Ohm's notation (https://ohmjs.org). It is
+// mooi's grammar, written out in Ohm's notation (https://ohmjs.org). It is
 // an account of the syntax to read, and what the parser in Elm
 // (src/Mooi/Parse.elm) follows; nothing runs it.
 Mooi {

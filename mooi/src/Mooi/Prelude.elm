@@ -1,6 +1,6 @@
 module Mooi.Prelude exposing (prelude)
 
-{-| The prelude: plain list functions, curried by arity like every Mooi
+{-| The prelude: plain list functions, curried by arity like every mooi
 function. Hosts add their own primitives beside these. `fail` refuses the
 program with a message; `must x msg` is x, or that refusal when x is
 missing.

@@ -1,6 +1,6 @@
 module Figure.Source exposing (between, plain, view)
 
-{-| Source text, set to be read: Nile or Mooi beside the picture it draws.
+{-| Source text, set to be read: Nile or mooi beside the picture it draws.
 A line that is a comment is marked as one, and so is a line that starts a
 definition (it starts at the margin), which is all the colouring there is.
 -}
@@ -18,7 +18,7 @@ view source =
         )
 
 
-{-| Text that is not Nile or Mooi (generated code, bytes): as it is.
+{-| Text that is not Nile or mooi (generated code, bytes): as it is.
 -}
 plain : String -> Html msg
 plain source =

@@ -1,6 +1,6 @@
 module Mooi.Syntax exposing (Clause, Expr(..), FieldInit(..), Lit(..), Pat(..))
 
-{-| What a Mooi program is made of: definitions are clauses, a clause is
+{-| What a mooi program is made of: definitions are clauses, a clause is
 patterns, perhaps a guard, and an expression.
 -}
 
