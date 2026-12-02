@@ -1,0 +1,149 @@
+module Nile.Ast exposing (Cons(..), Expr(..), Fixity(..), ForAll, Module, OpDef, Param, Pattern(..), PipelineElem(..), Process, ProcessType(..), Scan, StageArg(..), Stmt(..), TopLevel(..), Type(..))
+
+{-| Nile's syntax tree: what a source file says, before anything is asked
+about what it means.
+-}
+
+
+type alias Module =
+    List TopLevel
+
+
+type TopLevel
+    = TypeDef String Type
+    | ProcessTypeDef String (Maybe (List Param)) ProcessType
+    | Operator OpDef
+    | ProcessDef Process
+
+
+
+-- TYPES
+
+
+type Type
+    = NamedType String
+    | TupleType (List Type)
+    | RecordType (List Param)
+
+
+{-| Names that share a type: `A, B : Point`.
+-}
+type alias Param =
+    { names : List String
+    , type_ : Type
+    }
+
+
+type ProcessType
+    = StreamType Type Type
+    | NamedProcess String
+
+
+
+-- OPERATORS AND PROCESSES
+
+
+type Fixity
+    = Infix
+    | Prefix
+    | Outfix
+
+
+type alias OpDef =
+    { fixity : Fixity
+    , op : String -- for outfix, the opening glyphs
+    , closeOp : Maybe String
+    , params : List ( String, Type )
+    , resultType : Type
+    , body : Expr
+    }
+
+
+type alias Process =
+    { name : String
+    , params : Maybe (List Param)
+    , type_ : ProcessType
+    , prologue : List Stmt
+    , forAlls : List ForAll
+    , flush : List Stmt
+    }
+
+
+type alias ForAll =
+    { pattern : Pattern
+    , cons : Cons
+    , scan : Maybe Scan
+    , body : List Stmt
+    }
+
+
+{-| A plain ∀; `p ∷ q`, perhaps `by @key`; or `p ∷ ∅`.
+-}
+type Cons
+    = NoCons
+    | ConsPattern Pattern (Maybe String)
+    | ConsEnd
+
+
+{-| `with H = +[ h ] by @y`
+-}
+type alias Scan =
+    { name : String
+    , op : String
+    , expr : Expr
+    , key : String
+    }
+
+
+
+-- STATEMENTS
+
+
+type Stmt
+    = Out (List Expr)
+    | In (List Expr)
+    | If Expr (List Stmt) (Maybe (List Stmt))
+    | Forward (List PipelineElem)
+    | Decl String (Maybe Type) Expr
+    | Assign String Expr -- x' = e, the name without its prime
+    | PatAssign Pattern Expr
+
+
+type Pattern
+    = VarPat String
+    | WildcardPat
+    | TuplePat (List Pattern)
+
+
+
+-- PIPELINES
+
+
+type PipelineElem
+    = GroupBy (List String) Bool
+    | ReduceBy (List String) (List ( String, String ))
+    | StageApp String (List StageArg)
+    | StageRef String
+    | IdentityPipeline
+
+
+type StageArg
+    = ArgExpr Expr
+    | ArgStage PipelineElem
+    | ArgPipeline (List PipelineElem)
+
+
+
+-- EXPRESSIONS
+
+
+type Expr
+    = Num Float
+    | Var String
+    | BinOp String Expr Expr
+    | UnOp String Expr -- the whole shape: -_ √_ |_| ⌊_⌋
+    | Cond (List ( Expr, Expr )) Expr -- value if condition, …, otherwise
+    | Tuple (List Expr)
+    | Field Expr String
+    | Typed Expr Type
+    | Offset String

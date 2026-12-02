@@ -3,3 +3,5 @@ demos/dist/
 umgeni/tools/oracle/build/
 .DS_Store
 docs/local/
+elm/build/
+elm/elm-stuff/
