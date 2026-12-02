@@ -1,0 +1,37 @@
+-- A machine with a stack, and a compiler to it.
+--
+-- The machine's program is a list of instructions. It does them one at
+-- a time, keeping numbers on a stack, and the answer is what is on top
+-- when the instructions run out.
+
+run [] stack                          = head stack
+run [push{value}, ...rest] stack      = run rest ([value] ++ stack)
+run [add{}, ...rest] [b, a, ...stack] = run rest ([a + b] ++ stack)
+run [mul{}, ...rest] [b, a, ...stack] = run rest ([a * b] ++ stack)
+run [op, ...rest] stack               = fail (fmt "nothing on the stack for '%'" [op.kind])
+
+-- The compiler: a tree of sums and products, flattened, so that each
+-- operation comes after the two things it works on.
+
+compile num{value}       = [push{value: value}]
+compile add{left, right} = compile left ++ compile right ++ [add{}]
+compile mul{left, right} = compile left ++ compile right ++ [mul{}]
+
+-- An improvement, made by looking at three instructions at a time: two
+-- numbers pushed and then added are their sum, pushed.
+
+tidy [push{value: a}, push{value: b}, add{}, ...rest] = [push{value: a + b}] ++ tidy rest
+tidy [push{value: a}, push{value: b}, mul{}, ...rest] = [push{value: a * b}] ++ tidy rest
+tidy [first, ...rest]                                 = [first] ++ tidy rest
+tidy []                                               = []
+
+-- One pass can leave more to do (the sum just pushed may be the second
+-- number of the next), so tidy until a pass changes nothing.
+
+settle program =
+  let tidier = tidy program
+  in if length tidier == length program then program else settle tidier
+
+-- A tree's value, the long way round: compiled, tidied, run.
+
+value tree = tree |> compile |> settle |> \program -> run program []

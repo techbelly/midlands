@@ -3,7 +3,7 @@ module Mooi.Parse exposing (parse)
 {-| Mooi's text as its definitions. The grammar is the one in
 mooi/src/mooi.ohm, read the same way: a line that starts at column 0 starts
 a definition, `--` starts a comment, a node is a name with `{` hard against
-it, and the operators bind in the order ; ?? || && comparisons ++ + - \* /
+it, and the operators bind in the order ; |> ?? || && comparisons ++ + - \* /
 with application tighter than all of them.
 -}
 
@@ -40,7 +40,7 @@ nameChar c =
 
 symbols : List String
 symbols =
-    [ "...", "->", "??", "||", "&&", "==", "!=", "<=", ">=", "++", "(", ")", "[", "]", "{", "}", ",", "=", "|", "@", "\\", ";", "<", ">", "+", "-", "*", "/", ".", ":" ]
+    [ "...", "->", "|>", "??", "||", "&&", "==", "!=", "<=", ">=", "++", "(", ")", "[", "]", "{", "}", ",", "=", "|", "@", "\\", ";", "<", ">", "+", "-", "*", "/", ".", ":" ]
 
 
 {-| A line starting at column 0 (but for the first, and for comments) starts
@@ -410,6 +410,9 @@ pattern ts =
                     else
                         Ok ( PVar name, rest )
 
+        (Sym "(") :: (Sym ")") :: rest ->
+            Ok ( PLit LNull, rest )
+
         (Sym "(") :: rest ->
             pattern rest
                 |> Result.andThen
@@ -580,11 +583,12 @@ bindings ts done =
             )
 
 
-{-| The operators, loosest first. A comparison does not chain.
+{-| The operators, loosest first. A comparison does not chain. `x |> f` is
+`f x`, written in the order things happen.
 -}
 levels : List (List String)
 levels =
-    [ [ ";" ], [ "??" ], [ "||" ], [ "&&" ], [ "==", "!=", "<=", ">=", "<", ">" ], [ "++" ], [ "+", "-" ], [ "*", "/" ] ]
+    [ [ ";" ], [ "|>" ], [ "??" ], [ "||" ], [ "&&" ], [ "==", "!=", "<=", ">=", "<", ">" ], [ "++" ], [ "+", "-" ], [ "*", "/" ] ]
 
 
 binary : List (List String) -> P Expr
@@ -601,7 +605,7 @@ binary tiers ts =
                             case after of
                                 (Sym s) :: more ->
                                     if List.member s ops then
-                                        binary tighter more |> Result.map (\( right, rest ) -> ( Bin s left right, rest ))
+                                        operand tighter more |> Result.map (\( right, rest ) -> ( Bin s left right, rest ))
 
                                     else
                                         Ok ( left, after )
@@ -619,13 +623,41 @@ binaryMore ops tighter left ts =
     case ts of
         (Sym s) :: more ->
             if List.member s ops then
-                binary tighter more |> Result.andThen (\( right, rest ) -> binaryMore ops tighter (Bin s left right) rest)
+                operand tighter more |> Result.andThen (\( right, rest ) -> binaryMore ops tighter (joined s left right) rest)
 
             else
                 Ok ( left, ts )
 
         _ ->
             Ok ( left, ts )
+
+
+{-| What comes after an operator: something that binds tighter, or a
+lambda, a `let` or an `if`, which runs on to the end of the expression.
+-}
+operand : List (List String) -> P Expr
+operand tighter ts =
+    case ts of
+        (Sym "\\") :: _ ->
+            expr ts
+
+        (Name "let") :: _ ->
+            expr ts
+
+        (Name "if") :: _ ->
+            expr ts
+
+        _ ->
+            binary tighter ts
+
+
+joined : String -> Expr -> Expr -> Expr
+joined op left right =
+    if op == "|>" then
+        App right left
+
+    else
+        Bin op left right
 
 
 startsAtom : List Token -> Bool
@@ -688,6 +720,10 @@ fieldsOf x ts =
 atom : P Expr
 atom ts =
     case ts of
+        (Sym "(") :: (Sym ")") :: rest ->
+            -- nothing: what a function that wants no argument is given
+            Ok ( Lit LNull, rest )
+
         (Sym "(") :: rest ->
             expr rest
                 |> Result.andThen
