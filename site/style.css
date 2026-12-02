@@ -165,3 +165,6 @@ textarea.source:focus { outline: none; border-color: var(--soft); }
 .stream td { text-align: right; padding: 0.15rem 0.6rem; color: var(--soft); }
 .stream tr:hover td { color: var(--ink); }
 .stream p { margin: 0.7rem 0 0; font: 0.85rem/1.5 system-ui, sans-serif; color: var(--soft); }
+
+/* Source beside a picture is no taller than the picture needs it to be. */
+.beside pre.source { max-height: 40rem; overflow: auto; }

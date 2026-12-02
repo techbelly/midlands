@@ -1,4 +1,4 @@
-module Figure.Source exposing (between, view)
+module Figure.Source exposing (between, plain, view)
 
 {-| Source text, set to be read: Nile or Mooi beside the picture it draws.
 A line that is a comment is marked as one, and so is a line that starts a
@@ -18,6 +18,13 @@ view source =
         )
 
 
+{-| Text that is not Nile or Mooi (generated code, bytes): as it is.
+-}
+plain : String -> Html msg
+plain source =
+    Html.pre [ HA.class "source" ] [ Html.text source ]
+
+
 line : String -> Html msg
 line text =
     if String.startsWith "--" (String.trimLeft text) then
@@ -30,15 +37,18 @@ line text =
         Html.text text
 
 
-{-| The part of a source from the line that starts with one text up to the
-line that starts with another (or to the end, if none does).
+{-| The part of a source from the line that starts with one text up to
+the next line after it that starts with another (or to the end, if none
+does).
 -}
 between : String -> String -> String -> String
 between from to source =
-    String.lines source
-        |> dropUntil (String.startsWith from)
-        |> takeUntil (String.startsWith to)
-        |> String.join "\n"
+    case dropUntil (String.startsWith from) (String.lines source) of
+        first :: rest ->
+            String.join "\n" (first :: takeUntil (String.startsWith to) rest)
+
+        [] ->
+            ""
 
 
 dropUntil : (a -> Bool) -> List a -> List a

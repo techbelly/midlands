@@ -6,7 +6,10 @@
 //
 // data-nile lists Nile sources, in the order to compile them. Every figure
 // is also given the equations that say what Nile means (meaning/*.mooi),
-// and any other texts it names in data-texts.
+// and any other texts it names in data-texts. A figure that runs the code
+// it generates asks host.js to (see there).
+import { attach } from './host.js';
+
 const text = async (path) => {
   const response = await fetch(path);
   if (!response.ok) throw new Error(`${path}: ${response.status}`);
@@ -20,7 +23,7 @@ for (const figure of document.querySelectorAll('[data-figure]')) {
   Promise.all([all(listed(figure.dataset.nile)), all(MEANING.map((name) => `meaning/${name}.mooi`)), all(listed(figure.dataset.texts))])
     .then(([nile, meaning, texts]) => {
       const mooi = Object.fromEntries(MEANING.map((name, i) => [name, meaning[i]]));
-      Elm.Page[figure.dataset.figure].init({ node: figure.appendChild(document.createElement('div')), flags: { nile, mooi, texts } });
+      attach(Elm.Page[figure.dataset.figure].init({ node: figure.appendChild(document.createElement('div')), flags: { nile, mooi, texts } }));
     })
     .catch((why) => {
       figure.classList.add('figure-failed');

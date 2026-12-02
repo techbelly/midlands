@@ -3,10 +3,11 @@
 //   node site/build.mjs            (then serve site/dist with any static server)
 //
 // A page is prose in plain HTML (site/pages) with its figures in Elm
-// (elm/src/Page). This compiles every figure into one file, puts the line
-// across the top and the foot on every page, and copies beside them the
-// sources the figures read: gezira's and roda's Nile, and the equations
-// that say what Nile means.
+// (elm/src/Page). This compiles every figure into one file, bundles the
+// JavaScript that starts them, puts the line across the top and the foot on
+// every page, and copies beside them the sources the figures read: gezira's
+// and roda's Nile, and the equations that say what Nile means.
+import { build } from 'esbuild';
 import { execFileSync } from 'node:child_process';
 import { cpSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -47,7 +48,11 @@ for (const file of readdirSync(at('site/pages')).filter((f) => f.endsWith('.html
   const page = readFileSync(at(`site/pages/${file}`), 'utf8');
   writeFileSync(`${dist}${file}`, page.replace('<!-- top -->', top(file)).replace('<!-- foot -->', foot));
 }
-for (const file of ['style.css', 'start.js']) cpSync(at(`site/${file}`), `${dist}${file}`);
+cpSync(at('site/style.css'), `${dist}style.css`);
+
+// What starts the figures, with what runs the code they generate (the
+// runtime a compiled library runs on, for the CPU and for the GPU).
+await build({ entryPoints: [at('site/start.js')], bundle: true, format: 'iife', minify: true, outfile: `${dist}start.js` });
 
 // What the figures read, and a reader can too.
 cpSync(at('gezira'), `${dist}gezira`, { recursive: true });

@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Machines · midlands</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<!-- top -->
+<article>
+<h1>One program, four machines</h1>
+<p class="lede">The rasterizer was compiled four ways when this page opened: left as it is and run step by step, to JavaScript, to WebAssembly, and to shaders for the graphics card. Choose a machine to see what it was given to run. Drag the curve and all four draw it.</p>
+
+<div class="figure" data-figure="Machines" data-nile="gezira/types.nl gezira/bezier.nl gezira/rasterize.nl gezira/texture.nl roda/rasterize-parallel.nl"></div>
+
+<h2>What to notice</h2>
+<ul>
+<li>The Nile says nothing about loops, memory or threads, so the compiler is free to choose. In JavaScript a stage that feeds itself is a loop over a list of waiting tokens. On the graphics card every curve has a thread of its own, and the adding up is done by all of them at once into a grid.</li>
+<li>That freedom has to be earned. This is not quite <a href="coverage.html">the rasterizer from the first page</a>: its sort has been replaced by a line that says the order does not matter, <code>GroupBy (@y, @x) → ReduceBy (@y, @x; a ⊕ +, h ⊕ +)</code>. A sort cannot be done by many threads at once. A sum can.</li>
+<li>The generated JavaScript is meant to be read. Each stage is a function, and where the Nile says <code>&gt;&gt;</code> it calls the next.</li>
+<li>The compiler that did this is in the page. It is written in Elm, and it reads what Nile means from <a href="meaning.html">equations</a>.</li>
+</ul>
+
+<p class="small">The times are for one small curve, which is too little work to say how fast a machine is. The <a href="notebook/tiger.html">tiger</a> in the notebook is a fairer test.</p>
+
+<p class="next">Next: <a href="derivative.html">what the form gives that nobody wrote</a>.</p>
+</article>
+<!-- foot -->
+<script src="figures.js"></script>
+<script src="start.js"></script>
+</body>
+</html>
