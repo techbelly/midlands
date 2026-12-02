@@ -22,14 +22,21 @@ export function build() {
   process.env.UMGENI_BUILT = '1';
 }
 
-let respond = null;
-function start() {
+// The compiled compiler as text, with the line that hands out `respond`.
+// Run with `this` an object, it leaves `respond` there. (A bundle for a
+// browser takes this text too: demos/tools/build.mjs.)
+export function compiledSource() {
   build();
   const compiled = readFileSync(new URL('./build/umgeni.js', import.meta.url), 'utf8');
   const at = compiled.lastIndexOf('_Platform_export(');
+  return `${compiled.slice(0, at)}scope.respond = $author$project$Main$respond; ${compiled.slice(at)}`;
+}
+
+let respond = null;
+function start() {
   // Compiled Elm hangs itself on `this`: give it something to hang on.
   const scope = {};
-  new Function(`${compiled.slice(0, at)}scope.respond = $author$project$Main$respond; ${compiled.slice(at)}`).call(scope);
+  new Function(compiledSource()).call(scope);
   respond = scope.respond;
 }
 

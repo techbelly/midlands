@@ -8,9 +8,6 @@ import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
 import { compileLibrary, type CompiledLibrary } from '../umgeni/src/compile.js';
 import { compileLibraryFile } from '../demos/src/sources.js';
-import { lowerPipeline, LowerError } from '../umgeni/src/gpu/lower.js';
-import { appendSink, coverageSink } from '../umgeni/src/gpu/execute.js';
-import { lowerTexture } from '../umgeni/src/gpu/texture.js';
 
 const ROOT = new URL('../', import.meta.url);
 const at = (p: string) => new URL(p, ROOT);
@@ -39,21 +36,24 @@ export function corpus(): [string, () => string][] {
 // coverage image and to appended tokens (or the reason it is refused), and
 // each process as a texture (or why it is not one).
 function wgslOf(lib: CompiledLibrary): string {
+  const processes = lib.ir.processes;
+  const fused = processes.filter((p) => p.k === 'fused');
+  const lowered = lib.lowerEach(fused.flatMap((p) => [
+    { process: p.name, extent: [64, 64], sink: 'coverage' as const },
+    { process: p.name, extent: [8], sink: { appended: p.runs.length } },
+  ]));
+  const textures = lib.textures(processes.map((p) => p.name));
   const out: string[] = [];
-  for (const p of lib.ir.processes) {
+  processes.forEach((p, i) => {
     if (p.k === 'fused') {
-      const sinks = { coverage: { extent: [64, 64], sink: coverageSink }, appended: { extent: [8], sink: appendSink(p.runs.length) } };
-      for (const [how, opts] of Object.entries(sinks)) {
-        try {
-          for (const pass of lowerPipeline(p, opts).passes) out.push(`// ${p.name}, ${how}: ${pass.name}\n${pass.wgsl}// bindings ${JSON.stringify(pass.bindings)}\n`);
-        } catch (e) {
-          if (!(e instanceof LowerError)) throw e;
-          out.push(`// ${p.name}, ${how}: refused, ${e.message}\n`);
-        }
+      const at = 2 * fused.indexOf(p);
+      for (const [how, made] of [['coverage', lowered[at]], ['appended', lowered[at + 1]]] as const) {
+        if ('refused' in made) out.push(`// ${p.name}, ${how}: refused, ${made.refused}\n`);
+        else for (const pass of made.plan.passes) out.push(`// ${p.name}, ${how}: ${pass.name}\n${pass.wgsl}// bindings ${JSON.stringify(pass.bindings)}\n`);
       }
     }
-    const t = lowerTexture(lib.ir, p.name);
+    const t = textures[i];
     out.push(t.ok ? `// ${p.name} as a texture\n${t.wgsl}\n` : `// ${p.name} is not a texture: ${t.reason}\n`);
-  }
+  });
   return out.join('\n');
 }

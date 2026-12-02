@@ -3,15 +3,15 @@
 // (demos/tools/nile-plugin.ts).
 declare module '*.nl-lib' {
   import type { Api } from '../../umgeni/src/cpu/runtime.js';
-  import type { FusedIR } from '../../umgeni/src/ir.js';
+  import type { Plan } from '../../umgeni/src/gpu/plan.js';
   export const nile: Api;
   export const nileWasm: Api; // the same library, its pipelines compiled to WebAssembly
   export const compileMs: number;
   export const sources: string[]; // the library's Nile, in manifest order
-  // One <Name>IR per fused process; only those the pages lower are declared.
-  export const RasterizePixelsIR: FusedIR;
-  export const RasterizePixelsExactIR: FusedIR;
-  export const RasterizePixelsEvenOddIR: FusedIR;
+  // One <Name>Plan per pipeline the GPU takes; only those the pages use are declared.
+  export const RasterizePixelsPlan: Plan;
+  export const RasterizePixelsExactPlan: Plan;
+  export const RasterizePixelsEvenOddPlan: Plan;
 }
 declare module '*.nl' {
   const source: string;

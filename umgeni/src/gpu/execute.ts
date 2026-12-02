@@ -1,9 +1,7 @@
-// Running a plan (lower.ts): buffers by role, a bind group per pass, and the
-// dispatches, plus the two sinks a host can give the lowering for the
-// pipeline's final emits. Nothing here knows which Nile it is running.
+// Running a plan (plan.ts): buffers by role, a bind group per pass, and the
+// dispatches. Nothing here knows which Nile it is running.
 
-import { bandSegments, META_BYTES, type Band, type Binding, type Plan, type Sink } from './lower.js';
-import { WORKGROUP_SIZE } from './wgsl.js';
+import { bandSegments, META_BYTES, WORKGROUP_SIZE, type Band, type Binding, type Plan } from './plan.js';
 
 // The host's buffers for a dispatch. `inputSize` bounds the input's dynamic
 // binding (every offset binds this many bytes).
@@ -106,38 +104,3 @@ const must = <T>(x: T | undefined, what: string): T => {
   if (x === undefined) throw new Error(`the plan needs a ${what} buffer`);
   return x;
 };
-
-// --- sinks ---------------------------------------------------------------------
-
-// Coverage points (x, y, c, …), one pixel each, into a coverage image.
-export const coverageSink: Sink = {
-  bindings: [{ name: 'COV', role: 'sink', access: 'read_write', type: 'array<f32>' }],
-  emit: (vals, ind) => [
-    `${ind}{`,
-    `${ind}  let px = i32(floor(${vals[0]}));`,
-    `${ind}  let py = i32(floor(${vals[1]}));`,
-    `${ind}  if (px >= 0 && px < i32(META.minor) && py >= 0 && py < i32(META.major)) {`,
-    `${ind}    let ci = u32(py) * META.minor + u32(px);`,
-    `${ind}    COV[ci] = min(COV[ci] + ${vals[2]}, 1.0);`,
-    `${ind}  }`,
-    `${ind}}`,
-  ].join('\n'),
-};
-
-// Tokens appended to OUT, in whatever order threads finish (the CPU's .run()
-// output, as a multiset); COUNT says how many. A full OUT drops the rest.
-export const appendSink = (width: number): Sink => ({
-  bindings: [
-    { name: 'OUT', role: 'sink', access: 'read_write', type: 'array<f32>' },
-    { name: 'COUNT', role: 'sink', access: 'read_write', type: 'atomic<u32>' },
-  ],
-  emit: (vals, ind) => [
-    `${ind}{`,
-    `${ind}  let slot = atomicAdd(&COUNT, 1u);`,
-    `${ind}  if ((slot + 1u) * ${width}u <= arrayLength(&OUT)) {`,
-    ...vals.map((v, i) => `${ind}    OUT[slot * ${width}u + ${i}u] = ${v};`),
-    `${ind}  }`,
-    `${ind}}`,
-  ].join('\n'),
-});
-

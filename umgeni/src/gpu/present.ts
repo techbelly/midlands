@@ -2,7 +2,7 @@
 // a canvas — the text, paint, tiger and samples demos all draw through it.
 //
 // Per frame, for each path: clear the grids and coverage over the path's
-// rows → the plan's passes (lower.ts, with a coverage sink) → a blended
+// rows → the plan's passes (plan.ts, lowered with the coverage sink) → a blended
 // fullscreen draw of the coverage in the path's colour (or a paint lowered
 // from Nile). All paths (the tiger's 240, say) encode into ONE command buffer
 // and ONE submission: zero fences. Per-path variation (token count, input
@@ -16,9 +16,8 @@
 // another (they share the grids), so a frame costs roughly a fixed amount
 // per path; rasterizing all paths in one batch is the next step.
 
-import type { FusedIR } from '../ir.js';
-import { coverageSink, createExecutor, type Executor } from './execute.js';
-import { bandSegments, lowerPipeline, META_BYTES, metaWords, wholeGrid, type Band, type Plan } from './lower.js';
+import { createExecutor, type Executor } from './execute.js';
+import { bandSegments, META_BYTES, metaWords, sized, wholeGrid, type Band, type Plan } from './plan.js';
 
 export interface PathBatch {
   tokens: Float32Array<ArrayBuffer>; // n × plan.inputWidth flat, already transformed/clipped
@@ -67,9 +66,8 @@ ${paint ?? ''}
 `;
 
 // The plans' grid is the frame: extent [height, width], their sink COV.
-// framePlan lowers a fused pipeline that way.
-export const framePlan = (fused: FusedIR, width: number, height: number): Plan =>
-  lowerPipeline(fused, { extent: [height, width], sink: coverageSink });
+// framePlan is a plan lowered with the coverage sink, at the frame's size.
+export const framePlan = (plan: Plan, width: number, height: number): Plan => sized(plan, [height, width]);
 
 const isPlan = (p: Plan | Record<string, Plan>): p is Plan => Array.isArray((p as Plan).passes);
 

@@ -4,10 +4,10 @@
 import { parseSvg, type Svg } from './src/vector/svg.js';
 import type { Api } from './src/vector/draw.js';
 import { paintPaths, tigerPaths, toBatches, type TigerPath } from './src/vector/tiger.js';
-import type { FusedIR } from '../umgeni/src/ir.js';
+import type { Plan } from '../umgeni/src/gpu/plan.js';
 import { createPresenter, framePlan } from '../umgeni/src/gpu/present.js';
 import { configureCanvas, gpuBuilt, showOnly, type GpuCanvas, whitePage } from './src/page.js';
-import { nile, nileWasm, sources, RasterizePixelsIR, RasterizePixelsExactIR } from './nl/vector.nl-lib';
+import { nile, nileWasm, sources, RasterizePixelsPlan, RasterizePixelsExactPlan } from './nl/vector.nl-lib';
 import svgSrc from './tiger.svg';
 // The tiger with its filled paths made of fewer cubics: to two tolerances,
 // and to half of each path's (tools/simplify-tiger.ts wrote them, by the
@@ -70,9 +70,9 @@ function cpuBackEnd(nile: Api, ctx: CanvasRenderingContext2D): BackEnd {
 // The GPU's plan is built for the canvas's size: gpuFor below rebuilds the
 // back end when that changes, and disposes the old one.
 interface GpuBackEnd { run: BackEnd; dispose: () => void }
-function gpuBackEnd(ir: FusedIR, { device, context, format }: GpuCanvas): GpuBackEnd {
+function gpuBackEnd(plan: Plan, { device, context, format }: GpuCanvas): GpuBackEnd {
   const { width, height } = context.canvas;
-  const presenter = createPresenter(device, framePlan(ir, width, height), { format }); // WGSL from IR, in-browser
+  const presenter = createPresenter(device, framePlan(plan, width, height), { format }); // WGSL lowered when the page was built
   const run: BackEnd = async (paths) => {
     const t0 = performance.now();
     presenter.frame(toBatches(paths), context.getCurrentTexture().createView());
@@ -92,7 +92,7 @@ const wasm = cpuBackEnd(nileWasm, ctx);
 // when the canvas changes size or the rasterizer changes.
 const gpuFor = gpuBuilt((device, key: { width: number; height: number; exact: boolean }) => {
   const target = configureCanvas(device, canvasGpu);
-  return target && gpuBackEnd(key.exact ? RasterizePixelsExactIR : RasterizePixelsIR, target);
+  return target && gpuBackEnd(key.exact ? RasterizePixelsExactPlan : RasterizePixelsPlan, target);
 });
 const ensureGpu = async (): Promise<BackEnd | null> =>
   (await gpuFor({ width: canvasGpu.width, height: canvasGpu.height, exact: rasterizer.exact }))?.run ?? null;

@@ -3,12 +3,11 @@
 // every edit; three shapes are then rasterized and painted with `Paint` —
 // on the CPU, or on the GPU with `Paint` lowered to a WGSL function.
 
-import { compileLibrary, type CompiledLibrary } from '../umgeni/src/compile.js';
+import { compileLibrary, type CompiledLibrary, type LoweredTexture } from '../umgeni/src/compile.js';
 import { createPresenter, framePlan, type Presenter, pathBatch } from '../umgeni/src/gpu/present.js';
-import { lowerTexture, type LoweredTexture } from '../umgeni/src/gpu/texture.js';
+import type { Plan } from '../umgeni/src/gpu/plan.js';
 import { configureCanvas, gpuBuilt, showOnly, whitePage } from './src/page.js';
 import { Resolution } from './src/resolution.js';
-import { fusedPipeline, type ModuleIR } from '../umgeni/src/ir.js';
 import { PAINT_GLUE, paintShapes } from './src/vector/paint.js';
 import { writePixels } from './src/vector/spans.js';
 import { PRESETS } from './paint-presets.js';
@@ -31,6 +30,11 @@ const canvasGpu = document.getElementById('viewgpu') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
 
 let library: CompiledLibrary | null = null;
+// The editor's Paint as a WGSL function, or why it is not one; and the
+// library's rasterizer as passes for the GPU, lowered when first wanted.
+// Both are asked of the compiler once for each compile.
+let paintTexture: LoweredTexture = { ok: false, reason: 'nothing compiled yet' };
+let rasterPlan: Plan | null = null;
 let compileNote = ''; // how long the compile took
 let compileStats = ''; // what it produced
 
@@ -48,6 +52,8 @@ function compile(): boolean {
       return false;
     }
     library = p;
+    paintTexture = p.texture('Paint');
+    rasterPlan = null;
     statusEl.className = '';
     compileNote = `Compiled in your browser in ${ms.toFixed(0)} ms.`;
     compileStats = `${p.modules.reduce((n, m) => n + m.decls.length, 0)} declarations → ${(p.source.length / 1024).toFixed(0)} KB of JS`;
@@ -64,15 +70,15 @@ function compile(): boolean {
 // The presenter for a paint() at a size: rebuilt when either changes. The
 // rasterizer it lowers is the library's, the same whatever the paint.
 interface GpuPaint { width: number; height: number; presenter: Presenter; context: GPUCanvasContext; dispose(): void }
-let paintIr: ModuleIR; // the library's IR, set before gpuFor asks
+let paintPlan: Plan; // the library's rasterizer, set before gpuFor asks
 const gpuFor = gpuBuilt((device, { paint, width, height }: { paint: string; width: number; height: number }): GpuPaint | null => {
   const target = configureCanvas(device, canvasGpu);
   if (!target) return null;
-  const presenter = createPresenter(device, framePlan(fusedPipeline(paintIr, 'RasterizePixels'), width, height), { format: target.format, paint });
+  const presenter = createPresenter(device, framePlan(paintPlan, width, height), { format: target.format, paint });
   return { width, height, presenter, context: target.context, dispose: () => presenter.dispose() };
 });
 function gpuPaint(p: CompiledLibrary, paint: string, width: number, height: number): Promise<GpuPaint | null> {
-  paintIr = p.ir;
+  paintPlan = rasterPlan ??= p.lower('RasterizePixels', [1, 1], 'coverage');
   return gpuFor({ paint, width, height });
 }
 
@@ -96,7 +102,7 @@ async function render(): Promise<void> {
   const t0 = performance.now();
   const shapes = paintShapes(p.api, W, H, resolution.scale);
   const geomMs = performance.now() - t0;
-  const tex = lowerTexture(p.ir, 'Paint');
+  const tex = paintTexture;
   shaderEl.textContent = tex.ok ? tex.wgsl : `// Not lowered to the GPU: ${tex.reason}\n// (filters take several samples per point; they paint on the CPU)`;
 
   const where = await whereToPaint(p, tex, W, H);

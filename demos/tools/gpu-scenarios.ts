@@ -11,10 +11,7 @@
 
 import { compileLibrary, type CompiledLibrary } from '../../umgeni/src/compile.js';
 import { compileLibraryFile, librarySourceTexts } from '../src/sources.js';
-import { lowerPipeline, type Plan, type Sink } from '../../umgeni/src/gpu/lower.js';
-import { appendSink } from '../../umgeni/src/gpu/execute.js';
-import { framePlan } from '../../umgeni/src/gpu/present.js';
-import { fusedPipeline, type ModuleIR } from '../../umgeni/src/ir.js';
+import type { Plan } from '../../umgeni/src/gpu/plan.js';
 import { paintCoverage, textBeziers, textSpansParams } from '../src/text/host.js';
 import { square } from '../test/fixtures.js';
 import { lineCubic } from '../src/samples/path.js';
@@ -33,7 +30,7 @@ export interface Scenario {
 }
 
 // The named fused pipeline, lowered to accumulate coverage over a W × H image.
-export const coveragePlan = (ir: ModuleIR, name: string, W: number, H: number): Plan => framePlan(fusedPipeline(ir, name), W, H);
+export const coveragePlan = (library: CompiledLibrary, name: string, W: number, H: number): Plan => library.lower(name, [H, W], 'coverage');
 
 // --- comparisons ---
 
@@ -166,27 +163,11 @@ const lowering = once(() => {
 });
 
 // The reference for ExpandSpans: a span (x, y, c, l) painted by a loop, as
-// the presenter's sink did before ExpandSpans ran on the GPU in Nile.
-const spanSink: Sink = {
-  bindings: [{ name: 'COV', role: 'sink', access: 'read_write', type: 'array<f32>' }],
-  emit: (vals, ind) => [
-    `${ind}{`,
-    `${ind}  let sx = i32(floor(${vals[0]}));`,
-    `${ind}  let sy = i32(floor(${vals[1]}));`,
-    `${ind}  let sl = i32(round(${vals[3]}));`,
-    `${ind}  for (var si = 0; si < sl; si += 1) {`,
-    `${ind}    let px = sx + si;`,
-    `${ind}    if (px >= 0 && px < i32(META.minor) && sy >= 0 && sy < i32(META.major)) {`,
-    `${ind}      let ci = u32(sy) * META.minor + u32(px);`,
-    `${ind}      COV[ci] = min(COV[ci] + ${vals[2]}, 1.0);`,
-    `${ind}    }`,
-    `${ind}  }`,
-    `${ind}}`,
-  ].join('\n'),
-};
+// the presenter's sink did before ExpandSpans ran on the GPU in Nile (the
+// compiler's `spans` sink).
 const spanPlan = (name: string): Plan => {
   const { library, W, H } = lowering();
-  return lowerPipeline(fusedPipeline(library.ir, name), { extent: [H, W], sink: spanSink });
+  return library.lower(name, [H, W], 'spans');
 };
 const coverage = (data: ArrayLike<number>): Result => ({ kind: 'coverage', data });
 const tokens = (rows: number[][]): Result => ({ kind: 'tokens', rows });
@@ -206,7 +187,7 @@ async function renderCoverage(device: GPUDevice, plan: Plan, flat: Float32Array<
 
 const pixelsOnGpu = (device: GPUDevice) => {
   const { library, W, H, flat, n } = lowering();
-  return renderCoverage(device, coveragePlan(library.ir, 'RasterizePixels', W, H), flat, n, [], 'RasterizePixels');
+  return renderCoverage(device, coveragePlan(library, 'RasterizePixels', W, H), flat, n, [], 'RasterizePixels');
 };
 
 export const loweringScenarios: Scenario[] = [
@@ -237,7 +218,7 @@ export const loweringScenarios: Scenario[] = [
     },
     gpu: (device) => {
       const { library, W, H, flat, n } = lowering();
-      return renderCoverage(device, coveragePlan(library.ir, 'RasterizePixelsExact', W, H), flat, n, [], 'RasterizePixelsExact');
+      return renderCoverage(device, coveragePlan(library, 'RasterizePixelsExact', W, H), flat, n, [], 'RasterizePixelsExact');
     },
     // What is left is f32 arithmetic and the grid's fixed point.
     compare: compareCoverage(0.001, drew),
@@ -267,7 +248,7 @@ export const loweringScenarios: Scenario[] = [
       const { readAppended } = await readback();
       const { library, nile, beziers } = lowering();
       const spans = nile.RasterizeParallel().run(beziers);
-      const plan = lowerPipeline(fusedPipeline(library.ir, 'Expand'), { extent: [1], sink: appendSink(4) });
+      const plan = library.lower('Expand', [1], { appended: 4 });
       return tokens(await readAppended(device, plan, spans, 4, nile.Expand().run(spans).length + 1024));
     },
     compare: compareMultiset((t) => `${t[0]},${t[1]},${Math.fround(t[2]).toFixed(5)}`),
@@ -307,7 +288,7 @@ const atPixel = (ts: number[][]) => ts.map((t) => [t[4], t[5], t[0], t[1], t[2],
 async function appended(device: GPUDevice, name: string, input: number[][], width: number, cap: number): Promise<number[][]> {
   const { readAppended } = await readback();
   const { library, W, H } = samples();
-  const plan = lowerPipeline(fusedPipeline(library.ir, name), { extent: [H, W], sink: appendSink(width) });
+  const plan = library.lower(name, [H, W], { appended: width });
   return readAppended(device, plan, input, width, cap);
 }
 
@@ -321,7 +302,7 @@ export const sampleScenarios: Scenario[] = [
     gpu: (device) => {
       const { library, W, H } = samples();
       const shape = twice();
-      return renderCoverage(device, coveragePlan(library.ir, 'RasterizePixelsEvenOdd', W, H), new Float32Array(shape.flat()), shape.length, [], 'RasterizePixelsEvenOdd');
+      return renderCoverage(device, coveragePlan(library, 'RasterizePixelsEvenOdd', W, H), new Float32Array(shape.flat()), shape.length, [], 'RasterizePixelsEvenOdd');
     },
     compare: compareCoverage(0.2, { min: 1000, max: 2000 }),
   },

@@ -6,3 +6,4 @@ docs/local/
 elm/build/
 elm/elm-stuff/
 site/dist/
+.claude/worktrees/

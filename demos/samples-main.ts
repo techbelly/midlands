@@ -5,7 +5,7 @@
 // rasterized by RasterizePixels lowered from its IR, and the rest say why
 // they are drawn on the CPU.
 
-import { nile, sources, RasterizePixelsIR, RasterizePixelsEvenOddIR } from './nl/samples.nl-lib';
+import { nile, sources, RasterizePixelsPlan, RasterizePixelsEvenOddPlan } from './nl/samples.nl-lib';
 import { parseTrueType } from './src/text/ttf.js';
 import { CpuOnly, CpuTarget, GpuTarget, Sheet } from './src/samples/draw.js';
 import { SCENES } from './src/samples/scenes.js';
@@ -83,7 +83,7 @@ const cards: Card[] = SCENES.map((scene) => {
 // here in the browser from the IR the bundle ships, drawing to each card's
 // canvas in turn (all cards are the same size, so they share the plans).
 const gpuFor = gpuBuilt((device, size: number) => {
-  const plans = { RasterizePixels: framePlan(RasterizePixelsIR, size, size), RasterizePixelsEvenOdd: framePlan(RasterizePixelsEvenOddIR, size, size) };
+  const plans = { RasterizePixels: framePlan(RasterizePixelsPlan, size, size), RasterizePixelsEvenOdd: framePlan(RasterizePixelsEvenOddPlan, size, size) };
   const presenter = createPresenter(device, plans, { format: navigator.gpu.getPreferredCanvasFormat() });
   return { device, presenter, dispose: () => presenter.dispose() };
 });

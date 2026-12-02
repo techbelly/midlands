@@ -164,8 +164,8 @@ request =
 
 
 {-| A pipeline to lower: its name, how many values each key of its grid
-has, and where its output goes: "coverage", or { "appended": n } for
-tokens n wide put in a buffer.
+has, and where its output goes: "coverage", "spans", or { "appended": n }
+for tokens n wide put in a buffer.
 -}
 lowering : D.Decoder Lowering
 lowering =
@@ -175,11 +175,15 @@ lowering =
                 [ D.string
                     |> D.andThen
                         (\name ->
-                            if name == "coverage" then
-                                D.succeed Umgeni.Gpu.Sink.coverage
+                            case name of
+                                "coverage" ->
+                                    D.succeed Umgeni.Gpu.Sink.coverage
 
-                            else
-                                D.fail ("no sink '" ++ name ++ "'")
+                                "spans" ->
+                                    D.succeed Umgeni.Gpu.Sink.spans
+
+                                _ ->
+                                    D.fail ("no sink '" ++ name ++ "'")
                         )
                 , D.map Umgeni.Gpu.Sink.appended (D.field "appended" D.int)
                 ]

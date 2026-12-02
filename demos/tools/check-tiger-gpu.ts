@@ -33,7 +33,7 @@ const cpuMs = performance.now() - t0;
 
 // GPU: front half on CPU, then one zero-fence submission.
 const device = await requireDevice();
-const gpu = createPresenter(device, coveragePlan(vector.ir, pixels, W, H), { format: 'rgba8unorm' });
+const gpu = createPresenter(device, coveragePlan(vector, pixels, W, H), { format: 'rgba8unorm' });
 const tex = offscreenTexture(device, W, H);
 
 t0 = performance.now();

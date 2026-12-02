@@ -6,7 +6,6 @@
 import { describe, expect, it } from 'vitest';
 import { librarySourceTexts } from '../src/sources.js';
 import { compileLibrary } from '../../umgeni/src/compile.js';
-import { lowerTexture } from '../../umgeni/src/gpu/texture.js';
 import { PAINT_GLUE } from '../src/vector/paint.js';
 import { PRESETS } from '../paint-presets.js';
 import { square } from './fixtures.js';
@@ -24,7 +23,7 @@ describe('paint presets', () => {
       expect(pixels).toHaveLength(60);
       for (const t of pixels) for (const x of t) expect(Number.isFinite(x)).toBe(true);
 
-      const tex = lowerTexture(library.ir, 'Paint');
+      const tex = library.texture('Paint');
       if (/blur|bicubic/i.test(p.name)) {
         expect(tex.ok).toBe(false);
         if (!tex.ok) expect(tex.reason).toMatch(/not a map kernel/);

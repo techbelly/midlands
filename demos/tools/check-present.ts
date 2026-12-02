@@ -23,7 +23,7 @@ const beziers = front('ZERO FENCES');
 const n = beziers.length / 6;
 
 const device = await requireDevice();
-const plan = coveragePlan(library.ir, 'RasterizePixels', W, H);
+const plan = coveragePlan(library, 'RasterizePixels', W, H);
 
 // Reference: compute-only coverage (one fence).
 const raster = createCoverageReadback(device, plan);

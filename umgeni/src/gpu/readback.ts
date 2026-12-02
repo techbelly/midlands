@@ -1,13 +1,13 @@
 // Readback: run a plan over the whole grid in one submission and read its
 // sink back — one fence, for tests and benchmarks that compare the GPU with
-// the CPU. One host per sink: createCoverageReadback for coverageSink, run
-// again and again; readAppended for appendSink, once. Order-independence
+// the CPU. One host per sink: createCoverageReadback for the coverage sink, run
+// again and again; readAppended for an appended sink, once. Order-independence
 // (atomic accumulation instead of a sorted stream) is licensed by the
 // source's GroupBy/ReduceBy declarations; float rounding differs (16.16
 // atomics + f32), so comparisons use tolerances.
 
 import { createExecutor, type Executor } from './execute.js';
-import { META_BYTES, metaWords, wholeGrid, type Plan } from './lower.js';
+import { META_BYTES, metaWords, wholeGrid, type Plan } from './plan.js';
 
 const STORAGE = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsage.COPY_DST;
 const UNIFORM = GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST;

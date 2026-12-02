@@ -45,7 +45,7 @@ for (const c of CASES) {
   const n = flat.length / 6;
   const beziers = Array.from({ length: n }, (_, i) => Array.from(flat.subarray(i * 6, i * 6 + 6)));
 
-  const gpu = createCoverageReadback(device, coveragePlan(library.ir, 'RasterizePixels', c.width, c.height));
+  const gpu = createCoverageReadback(device, coveragePlan(library, 'RasterizePixels', c.width, c.height));
   const cpuCov = cpuCoverage(beziers, c.width, c.height);
   const gpuCov = await gpu.render(flat, n);
   if (gpu.overflowed()) throw new Error('worklist overflow');

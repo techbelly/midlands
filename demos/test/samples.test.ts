@@ -3,9 +3,6 @@ import { describe, expect, it } from 'vitest';
 import { compileLibraryFile, librarySourceTexts, read } from '../src/sources.js';
 import { compileLibrary } from '../../umgeni/src/compile.js';
 import { IDENTITY, type Api } from '../src/vector/draw.js';
-import { lowerPipeline } from '../../umgeni/src/gpu/lower.js';
-import { coverageSink } from '../../umgeni/src/gpu/execute.js';
-import type { FusedIR } from '../../umgeni/src/ir.js';
 import { segment, sourceSerif, square } from './fixtures.js';
 import { CpuTarget, Sheet } from '../src/samples/draw.js';
 import { SCENES } from '../src/samples/scenes.js';
@@ -41,11 +38,8 @@ describe('the even-odd rule (roda/evenodd.nl)', () => {
     expect(coverageAt(evenodd, 3, 7)).toBeCloseTo(1, 9);
   });
   it('lowers to the GPU by its declarations, like RasterizeParallel', () => {
-    const ir = library.ir.processes.find((p) => p.name === 'RasterizeEvenOdd') as FusedIR;
-    const plan = lowerPipeline(ir, { extent: [16, 16], sink: coverageSink });
-    expect(plan.passes.length).toBe(2);
-    const pixels = library.ir.processes.find((p) => p.name === 'RasterizePixelsEvenOdd') as FusedIR;
-    expect(lowerPipeline(pixels, { extent: [16, 16], sink: coverageSink }).passes.length).toBe(2);
+    expect(library.lower('RasterizeEvenOdd', [16, 16], 'coverage').passes.length).toBe(2);
+    expect(library.lower('RasterizePixelsEvenOdd', [16, 16], 'coverage').passes.length).toBe(2);
   });
   it('agrees with non-zero winding on a simple shape', () => {
     const one = square(1, 1, 9, 9);
@@ -121,9 +115,7 @@ describe('clipping and masking (roda/clip.nl)', () => {
     expect(pixelAt(edge, 7, 9)).toBeCloseTo(0.5, 9);
   });
   it('lowers to the GPU: the join reduces by + alone', () => {
-    const ir = library.ir.processes.find((p) => p.name === 'Intersect') as FusedIR;
-    const plan = lowerPipeline(ir, { extent: [16, 16], sink: coverageSink });
-    expect(plan.passes.length).toBe(2);
+    expect(library.lower('Intersect', [16, 16], 'coverage').passes.length).toBe(2);
   });
   it('masks coverage by a texture alpha', () => {
     // MaskSpans takes a texture, so it is instantiated where it is used.

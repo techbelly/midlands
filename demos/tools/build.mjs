@@ -8,6 +8,8 @@ import { build } from 'esbuild';
 import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { renderPage } from './shell.mjs';
 import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { compiledSource } from '../../elm/umgeni.mjs';
 
 const demos = new URL('../', import.meta.url).pathname;
 const dist = join(demos, 'dist');
@@ -27,8 +29,38 @@ const embedSources = {
 };
 const loader = { '.svg': 'text', '.ohm': 'text', '.nl': 'text', '.mooi': 'text', '.ttf': 'binary' };
 
-// The plugin runs umgeni's compiler, which is TypeScript: bundle it for node
-// first, then load it.
+// The compiler is the Elm program in elm/, and hosts ask it through
+// elm/umgeni.mjs. Bundled node code leaves that import as it is (the file
+// finds the compiled compiler beside itself). A page that compiles in the
+// browser is given the compiled compiler itself, inside a module that
+// offers the same `ask`.
+const askElm = fileURLToPath(new URL('../../elm/umgeni.mjs', import.meta.url));
+const elmFromNode = {
+  name: 'elm-from-node',
+  setup(b) {
+    b.onResolve({ filter: /elm\/umgeni\.mjs$/ }, () => ({ path: askElm, external: true }));
+  },
+};
+const elmInThePage = {
+  name: 'elm-in-the-page',
+  setup(b) {
+    b.onLoad({ filter: /elm\/umgeni\.mjs$/ }, () => ({
+      contents: [
+        'const scope = {};',
+        `(function () { ${compiledSource()} }).call(scope);`,
+        'export function ask(request) {',
+        '  const said = scope.respond(request);',
+        "  if ('error' in said) throw new Error(said.error);",
+        '  return said.ok;',
+        '}',
+      ].join('\n'),
+      loader: 'js',
+    }));
+  },
+};
+
+// The plugin asks the compiler, from TypeScript: bundle it for node first,
+// then load it.
 const tmp = join(demos, 'tools/.nile-plugin.mjs');
 await build({
   entryPoints: [join(demos, 'tools/nile-plugin.ts')],
@@ -37,7 +69,7 @@ await build({
   format: 'esm',
   packages: 'external',
   outfile: tmp,
-  plugins: [embedSources],
+  plugins: [embedSources, elmFromNode],
   loader,
 });
 let nile;
@@ -54,7 +86,7 @@ const page = async (entry, outfile) =>
     bundle: true,
     format: 'iife',
     minify: true,
-    plugins: [embedSources, nile],
+    plugins: [embedSources, elmInThePage, nile],
     loader,
     outfile: join(dist, outfile),
   });

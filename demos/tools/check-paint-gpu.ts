@@ -8,7 +8,6 @@
 import { librarySourceTexts } from '../src/sources.js';
 import { compileLibrary } from '../../umgeni/src/compile.js';
 import { createPresenter, pathBatch } from '../../umgeni/src/gpu/present.js';
-import { lowerTexture } from '../../umgeni/src/gpu/texture.js';
 import { PAINT_GLUE, paintShapes } from '../src/vector/paint.js';
 import { blankImage, writePixels } from '../src/vector/spans.js';
 import { PRESETS } from '../paint-presets.js';
@@ -24,7 +23,7 @@ let failures = 0;
 for (const preset of PRESETS) {
   const library = compileLibrary([...paintLibrary, preset.source, PAINT_GLUE]);
   if (library.unsupported.length > 0) throw new Error(`${preset.name}: ${JSON.stringify(library.unsupported)}`);
-  const tex = lowerTexture(library.ir, 'Paint');
+  const tex = library.texture('Paint');
   if (!tex.ok) {
     console.log(`${preset.name}: CPU only — ${tex.reason}`);
     continue;
@@ -36,7 +35,7 @@ for (const preset of PRESETS) {
   for (const bs of shapes) writePixels(cpu, library.api, library.api.PaintBeziers({ min: [0, 0], max: [W, H] }).run(bs));
 
   // GPU: RasterizeParallel lowered from source, composite with the lowered paint().
-  const gpu = createPresenter(device, coveragePlan(library.ir, 'RasterizePixels', W, H), { format: 'rgba8unorm', paint: tex.wgsl });
+  const gpu = createPresenter(device, coveragePlan(library, 'RasterizePixels', W, H), { format: 'rgba8unorm', paint: tex.wgsl });
   const target = offscreenTexture(device, W, H);
   device.pushErrorScope('validation');
   gpu.frame(shapes.map((bs) => pathBatch(bs, [0, 0, 0])), target.createView());

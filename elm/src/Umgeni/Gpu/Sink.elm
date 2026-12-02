@@ -1,12 +1,13 @@
-module Umgeni.Gpu.Sink exposing (Access(..), Binding, Role(..), Sink, appended, coverage)
+module Umgeni.Gpu.Sink exposing (Access(..), Binding, Role(..), Sink, appended, coverage, spans)
 
 {-| Where a lowered pipeline's last `>>` goes. That is not the pipeline's
 business but the host's, so the host chooses a sink and the lowering
 writes the sink's WGSL where the last stage emits.
 
-There are two. `coverage` takes tokens that start (x, y, c) and adds c
-into the pixel (x, y) of an image. `appended` puts the tokens one after
-another in a buffer, in whatever order the threads finish.
+There are three. `coverage` takes tokens that start (x, y, c) and adds c
+into the pixel (x, y) of an image. `spans` takes coverage spans (x, y, c, l)
+and does the same for each pixel of the span. `appended` puts the tokens
+one after another in a buffer, in whatever order the threads finish.
 
 -}
 
@@ -64,6 +65,30 @@ coverage =
                 , "if (px >= 0 && px < i32(META.minor) && py >= 0 && py < i32(META.major)) {"
                 , "  let ci = u32(py) * META.minor + u32(px);"
                 , "  COV[ci] = min(COV[ci] + " ++ Wgsl.nth values 2 ++ ", 1.0);"
+                , "}"
+                ]
+    }
+
+
+{-| Coverage spans (x, y, c, l) into a coverage image, each span's pixels
+by a loop. gezira's ExpandSpans followed by `coverage` does the same in
+Nile; this is kept to check that against.
+-}
+spans : Sink
+spans =
+    { bindings = [ Binding "COV" ForSink ReadWrite "array<f32>" ]
+    , emit =
+        \indent values ->
+            braced indent
+                [ "let sx = i32(floor(" ++ Wgsl.nth values 0 ++ "));"
+                , "let sy = i32(floor(" ++ Wgsl.nth values 1 ++ "));"
+                , "let sl = i32(round(" ++ Wgsl.nth values 3 ++ "));"
+                , "for (var si = 0; si < sl; si += 1) {"
+                , "  let px = sx + si;"
+                , "  if (px >= 0 && px < i32(META.minor) && sy >= 0 && sy < i32(META.major)) {"
+                , "    let ci = u32(sy) * META.minor + u32(px);"
+                , "    COV[ci] = min(COV[ci] + " ++ Wgsl.nth values 2 ++ ", 1.0);"
+                , "  }"
                 , "}"
                 ]
     }

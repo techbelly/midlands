@@ -26,7 +26,7 @@ import { createPresenter, framePlan, type Presenter, pathBatch } from '../umgeni
 import { configureCanvas, gpuBuilt, showOnly, whitePage } from './src/page.js';
 import { Resolution } from './src/resolution.js';
 import { Rasterizer } from './src/rasterizer.js';
-import { compileMs, nile, nileWasm, sources, RasterizePixelsIR, RasterizePixelsExactIR } from './nl/text.nl-lib';
+import { compileMs, nile, nileWasm, sources, RasterizePixelsPlan, RasterizePixelsExactPlan } from './nl/text.nl-lib';
 import { quoteNile } from './src/quote.js';
 import { frameScheduler } from './src/schedule.js';
 
@@ -189,7 +189,7 @@ interface Gpu {
 const gpuFor = gpuBuilt((device, size: { width: number; height: number; exact: boolean }): Gpu | null => {
   const target = configureCanvas(device, canvasGpu);
   if (!target) return null;
-  const plan = framePlan(size.exact ? RasterizePixelsExactIR : RasterizePixelsIR, size.width, size.height); // WGSL from IR, in-browser
+  const plan = framePlan(size.exact ? RasterizePixelsExactPlan : RasterizePixelsPlan, size.width, size.height); // WGSL lowered when the page was built
   const raster = createCoverageReadback(device, plan);
   const presenter = createPresenter(device, plan, { format: target.format }); // one black path
   return { device, context: target.context, raster, presenter, dispose: () => { raster.dispose(); presenter.dispose(); } };
