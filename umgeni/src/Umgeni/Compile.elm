@@ -1,4 +1,4 @@
-module Umgeni.Compile exposing (Compiled, Options, Target(..), compile, defaults)
+module Umgeni.Compile exposing (Compiled, Library, Options, Target(..), compile, defaults, library)
 
 {-| The compiler, end to end:
 
@@ -9,8 +9,10 @@ module Umgeni.Compile exposing (Compiled, Options, Target(..), compile, defaults
         → fused, folded, shared, pruned, tail feeds marked
         → JavaScript           Umgeni.Js, with WebAssembly inside if asked
 
-Every stage's result is plain data and is given back with the source, so
-that a host can show any of it.
+What each step makes is plain data and is given back with the source, so
+that a host can show any of it. `library` stops at the IR, for the back
+ends that are not JavaScript (Umgeni.Gpu) and for running it as it stands
+(Umgeni.Run).
 
 -}
 
@@ -58,17 +60,33 @@ defaults =
     }
 
 
-type alias Compiled =
-    { source : String -- the generated JavaScript
-    , ir : Ir.Module -- what it was generated from
+{-| A library as IR, with every pass done: what each back end starts from.
+-}
+type alias Library =
+    { ir : Ir.Module
     , unsupported : List ( String, String ) -- processes that did not compile, and why
     , templates : List String -- processes with process-typed parameters: instantiated where they are used
+    , modules : List Nile.Ast.Module -- a syntax tree for each source
+    }
+
+
+{-| The same, with the JavaScript generated from it.
+-}
+type alias Compiled =
+    { source : String
+    , ir : Ir.Module
+    , unsupported : List ( String, String )
+    , templates : List String
     , modules : List Nile.Ast.Module
     }
 
 
-compile : Options -> Elaborate.Sources -> List String -> Result String Compiled
-compile options equations sources =
+{-| Nile source to IR. JavaScript and WebAssembly are generated from this
+(`compile`), and so are a plan for the GPU (Umgeni.Gpu.Lower) and a texture
+(Umgeni.Gpu.Texture); Umgeni.Run runs it as it stands.
+-}
+library : Options -> Elaborate.Sources -> List String -> Result String Library
+library options equations sources =
     Nile.Parse.parseProgram sources
         |> Result.andThen
             (\modules ->
@@ -76,23 +94,32 @@ compile options equations sources =
                     |> Result.andThen
                         (\elaborated ->
                             asked options elaborated.ir
-                                |> Result.andThen
+                                |> Result.map
                                     (\derived ->
-                                        let
-                                            ir =
-                                                passes options derived.ir
-                                        in
-                                        Js.generate { wasm = options.target == WebAssembly, boolCond = options.boolCond, countOps = options.countOps } ir
-                                            |> Result.map
-                                                (\source ->
-                                                    { source = source
-                                                    , ir = ir
-                                                    , unsupported = elaborated.unsupported ++ derived.unsupported
-                                                    , templates = elaborated.templates
-                                                    , modules = modules
-                                                    }
-                                                )
+                                        { ir = passes options derived.ir
+                                        , unsupported = elaborated.unsupported ++ derived.unsupported
+                                        , templates = elaborated.templates
+                                        , modules = modules
+                                        }
                                     )
+                        )
+            )
+
+
+compile : Options -> Elaborate.Sources -> List String -> Result String Compiled
+compile options equations sources =
+    library options equations sources
+        |> Result.andThen
+            (\made ->
+                Js.generate { wasm = options.target == WebAssembly, boolCond = options.boolCond, countOps = options.countOps } made.ir
+                    |> Result.map
+                        (\source ->
+                            { source = source
+                            , ir = made.ir
+                            , unsupported = made.unsupported
+                            , templates = made.templates
+                            , modules = made.modules
+                            }
                         )
             )
 

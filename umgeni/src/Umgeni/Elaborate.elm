@@ -1,16 +1,29 @@
 module Umgeni.Elaborate exposing (Context, Outcome, Sources, contexts, elaborate)
 
-{-| Elaboration: a program's structure to IR.
+{-| Elaboration: a whole program, from its syntax trees to IR.
 
-What Nile means (values, broadcasting, lifting, user operators, guards,
-state, effects) is said once, in nile.mooi, and a kernel's IR is what is
-left when that is run on symbolic scalars (Umgeni.Staged). This module does
-the rest: types and signatures, sugar, pipelines and their ordering
-discipline, templates (a process argument inlined as a closure) and
-families (a ⇒ mid-stream, Umgeni.Substitute).
+Very little of what Nile means is here. It is in the equations, which this
+module hands the program to, one file for each question:
 
-It is honest about what it covers: a process it cannot handle is listed as
-unsupported, with the reason, and the rest of the library compiles.
+  - sugar.mooi is asked to rewrite a scan or a window into plain Nile
+    (`desugar`);
+  - nile.mooi, with values.mooi, is asked what a kernel's statements do,
+    read with symbols, which leaves the kernel's IR (Umgeni.Staged);
+  - pipelines.mooi is asked what a pipeline's stages are (`pipeline`), and
+    in answering it asks back about the program: a type, a process's
+    stream, a template's body. Those answers are the host functions made
+    here.
+
+What this module does itself is the bookkeeping around them. It gathers
+what the program declares (types, operators, processes). It decides what
+kind each process is: a kernel, a pipeline, a template (a process that
+takes processes, written out where it is used), a generator, or a family
+(a process with a `⇒` part way through, which Umgeni.Substitute compiles
+away). And it puts the module together, with what a host needs: each
+process's parameters by name, each type's layout in a token.
+
+A process it cannot handle is listed as unsupported, with the reason, and
+the rest of the library compiles.
 
 -}
 
@@ -154,7 +167,7 @@ opKey def =
             def.op ++ "_"
 
         ( A.Outfix, close ) ->
-            def.op ++ "_" ++ Maybe.withDefault "null" close
+            def.op ++ "_" ++ Maybe.withDefault "" close
 
 
 

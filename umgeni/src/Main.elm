@@ -156,12 +156,12 @@ run asked =
                 |> Result.map Compiled
 
         Lower nile mooi how wanted ->
-            Umgeni.Compile.compile how mooi nile
-                |> Result.map (\compiled -> Lowered (List.map (\w -> Umgeni.Gpu.Lower.lower w.options compiled.ir w.process) wanted))
+            Umgeni.Compile.library how mooi nile
+                |> Result.map (\library -> Lowered (List.map (\w -> Umgeni.Gpu.Lower.lower w.options library.ir w.process) wanted))
 
         Textures nile mooi how wanted ->
-            Umgeni.Compile.compile how mooi nile
-                |> Result.map (\compiled -> Textured (List.map (Umgeni.Gpu.Texture.texture compiled.ir) wanted))
+            Umgeni.Compile.library how mooi nile
+                |> Result.map (\library -> Textured (List.map (Umgeni.Gpu.Texture.texture library.ir) wanted))
 
         Interpret nile mooi how wanted ->
             Nile.Parse.parseProgram nile

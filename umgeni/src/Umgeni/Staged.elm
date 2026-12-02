@@ -1,12 +1,33 @@
 module Umgeni.Staged exposing (Semantics, Staging, V, fresh, load, run, stageExpr, stageGenerator, stageKernel)
 
-{-| The symbolic domain: scalars are IR expressions and effects are recorded
-as IR statements. Running Nile's meaning (nile.mooi) in this domain leaves
-scalar IR behind: elaboration as staged interpretation.
+{-| Nile's meaning read with symbols: the compiler's front end.
 
-What a domain is, and what else the equations are given, is said in
-Umgeni.Meaning. This module is the domain the compiler reads them with,
-and what it makes of a kernel that way.
+The equations (nile.mooi) ask a domain what a number is and what it is to
+emit one (Umgeni.Meaning). Here a number is a description of how to work
+one out, and to emit is to write down that something is to be emitted. So
+running the equations over a kernel does not run the kernel. It leaves the
+kernel's code behind.
+
+An example. For this Nile,
+
+    Scale (k : Real) : Point >> Point
+        ∀ (x, y)
+            >> (x × k, y × k)
+
+the equations ask this domain for the token's two numbers and are told
+`input{index: 0}` and `input{index: 1}`; for the parameter, `param{index: 0}`;
+for each product, a `bin{op: "mul", …}`. Then they ask it to emit, and it
+records
+
+    emit{values: [bin{op: "mul", a: input{index: 0}, b: param{index: 0}}, …]}
+
+All of that is Mooi's data, since it passes through the equations'
+hands. When they have finished, what was recorded is read into the IR's
+own types (Umgeni.Ir.Read):
+
+    Emit [ Bin "mul" (Input 0) (Param 0), Bin "mul" (Input 1) (Param 0) ]
+
+That is the kernel's body.
 
 -}
 

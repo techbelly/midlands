@@ -176,4 +176,4 @@ fmt text values =
             ""
 
         first :: rest ->
-            first ++ String.concat (List.map2 (\piece v -> v ++ piece) rest (List.map toStr values ++ List.repeat (List.length rest) "undefined"))
+            first ++ String.concat (List.map2 (\piece v -> v ++ piece) rest (List.map toStr values ++ List.repeat (List.length rest) "?"))

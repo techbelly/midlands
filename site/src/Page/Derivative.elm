@@ -49,7 +49,7 @@ main =
 init : Flags -> Model
 init flags =
     { derivative =
-        Compile.compile { defaults | directions = List.length directions } flags.mooi flags.nile
+        Compile.library { defaults | directions = List.length directions } flags.mooi flags.nile
             |> Result.map .ir
     , curve = Curve.start
     , drag = Drag.none

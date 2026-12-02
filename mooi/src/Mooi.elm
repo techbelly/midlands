@@ -252,10 +252,10 @@ toStr v =
                 )
 
         Rec _ ->
-            "[object Object]"
+            "{…}"
 
         Fn _ _ _ ->
-            "function"
+            "a function"
 
 
 {-| What kind of node a value is, if it is one: a node is a record with a
@@ -479,11 +479,11 @@ global program name =
 -}
 run : Program s -> String -> List Clause -> List (Value s) -> M s (Value s)
 run program name clauses args =
-    tryClauses program name clauses clauses args
+    tryClauses program name clauses args
 
 
-tryClauses : Program s -> String -> List Clause -> List Clause -> List (Value s) -> M s (Value s)
-tryClauses program name all clauses args =
+tryClauses : Program s -> String -> List Clause -> List (Value s) -> M s (Value s)
+tryClauses program name clauses args =
     case clauses of
         [] ->
             broken ("no clause of '" ++ name ++ "' matches (" ++ String.join ", " (List.map describe args) ++ ")")
@@ -491,7 +491,7 @@ tryClauses program name all clauses args =
         c :: rest ->
             case matchAll c.pats args Dict.empty of
                 Nothing ->
-                    tryClauses program name all rest args
+                    tryClauses program name rest args
 
                 Just env ->
                     case c.guard of
@@ -506,7 +506,7 @@ tryClauses program name all clauses args =
                                             eval program env c.body
 
                                         else
-                                            tryClauses program name all rest args
+                                            tryClauses program name rest args
                                     )
 
 
