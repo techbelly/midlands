@@ -6,8 +6,20 @@
     "strict": true,
     "noEmit": true,
     "skipLibCheck": true,
-    "types": ["node", "@webgpu/types"]
+    "types": [
+      "node",
+      "@webgpu/types"
+    ]
   },
-  "include": ["mooi", "umgeni", "demos", "tools"],
-  "exclude": ["demos/dist", "demos/tools", "node_modules"]
+  "include": [
+    "runtime",
+    "umgeni",
+    "notebook",
+    "tools"
+  ],
+  "exclude": [
+    "notebook/dist",
+    "notebook/tools",
+    "node_modules"
+  ]
 }

@@ -1,9 +1,9 @@
 // The WebAssembly backend (src/cpu/wasm.ts) against the JS backend: wasm f64 is
 // IEEE-identical to JS numbers, so every fused run compiled to wasm must
 // produce BIT-IDENTICAL output. Inputs are the oracle suites' cases;
-// demos/test/wasm.test.ts does the same for the text and tiger demos.
+// notebook/test/wasm.test.ts does the same for the text and tiger demos.
 import { describe, expect, it } from 'vitest';
-import { compileLibrary, makeStreamer } from '../src/compile.js';
+import { compileLibrary, makeStreamer } from '../../runtime/compile.js';
 import { collect, paintOracle, paintSources, strokeOracle, strokeSources } from './sources.js';
 
 function both(sources: string[], process: string, cases: { params?: number[]; input: number[][] }[]) {

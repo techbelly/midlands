@@ -12,6 +12,6 @@ reload VS Code:
 ln -s "$PWD/tools/vscode/nile-mooi" ~/.vscode/extensions/midlands.nile-mooi
 ```
 
-The grammars follow `umgeni/src/grammar/nile.ohm` and `mooi/src/mooi.ohm`.
+The grammars follow `umgeni/nile.ohm` and `mooi/grammar.ohm`.
 Nile's user-defined operators are any run of operator glyphs, so the
 grammar colours them as operators without knowing which are defined.

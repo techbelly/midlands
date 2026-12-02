@@ -2,8 +2,8 @@
 // semantics, staged), every plain kernel of a program: random parameters and
 // streams, outputs equal bit for bit. Call inside a describe().
 import { expect, it } from 'vitest';
-import { compileLibrary } from '../src/compile.js';
-import { run } from '../src/cpu/runtime.js';
+import { compileLibrary } from '../../runtime/compile.js';
+import { run } from '../../runtime/cpu/runtime.js';
 import { interpreter, type Ran, type Run } from './interpret.js';
 
 let seed = 1;

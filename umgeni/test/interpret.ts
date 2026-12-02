@@ -1,19 +1,19 @@
-// Nile's meaning read with numbers: the interpreter (elm/src/Umgeni/Concrete.elm),
+// Nile's meaning read with numbers: the interpreter (umgeni/src/Umgeni/Concrete.elm),
 // as the tests ask it. The compiler reads the same equations with symbols,
 // so a kernel run here and the same kernel compiled must agree bit for bit;
-// with `directions` the numbers are duals (elm/src/Umgeni/Dual.elm) and every
+// with `directions` the numbers are duals (umgeni/src/Umgeni/Dual.elm) and every
 // output comes with its derivatives.
 //
 // The interpreter is asked a library at a time: every question reads the
 // Nile and the equations afresh, so `runs` takes many kernels and streams
 // in one asking, and a test that has many should use it.
 import { readFileSync } from 'node:fs';
-import type { Op, Token } from '../src/cpu/runtime.js';
+import type { Op, Token } from '../../runtime/cpu/runtime.js';
 // @ts-ignore: a plain JavaScript module, with no types of its own
-import { ask as askElm } from '../../elm/umgeni.mjs';
+import { ask as askElm } from '../umgeni.mjs';
 
 const ask = askElm as (request: object) => unknown;
-const equations = (name: string) => readFileSync(new URL(`../src/semantics/${name}.mooi`, import.meta.url), 'utf8');
+const equations = (name: string) => readFileSync(new URL(`../meaning/${name}.mooi`, import.meta.url), 'utf8');
 const mooi = Object.fromEntries(['values', 'nile', 'sugar', 'pipelines', 'streams'].map((name) => [name, equations(name)]));
 
 // A kernel by name, with how many numbers its parameters and its tokens are.
@@ -80,4 +80,4 @@ export function interpreter(sources: string[], directions = 0): Interpreter {
 }
 
 // A token with its derivatives, as a host makes one.
-export { dualToken } from '../src/cpu/runtime.js';
+export { dualToken } from '../../runtime/cpu/runtime.js';

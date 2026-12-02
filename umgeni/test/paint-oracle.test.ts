@@ -4,7 +4,7 @@
 // Scenes: fixtures/paint-scenes.nl, mirrored in tools/oracle/harness.c.
 import { describe, expect, it } from 'vitest';
 import { collect, paintOracle, paintSources } from './sources.js';
-import { compileLibrary, makeStreamer } from '../src/compile.js';
+import { compileLibrary, makeStreamer } from '../../runtime/compile.js';
 
 const cases = paintOracle();
 const sources = paintSources();

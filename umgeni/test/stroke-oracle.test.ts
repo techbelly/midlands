@@ -6,7 +6,7 @@
 // compiles the corpus source unmodified.
 import { describe, expect, it } from 'vitest';
 import { collect, strokeOracle, strokeSources } from './sources.js';
-import { compileLibrary, makeStreamer } from '../src/compile.js';
+import { compileLibrary, makeStreamer } from '../../runtime/compile.js';
 
 const cases = strokeOracle();
 const sources = strokeSources();

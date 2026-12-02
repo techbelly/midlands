@@ -6,7 +6,7 @@
 // Reverse; a new line width starts from the top; nothing new costs nothing.
 import { describe, expect, it } from 'vitest';
 import { gezira, roda } from './sources.js';
-import { compileLibrary, makeStreamer, type CompileOptions } from '../src/compile.js';
+import { compileLibrary, makeStreamer, type CompileOptions } from '../../runtime/compile.js';
 import { collect } from './sources.js';
 
 const sources = () => [...['types.nl', 'bezier.nl', 'rasterize.nl'].map(gezira), roda('text.nl')];

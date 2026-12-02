@@ -5,8 +5,8 @@
 // stroker's mid-stream ⇒ among them, which the compiler has by then turned
 // into ordinary kernels.
 import { describe, expect, it } from 'vitest';
-import { compileLibrary } from '../src/compile.js';
-import { dupCat, groupBy, pipeline, reduceBy, reverse, run } from '../src/cpu/runtime.js';
+import { compileLibrary } from '../../runtime/compile.js';
+import { dupCat, groupBy, pipeline, reduceBy, reverse, run } from '../../runtime/cpu/runtime.js';
 import { dualToken, interpreter, type Run } from './interpret.js';
 import { fixture, gezira, roda, strokeSources } from './sources.js';
 

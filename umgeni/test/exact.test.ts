@@ -12,8 +12,8 @@
 // on (4,4) (0,0) (1,1), and it gave a row to the wrong pixel when a piece's
 // end was just under a grid line.
 import { describe, expect, it } from 'vitest';
-import { compileLibrary } from '../src/compile.js';
-import { groupBy, pipeline, reduceBy, run, type Op } from '../src/cpu/runtime.js';
+import { compileLibrary } from '../../runtime/compile.js';
+import { groupBy, pipeline, reduceBy, run, type Op } from '../../runtime/cpu/runtime.js';
 import { interpreter } from './interpret.js';
 import { gezira, roda } from './sources.js';
 

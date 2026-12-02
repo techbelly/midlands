@@ -4,7 +4,7 @@
 // the ordinary compiler's code — on random parameters and streams, and must
 // agree bit for bit (Object.is on every output value).
 import { describe, expect, it } from 'vitest';
-import { compileLibrary } from '../src/compile.js';
+import { compileLibrary } from '../../runtime/compile.js';
 import { agree } from './agree.js';
 import { interpreter } from './interpret.js';
 import { fixture, gezira, roda, strokeOracle, strokeSources } from './sources.js';
@@ -22,7 +22,7 @@ describe.each(PROGRAMS)('interpreter ≡ compiler, kernel by kernel: %s', (_, so
 // Mid-stream ⇒, interpreted literally (the process becomes the pipeline, as
 // in the 2012 C runtime) vs the compiler's defunctionalization
 // (Umgeni.Substitute) vs the 2012 runtime itself (fixtures/stroke-oracle.json).
-import { dupCat, pipeline, reverse, run, type Op } from '../src/cpu/runtime.js';
+import { dupCat, pipeline, reverse, run, type Op } from '../../runtime/cpu/runtime.js';
 
 describe('mid-stream ⇒: interpreter ≡ compiler ≡ the 2012 runtime', () => {
   const sources = strokeSources();

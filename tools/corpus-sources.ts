@@ -6,8 +6,8 @@
 
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
-import { compileLibrary, type CompiledLibrary } from '../umgeni/src/compile.js';
-import { compileLibraryFile } from '../demos/src/sources.js';
+import { compileLibrary, type CompiledLibrary } from '../runtime/compile.js';
+import { compileLibraryFile } from '../notebook/src/sources.js';
 
 const ROOT = new URL('../', import.meta.url);
 const at = (p: string) => new URL(p, ROOT);
@@ -21,10 +21,10 @@ export const recorded = (): Record<string, string> => JSON.parse(readFileSync(RE
 // test one library at a time.
 export function corpus(): [string, () => string][] {
   const libraries: [string, () => string][] = [];
-  for (const f of readdirSync(at('demos/nl/')).filter((f) => f.endsWith('.nl-lib')).sort()) {
-    libraries.push([f, () => compileLibraryFile(`demos/nl/${f}`).source]);
-    libraries.push([`${f} (wasm)`, () => compileLibraryFile(`demos/nl/${f}`, { target: 'wasm' }).source]);
-    libraries.push([`${f} (wgsl)`, () => wgslOf(compileLibraryFile(`demos/nl/${f}`))]);
+  for (const f of readdirSync(at('notebook/nl/')).filter((f) => f.endsWith('.nl-lib')).sort()) {
+    libraries.push([f, () => compileLibraryFile(`notebook/nl/${f}`).source]);
+    libraries.push([`${f} (wasm)`, () => compileLibraryFile(`notebook/nl/${f}`, { target: 'wasm' }).source]);
+    libraries.push([`${f} (wgsl)`, () => wgslOf(compileLibraryFile(`notebook/nl/${f}`))]);
   }
   // types.nl defines the operators the other files use, so it comes first.
   const gezira = ['types.nl', ...readdirSync(at('gezira/')).filter((f) => f.endsWith('.nl') && f !== 'types.nl').sort()];

@@ -2,7 +2,7 @@
 // this suite's own fixtures, the two source lists the oracle suites share,
 // the recorded answers of the 2012 runtime, and how a case is run.
 import { readFileSync } from 'node:fs';
-import type { Streamer } from '../src/cpu/runtime.js';
+import type { Streamer } from '../../runtime/cpu/runtime.js';
 
 export const gezira = (name: string) => readFileSync(new URL(`../../gezira/${name}`, import.meta.url), 'utf8');
 export const fixture = (name: string) => readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');

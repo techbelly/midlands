@@ -4,8 +4,8 @@
 // compilers do the same arithmetic in the same order, so equality is
 // bitwise, not approximate — fused or not.
 import { describe, expect, it } from 'vitest';
-import { compileLibrary } from '../src/compile.js';
-import { run } from '../src/cpu/runtime.js';
+import { compileLibrary } from '../../runtime/compile.js';
+import { run } from '../../runtime/cpu/runtime.js';
 import { fixture } from './sources.js';
 
 const kernels = fixture('chari-kernels.nl');

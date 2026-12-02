@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { gezira } from './sources.js';
-import { compileLibrary, makeStreamer } from '../src/compile.js';
-import { run } from '../src/cpu/runtime.js';
-import { allStmts, kernelOf, kernelOpCount, localReads, type KernelIR, type Stmt } from '../src/ir.js';
+import { compileLibrary, makeStreamer } from '../../runtime/compile.js';
+import { run } from '../../runtime/cpu/runtime.js';
+import { allStmts, kernelOf, kernelOpCount, localReads, type KernelIR, type Stmt } from '../../runtime/ir.js';
 
 const staticOps = (library: ReturnType<typeof compileLibrary>, name: string): number => kernelOpCount(kernelOf(library.ir, name));
 

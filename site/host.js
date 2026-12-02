@@ -13,9 +13,9 @@
 //       → { id, coverage, ms }      coverage is the plan's grid, row by row
 //
 //   → { id, error } when it cannot be done, saying why.
-import * as rt from '../umgeni/src/cpu/runtime.js';
-import { requestDevice } from '../umgeni/src/gpu/device.js';
-import { createCoverageReadback } from '../umgeni/src/gpu/readback.js';
+import * as rt from '../runtime/cpu/runtime.js';
+import { requestDevice } from '../runtime/gpu/device.js';
+import { createCoverageReadback } from '../runtime/gpu/readback.js';
 
 // A library for each source seen: made once, since making one compiles
 // its WebAssembly.

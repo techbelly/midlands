@@ -5,8 +5,8 @@
 // What is counted where:
 //   gezira        Amelang's kernels, unmodified
 //   roda          the library written beyond gezira
-//   demos' Nile   the Nile particular to a page (demos/nl)
-//   Nile in Mooi  the four files that define Nile (umgeni/src/semantics/*.mooi)
+//   demos' Nile   the Nile particular to a page (notebook/nl)
+//   Nile in Mooi  the four files that define Nile (umgeni/meaning/*.mooi)
 //   mooi          the language's implementation (grammar, evaluator, prelude)
 //   umgeni        the compiler, by stage: Nile → AST (grammar, offside rule,
 //                 operators, parser), AST → IR (the Mooi files and their
@@ -28,18 +28,18 @@ const files = (dir: string, ext: RegExp, recurse = false): string[] =>
   });
 const total = (fs: string[]) => fs.reduce((n, f) => n + lines(f), 0);
 
-const umgeniFront = ['umgeni/src/grammar/nile.ohm', 'umgeni/src/preprocess.ts', 'umgeni/src/ops.ts', 'umgeni/src/parser.ts', 'umgeni/src/ast.ts', 'umgeni/src/grammar/source.ts', 'umgeni/src/grammar/source.browser.ts'];
-const umgeniMooi = files('umgeni/src/semantics', /\.mooi$/);
-const umgeniMiddle = ['umgeni/src/compile.ts', 'umgeni/src/elaborate.ts', 'umgeni/src/values.ts', 'umgeni/src/substitute.ts', 'umgeni/src/ir.ts', 'umgeni/src/scalar.ts', 'umgeni/src/clike.ts', 'umgeni/src/unsupported.ts', ...files('umgeni/src/semantics', /\.ts$/), ...files('umgeni/src/passes', /\.ts$/)];
-const umgeniJs = files('umgeni/src/cpu', /\.ts$/).filter((f) => !f.endsWith('wasm.ts'));
-const umgeniWasm = ['umgeni/src/cpu/wasm.ts'];
-const umgeniGpu = files('umgeni/src/gpu', /\.ts$/);
+const umgeniFront = ['umgeni/nile.ohm', 'umgeni/src/preprocess.ts', 'umgeni/src/ops.ts', 'umgeni/src/parser.ts', 'umgeni/src/ast.ts', 'umgeni/src/grammar/source.ts', 'umgeni/src/grammar/source.browser.ts'];
+const umgeniMooi = files('umgeni/meaning', /\.mooi$/);
+const umgeniMiddle = ['runtime/compile.ts', 'umgeni/src/elaborate.ts', 'umgeni/src/values.ts', 'umgeni/src/substitute.ts', 'runtime/ir.ts', 'umgeni/src/scalar.ts', 'umgeni/src/clike.ts', 'umgeni/src/unsupported.ts', ...files('umgeni/meaning', /\.ts$/), ...files('umgeni/src/passes', /\.ts$/)];
+const umgeniJs = files('runtime/cpu', /\.ts$/).filter((f) => !f.endsWith('wasm.ts'));
+const umgeniWasm = ['runtime/cpu/wasm.ts'];
+const umgeniGpu = files('runtime/gpu', /\.ts$/);
 const umgeniAll = [...umgeniFront, ...umgeniMooi, ...umgeniMiddle, ...umgeniJs, ...umgeniWasm, ...umgeniGpu];
 
 const parts: [string, string[]][] = [
   ['gezira (Nile, unmodified)', files('gezira', /\.nl$/)],
   ['roda (Nile beyond gezira)', files('roda', /\.nl$/)],
-  ["the demos' own Nile", files('demos/nl', /\.nl$/)],
+  ["the demos' own Nile", files('notebook/nl', /\.nl$/)],
   ['mooi (the language)', files('mooi/src', /\.(ts|ohm)$/)],
   ['umgeni, all (TypeScript, Ohm, Mooi)', umgeniAll],
   ['  Nile → AST: grammar, offside rule, operators, parser', umgeniFront],

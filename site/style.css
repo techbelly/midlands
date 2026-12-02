@@ -149,7 +149,7 @@ textarea.source:focus { outline: none; border-color: var(--soft); }
 /* The meaning page: a sum, and what each reading makes of it. */
 .readings { display: grid; gap: 1.1rem; font: 0.85rem/1.4 system-ui, sans-serif; color: var(--soft); }
 .readings label { display: grid; gap: 0.3rem; }
-.readings input.sum { padding: 0.5rem 0.7rem; border: 1px solid var(--line); border-radius: 6px; background: var(--screen); color: var(--ink); font: 1rem ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.readings input.sum { padding: 0.5rem 0.7rem; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); color: var(--ink); font: 1rem ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
 .readings input[type="range"] { accent-color: var(--accent); }
 .reading { display: grid; gap: 0.15rem; padding-top: 0.9rem; border-top: 1px solid var(--line); }
 .reading b { color: var(--ink); font-weight: 600; }

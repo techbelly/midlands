@@ -2,7 +2,7 @@
 // and the code generated for it (as JavaScript and as WebAssembly, with the
 // passes and without) must agree exactly, including on NaN, ±0 and ±∞.
 import { describe, expect, it } from 'vitest';
-import { compileLibrary, makeStreamer } from '../src/compile.js';
+import { compileLibrary, makeStreamer } from '../../runtime/compile.js';
 
 // Each operator by the compiler's name for it: how Nile spells it, and what
 // it does. A truth value is 1 or 0, and anything but 0 is true.

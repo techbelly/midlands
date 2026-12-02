@@ -21,6 +21,6 @@ adjacent pairs `p ∷ q`), which are what let a pipeline lower to the GPU.
 | [patch.nl](patch.nl) | mesh gradients: a Coons patch cut in two until a piece lies within a pixel, the pieces summed per pixel. Exact, and slow | 61 |
 | [text.nl](text.nl) | text layout: word widths by a backwards running sum, greedy line breaking, placement and clipping of the glyph outlines | 53 |
 
-The demos' manifests (`demos/nl/*.nl-lib`) list these with gezira's files;
+The demos' manifests (`notebook/nl/*.nl-lib`) list these with gezira's files;
 what a page needs beyond them (SVG path commands, Cairo's sample gradients)
-stays in `demos/nl`. The sizes are from `npm run sizes`.
+stays in `notebook/nl`. The sizes are from `npm run sizes`.

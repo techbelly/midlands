@@ -1,4 +1,4 @@
-// Nile's meaning, run on dual numbers (elm/src/Umgeni/Dual.elm): the
+// Nile's meaning, run on dual numbers (umgeni/src/Umgeni/Dual.elm): the
 // equations of nile.mooi are the interpreter's, unchanged, and every output
 // comes with its derivatives. The oracle is the interpreter itself, moved a
 // little each way: a central finite difference along each direction.
@@ -9,7 +9,7 @@
 // area as a control point moves, and its slope is the sawtooth's. The
 // derivative here is exactly that slope.
 import { describe, expect, it } from 'vitest';
-import { groupBy, pipeline, reduceBy, run, type Op } from '../src/cpu/runtime.js';
+import { groupBy, pipeline, reduceBy, run, type Op } from '../../runtime/cpu/runtime.js';
 import { dualToken, interpreter } from './interpret.js';
 import { gezira, roda, strokeSources } from './sources.js';
 

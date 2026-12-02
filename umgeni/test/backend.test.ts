@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { gezira, strokeSources } from './sources.js';
-import { compileLibrary, makeStreamer } from '../src/compile.js';
+import { compileLibrary, makeStreamer } from '../../runtime/compile.js';
 
 
 describe('generated kernels', () => {

@@ -1,11 +1,11 @@
 // Node-side tests of the GPU lowering: what a plan looks like, and what is
 // refused. Actual GPU execution runs under Deno: the `npm run check:*`
 // scripts compare GPU output with the CPU's, and
-// demos/test/gpu-oracle.test.ts holds the CPU to the GPU's recorded answers.
+// notebook/test/gpu-oracle.test.ts holds the CPU to the GPU's recorded answers.
 
 import { describe, expect, it } from 'vitest';
 import { gezira, roda } from './sources.js';
-import { compileLibrary, LowerError } from '../src/compile.js';
+import { compileLibrary, LowerError } from '../../runtime/compile.js';
 
 describe('WGSL generation', () => {
   it('formats numbers as valid WGSL f32 literals', () => {

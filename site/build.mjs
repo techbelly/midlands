@@ -3,7 +3,7 @@
 //   node site/build.mjs            (then serve site/dist with any static server)
 //
 // A page is prose in plain HTML (site/pages) with its figures in Elm
-// (elm/src/Page). This compiles every figure into one file, bundles the
+// (site/src/Page). This compiles every figure into one file, bundles the
 // JavaScript that starts them, puts the line across the top and the foot on
 // every page, and copies beside them the sources the figures read: gezira's
 // and roda's Nile, and the equations that say what Nile means.
@@ -39,9 +39,10 @@ const foot = `<footer class="site-foot">
 rmSync(dist, { recursive: true, force: true });
 mkdirSync(dist, { recursive: true });
 
-// The figures: every Elm program under elm/src/Page, in one file.
-const figures = readdirSync(at('elm/src/Page')).filter((f) => f.endsWith('.elm')).map((f) => `src/Page/${f}`);
-execFileSync('elm', ['make', ...figures, '--optimize', `--output=${dist}figures.js`], { cwd: at('elm'), stdio: 'inherit' });
+// The figures: every Elm program under site/src/Page, in one file. (They
+// are part of the compiler's Elm project, umgeni/elm.json, which they call.)
+const figures = readdirSync(at('site/src/Page')).filter((f) => f.endsWith('.elm')).map((f) => at(`site/src/Page/${f}`));
+execFileSync('elm', ['make', ...figures, '--optimize', `--output=${dist}figures.js`], { cwd: at('umgeni'), stdio: 'inherit' });
 
 // The pages, each with the top and the foot.
 for (const file of readdirSync(at('site/pages')).filter((f) => f.endsWith('.html'))) {
@@ -57,11 +58,11 @@ await build({ entryPoints: [at('site/start.js')], bundle: true, format: 'iife', 
 // What the figures read, and a reader can too.
 cpSync(at('gezira'), `${dist}gezira`, { recursive: true });
 cpSync(at('roda'), `${dist}roda`, { recursive: true });
-cpSync(at('umgeni/src/semantics'), `${dist}meaning`, { recursive: true, filter: (path) => !/\.ts$/.test(path) });
+cpSync(at('umgeni/meaning'), `${dist}meaning`, { recursive: true, filter: (path) => !/\.ts$/.test(path) });
 cpSync(at('mooi/examples'), `${dist}mooi`, { recursive: true });
 
-// The notebook: the older, longer pages (demos/), built by their own script
+// The notebook: the older, longer pages (notebook/), built by their own script
 // and put beside these.
-execFileSync('node', [at('demos/tools/build.mjs')], { stdio: 'inherit' });
-cpSync(at('demos/dist'), `${dist}notebook`, { recursive: true });
+execFileSync('node', [at('notebook/tools/build.mjs')], { stdio: 'inherit' });
+cpSync(at('notebook/dist'), `${dist}notebook`, { recursive: true });
 console.log(`site/dist: ${readdirSync(dist).join(' ')}`);
