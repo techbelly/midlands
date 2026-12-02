@@ -169,3 +169,11 @@ export function api(registry: Record<string, Factory>): Api {
   return out as Api;
 }
 
+
+// --- tokens of a library compiled as its derivative --------------------------
+
+// A token with its derivatives, as a host makes one for a library compiled
+// with `directions`: the values, then for each direction how far each value
+// moves along it.
+export const dualToken = (values: number[], n: number, moves: (direction: number) => number[]): number[] =>
+  [...values, ...Array.from({ length: n }, (_, d) => moves(d)).flat()];

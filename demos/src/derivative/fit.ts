@@ -20,7 +20,7 @@
 // not bunch where the curve has little to do.
 
 import type { CompiledLibrary } from '../../../umgeni/src/compile.js';
-import { dualToken } from '../../../umgeni/src/semantics/dual.js';
+import { dualToken } from '../../../umgeni/src/cpu/runtime.js';
 
 export type Rasterizer = 'RasterizeExact' | 'RasterizeParallel';
 

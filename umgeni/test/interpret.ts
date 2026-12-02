@@ -79,7 +79,5 @@ export function interpreter(sources: string[], directions = 0): Interpreter {
   };
 }
 
-// A token with its derivatives, as a host makes one: the values, then for
-// each direction how far each value moves along it.
-export const dualToken = (values: number[], n: number, moves: (direction: number) => number[]): number[] =>
-  [...values, ...Array.from({ length: n }, (_, d) => moves(d)).flat()];
+// A token with its derivatives, as a host makes one.
+export { dualToken } from '../src/cpu/runtime.js';

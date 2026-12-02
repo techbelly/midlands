@@ -2,7 +2,7 @@
 //
 // A fused pipeline's output is a function of its input array and its
 // parameters and nothing else: a kernel sees its token, its declared state
-// and the parameter slots its arguments name (ir.ts paramReads). So a run
+// and the parameter slots its arguments name (the compiler works them out). So a run
 // over the same array may keep what an earlier run left at each barrier (a
 // sort, group or reverse holds the whole stream already) and at the end,
 // as far as the parts before that point read no parameter that changed.
