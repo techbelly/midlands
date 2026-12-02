@@ -13,7 +13,13 @@ root builds `dist/` and serves it; `npm run demo:build` just builds.
 - **tiger**: the Ghostscript tiger. Every path is filled and stroked by
   gezira's own kernels; [roda/vector.nl](../roda/vector.nl) connects them and
   [nl/svg.nl](nl/svg.nl) interprets the SVG path commands. JavaScript,
-  WebAssembly or GPU, the same Nile each way.
+  WebAssembly or GPU, the same Nile each way. A menu swaps the tiger for
+  one of three drawn with fewer cubics (2,197 as drawn; 1,959, 1,774 and
+  1,517), which [tools/simplify-tiger.ts](tools/simplify-tiger.ts) made by
+  the rasterizer's derivative: an anchor is taken away and the points about
+  it refitted to the path's own picture
+  ([src/simplify/simplify.ts](src/simplify/simplify.ts)), counting a pixel
+  only for as much of it as shows through the paths painted afterwards.
 - **strokes**: gezira's stroker (caps, joins, mid-stream `⇒`), drawn
   interactively on the CPU.
 - **paint**: gezira's textures, gradients, compositing and filters. The

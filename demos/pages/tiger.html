@@ -15,6 +15,14 @@
       <option value="gpu" selected>GPU — WGSL, composited per path</option>
     </select>
   </label>
+  <label>paths
+    <select id="paths">
+      <option value="drawn">as drawn</option>
+      <option value="4">simpler, within 4%</option>
+      <option value="25">simpler, within 25%</option>
+      <option value="half">half of each filled path</option>
+    </select>
+  </label>
   <label><input id="hires" type="checkbox"> device resolution</label>
   <label><input id="exact" type="checkbox"> exact rasterizer</label>
 </section>
@@ -26,7 +34,9 @@
   double-click to zoom in (100%, 200%, 400%, then back), and drag to pan. The
   renderer menu switches between the CPU (JavaScript or WebAssembly) and the
   GPU; all three run the same Nile. <i>exact rasterizer</i> swaps gezira's
-  rasterizer for one that cuts each curve where it meets the pixel grid.
+  rasterizer for one that cuts each curve where it meets the pixel grid. The
+  <i>paths</i> menu swaps the tiger for one drawn with fewer curves: flick
+  between them and look for what changed.
 </section>
 <section slot="stats">
 <p>Rendering: about 310 lines of Nile and 190 of TypeScript, compiled by umgeni. The page’s interface isn’t counted.</p>
@@ -44,5 +54,23 @@
   parameterized by the view matrix (zoom and pan), the SVG's own transform,
   the clip rectangle and, for strokes, the width, a minimum width, the join and
   the cap. On the GPU, rasterizing and compositing run as WGSL.
+</p>
+<p>
+  The simpler tigers in the <i>paths</i> menu were made beforehand by the
+  same rasterizer, compiled as its own derivative (the
+  <a href="derivative.html">derivative</a> page says how). A filled path has
+  an anchor taken away, so that two of its cubics become one; the points
+  nearby then move downhill on the difference between the path's picture
+  and the picture it had, by Gauss-Newton's method on the slopes the
+  rasterizer gives; and the anchor stays away if no pixel of the path then
+  differs by more than the tolerance. A difference counts only for as much
+  of the pixel as shows through the paths painted afterwards, so an outline
+  is free to be anything where it is covered, which a third of these
+  outlines are; two paths show nowhere and are left out. The 78 stroked
+  paths are as drawn. What is held is the picture at this page's first
+  size, 680 pixels: zoom in, or turn on device resolution, and the simpler
+  tigers begin to show. The last of them holds no tolerance at all: each
+  filled path gives up anchors, the cheapest first, until half its cubics
+  are left or no more will go.
 </p>
 </section>

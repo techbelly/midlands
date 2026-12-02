@@ -1,7 +1,7 @@
 // The tiger demo shell: zoom/pan state and canvas plumbing. The pipeline is
 // Umgeni-compiled (nl/vector.nl-lib).
 
-import { parseSvg } from './src/vector/svg.js';
+import { parseSvg, type Svg } from './src/vector/svg.js';
 import type { Api } from './src/vector/draw.js';
 import { paintPaths, tigerPaths, toBatches, type TigerPath } from './src/vector/tiger.js';
 import type { FusedIR } from '../umgeni/src/ir.js';
@@ -9,6 +9,12 @@ import { createPresenter, framePlan } from '../umgeni/src/gpu/present.js';
 import { configureCanvas, gpuBuilt, showOnly, type GpuCanvas, whitePage } from './src/page.js';
 import { nile, nileWasm, sources, RasterizePixelsIR, RasterizePixelsExactIR } from './nl/vector.nl-lib';
 import svgSrc from './tiger.svg';
+// The tiger with its filled paths made of fewer cubics: to two tolerances,
+// and to half of each path's (tools/simplify-tiger.ts wrote them, by the
+// rasterizer's derivative).
+import within4 from './tiger-within-04.svg';
+import within25 from './tiger-within-25.svg';
+import half from './tiger-half.svg';
 import { quoteNile } from './src/quote.js';
 import { frameScheduler } from './src/schedule.js';
 import { Resolution } from './src/resolution.js';
@@ -22,11 +28,21 @@ const quote = () => {
   );
 };
 
-const tiger = parseSvg(svgSrc, nile);
+// The tiger as drawn, and each simpler one once it is asked for.
+const SOURCES: Record<string, string> = { drawn: svgSrc, '4': within4, '25': within25, half };
+const parsed = new Map<string, Svg>();
+const tigerOf = (which: string): Svg => {
+  if (!parsed.has(which)) parsed.set(which, parseSvg(SOURCES[which], nile));
+  return parsed.get(which)!;
+};
+const cubicsOf = (svg: Svg) => svg.paths.reduce((a, p) => a + p.cubics.length, 0);
 
 const canvas = document.getElementById('view') as HTMLCanvasElement;
 const canvasGpu = document.getElementById('viewgpu') as HTMLCanvasElement;
 const modeEl = document.getElementById('mode') as HTMLSelectElement;
+const pathsEl = document.getElementById('paths') as HTMLSelectElement;
+// The menu says how many cubics each tiger is made of, counted here.
+for (const option of pathsEl.options) option.textContent += ` (${cubicsOf(tigerOf(option.value)).toLocaleString()} cubics)`;
 const statsEl = document.getElementById('stats')!;
 const perfEl = document.getElementById('perf')!;
 // The viewBox is 900 across: `base` fits it to the canvas as drawn (its
@@ -107,8 +123,6 @@ const viewMatrix = (): number[] => {
   return [s, 0, 0, s, canvas.width / 2 - s * fx, canvas.height / 2 - s * fy];
 };
 
-const segs = tiger.paths.reduce((a, p) => a + p.cubics.length, 0);
-
 // The front half (geometry, compiled Nile on the CPU) is the same in every
 // mode; only the back end — rasterize and composite — differs.
 async function draw(): Promise<void> {
@@ -124,10 +138,11 @@ async function draw(): Promise<void> {
   showOnly(mode.canvas, canvas, canvasGpu);
 
   const t0 = performance.now();
+  const tiger = tigerOf(pathsEl.value);
   const paths = tigerPaths(tiger, viewMatrix(), mode.front, canvas.width, canvas.height);
   const frontMs = performance.now() - t0;
   const backMs = await backEnd(paths);
-  statsEl.textContent = `${tiger.paths.length} paths · ${segs.toLocaleString()} cubics · ${z.toFixed(1)}× · ${resolution.label(canvas.width, canvas.height)}`;
+  statsEl.textContent = `${tiger.paths.length} paths · ${cubicsOf(tiger).toLocaleString()} cubics${pathsEl.value === 'drawn' ? '' : ` of the ${cubicsOf(tigerOf('drawn')).toLocaleString()} drawn`} · ${z.toFixed(1)}× · ${resolution.label(canvas.width, canvas.height)}`;
   perfEl.textContent =
     `front (CPU Nile, ${mode.frontLabel}) ${frontMs.toFixed(0)} ms + raster & composite (${mode.backLabel}, ${rasterizer.label}) ${backMs.toFixed(0)} ms ` +
     `= ${(frontMs + backMs).toFixed(0)} ms a frame`;
@@ -192,5 +207,6 @@ addViewControls(canvas);
 addViewControls(canvasGpu);
 
 modeEl.addEventListener('change', scheduleDraw);
+pathsEl.addEventListener('change', scheduleDraw);
 perfEl.textContent = 'rendering…';
 scheduleDraw();
