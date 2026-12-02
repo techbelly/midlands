@@ -8,7 +8,7 @@
 -- squares, which is enough: two numbers' product is half the difference of
 -- the square of their sum and the sum of their squares, 2ab = (a + b)² - (a²
 -- + b²). Adding is all the join needs, so a GPU can accumulate it in any
--- order (gpu/lower.ts lowers a ReduceBy by +, and only +).
+-- order (the GPU lowering takes a ReduceBy by +, and only +).
 CountedPixel <: (x, y, s, q, n : Real)
 
 CountPixels : CoveragePoint >> CountedPixel

@@ -1,63 +1,50 @@
 // The sizes the READMEs quote, counted the same way every time: lines of
 // source, blank lines and comments included (a comment is part of what a
-// reader reads). Run: npm run sizes
+// reader reads). Run: npm run sizes [-- --files]
 //
-// What is counted where:
-//   gezira        Amelang's kernels, unmodified
-//   roda          the library written beyond gezira
-//   demos' Nile   the Nile particular to a page (notebook/nl)
-//   Nile in Mooi  the four files that define Nile (umgeni/meaning/*.mooi)
-//   mooi          the language's implementation (grammar, evaluator, prelude)
-//   umgeni        the compiler, by stage: Nile → AST (grammar, offside rule,
-//                 operators, parser), AST → IR (the Mooi files and their
-//                 hosts, the value algebra, substitution, the IR itself and
-//                 the passes), and one back end each for IR → JS (with the
-//                 CPU runtime), IR → wasm and IR → GPU
-// Tests, tools, the demos' TypeScript and generated files are not counted.
+// Tests, tools, generated files and the notebook's TypeScript are not
+// counted. Elm is counted as elm-format lays it out, which is long: a
+// `case` with four branches is a dozen lines.
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 
 const root = new URL('..', import.meta.url).pathname;
 const lines = (f: string) => readFileSync(join(root, f), 'utf8').split('\n').filter((_, i, a) => i < a.length - 1 || a[i] !== '').length;
-const files = (dir: string, ext: RegExp, recurse = false): string[] =>
+const files = (dir: string, ext: RegExp): string[] =>
   readdirSync(join(root, dir)).flatMap((n) => {
     const f = join(dir, n);
-    if (statSync(join(root, f)).isDirectory()) return recurse ? files(f, ext, true) : [];
-    return ext.test(n) ? [f] : [];
+    return statSync(join(root, f)).isDirectory() ? files(f, ext) : ext.test(n) ? [f] : [];
   });
-const total = (fs: string[]) => fs.reduce((n, f) => n + lines(f), 0);
-
-const umgeniFront = ['umgeni/nile.ohm', 'umgeni/src/preprocess.ts', 'umgeni/src/ops.ts', 'umgeni/src/parser.ts', 'umgeni/src/ast.ts', 'umgeni/src/grammar/source.ts', 'umgeni/src/grammar/source.browser.ts'];
-const umgeniMooi = files('umgeni/meaning', /\.mooi$/);
-const umgeniMiddle = ['runtime/compile.ts', 'umgeni/src/elaborate.ts', 'umgeni/src/values.ts', 'umgeni/src/substitute.ts', 'runtime/ir.ts', 'umgeni/src/scalar.ts', 'umgeni/src/clike.ts', 'umgeni/src/unsupported.ts', ...files('umgeni/meaning', /\.ts$/), ...files('umgeni/src/passes', /\.ts$/)];
-const umgeniJs = files('runtime/cpu', /\.ts$/).filter((f) => !f.endsWith('wasm.ts'));
-const umgeniWasm = ['runtime/cpu/wasm.ts'];
-const umgeniGpu = files('runtime/gpu', /\.ts$/);
-const umgeniAll = [...umgeniFront, ...umgeniMooi, ...umgeniMiddle, ...umgeniJs, ...umgeniWasm, ...umgeniGpu];
+const elm = (...paths: string[]) => paths.flatMap((p) => (p.endsWith('.elm') ? [p] : files(p, /\.elm$/)));
 
 const parts: [string, string[]][] = [
   ['gezira (Nile, unmodified)', files('gezira', /\.nl$/)],
-  ['roda (Nile beyond gezira)', files('roda', /\.nl$/)],
-  ["the demos' own Nile", files('notebook/nl', /\.nl$/)],
-  ['mooi (the language)', files('mooi/src', /\.(ts|ohm)$/)],
-  ['umgeni, all (TypeScript, Ohm, Mooi)', umgeniAll],
-  ['  Nile → AST: grammar, offside rule, operators, parser', umgeniFront],
-  ['  AST → IR: Nile in Mooi (values, kernels, sugar, pipelines)', umgeniMooi],
-  ['  AST → IR: the Mooi hosts, the value algebra, substitution, the IR, the passes', umgeniMiddle],
-  ['  IR → JS, and the CPU runtime', umgeniJs],
-  ['  IR → WebAssembly', umgeniWasm],
-  ['  IR → GPU (WGSL, lowering, execution, presentation)', umgeniGpu],
+  ['roda (Nile)', files('roda', /\.nl$/)],
+  ["the notebook's own Nile", files('notebook/nl', /\.nl$/)],
+  ['what Nile means (Mooi)', files('umgeni/meaning', /\.mooi$/)],
+  ['mooi (Elm)', elm('mooi/src')],
+  ['umgeni: Nile to a syntax tree', elm('umgeni/src/Nile')],
+  ['umgeni: syntax tree to IR', elm('umgeni/src/Umgeni/Elaborate.elm', 'umgeni/src/Umgeni/Meaning.elm', 'umgeni/src/Umgeni/Staged.elm', 'umgeni/src/Umgeni/Substitute.elm', 'umgeni/src/Umgeni/Shape.elm', 'umgeni/src/Umgeni/Ir.elm', 'umgeni/src/Umgeni/Ir')],
+  ['umgeni: the interpreter, on numbers and on duals', elm('umgeni/src/Umgeni/Concrete.elm', 'umgeni/src/Umgeni/Dual.elm', 'umgeni/src/Umgeni/Run.elm')],
+  ['umgeni: the passes', elm('umgeni/src/Umgeni/Pass')],
+  ['umgeni: IR to JavaScript', elm('umgeni/src/Umgeni/Js.elm', 'umgeni/src/Umgeni/CLike.elm', 'umgeni/src/Umgeni/Scalar.elm')],
+  ['umgeni: IR to WebAssembly', elm('umgeni/src/Umgeni/Wasm.elm', 'umgeni/src/Umgeni/Wasm')],
+  ['umgeni: IR to WGSL', elm('umgeni/src/Umgeni/Gpu')],
+  ['umgeni: end to end, and the door', elm('umgeni/src/Umgeni/Compile.elm', 'umgeni/src/Main.elm')],
+  ['runtime (TypeScript)', files('runtime', /\.ts$/)],
+  ["the site's figures (Elm)", elm('site/src')],
 ];
 
-const pad = (s: string, n: number) => s + ' '.repeat(Math.max(0, n - s.length));
-for (const [name, fs] of parts) console.log(`${pad(name, 88)} ${String(total(fs)).padStart(6)}`);
+const total = (fs: string[]) => fs.reduce((n, f) => n + lines(f), 0);
+const counted = new Set(parts.flatMap(([, fs]) => fs));
+const missed = elm('umgeni/src').filter((f) => !counted.has(f));
+if (missed.length > 0) throw new Error(`not counted anywhere: ${missed.join(', ')}`);
 
-const everything = files('umgeni/src', /\.(ts|ohm|mooi)$/, true);
-for (const f of everything) if (!umgeniAll.includes(f)) console.log(`not counted in any stage: ${f}`);
-for (const f of umgeniAll) if (umgeniAll.indexOf(f) !== umgeniAll.lastIndexOf(f)) console.log(`counted twice: ${f}`);
-
-if (process.argv.includes('--files')) {
-  console.log();
-  for (const f of files('umgeni/src', /\.(ts|ohm|mooi)$/, true).sort()) console.log(`${pad(f, 48)} ${String(lines(f)).padStart(6)}`);
+const listed = process.argv.includes('--files');
+for (const [name, fs] of parts) {
+  console.log(String(total(fs)).padStart(7), name);
+  if (listed) for (const f of fs) console.log(String(lines(f)).padStart(14), f);
 }
+const umgeni = parts.filter(([name]) => name.startsWith('umgeni')).flatMap(([, fs]) => fs);
+console.log(String(total(umgeni)).padStart(7), 'umgeni, all of it');

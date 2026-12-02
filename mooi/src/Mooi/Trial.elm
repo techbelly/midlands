@@ -1,8 +1,8 @@
 module Mooi.Trial exposing (Call, run)
 
 {-| Mooi by itself: a program, and calls of its definitions, each answered
-or complained about. It is what the tests ask, to hold this Mooi to the one
-in TypeScript.
+or complained about. It is what the compiler's `mooi` task runs, and so
+what Mooi's own tests and anyone trying an example from Node ask.
 -}
 
 import Dict exposing (Dict)

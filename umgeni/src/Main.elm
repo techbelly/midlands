@@ -1,8 +1,14 @@
 port module Main exposing (main)
 
-{-| The compiler as a program a host can ask things of: a request comes in
-on one port and its answer goes out on the other, before the asking
-returns.
+{-| The compiler as a program a host can ask things of. A request is plain
+data and so is its answer, and `respond` is the whole of it: a function
+from the one to the other.
+
+A host reaches `respond` one of two ways. Through the ports, a request
+comes in on `ask` and its answer goes out on `answer` a moment later. Or
+directly: umgeni.mjs takes `respond` out of the compiled file by its name
+(which must therefore stay `respond`, in this module), so that Node can
+ask and be answered at once.
 
 Nothing is worked out here. A request is read, handed to whoever does the
 work, and the answer written.

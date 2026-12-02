@@ -1,7 +1,7 @@
 // Derivative: a circle looks for a letter by the derivative of the
 // rasterizer that draws it. The Nile is nl/derivative.nl-lib; the page
 // compiles it a second time here, in the browser, as its own derivative
-// (umgeni's passes/derivative.ts), and src/derivative/fit.ts does the
+// (umgeni's Pass/Derivative.elm), and src/derivative/fit.ts does the
 // looking. Two shapes take the same steps side by side from the same
 // circle, one led by roda's exact rasterizer and one by gezira's; the
 // circle is set down at random within a pixel each time, and the page

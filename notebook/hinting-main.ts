@@ -2,7 +2,7 @@
 // of the rasterizer that draws it. The Nile is nl/hinting.nl-lib, which is
 // the rasterizers and nothing of the page's own; the page compiles it a
 // second time here, in the browser, as its own derivative (umgeni's
-// passes/derivative.ts), a direction to each knot a letter lies among of a
+// Pass/Derivative.elm), a direction to each knot a letter lies among of a
 // warp of each axis of its line, and src/hinting/hint.ts slides the knots
 // to make the picture less grey.
 

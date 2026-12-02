@@ -25,7 +25,7 @@ describe('WGSL generation', () => {
   });
 });
 
-describe('pipeline lowering (gpu/lower.ts)', () => {
+describe('pipeline lowering (Umgeni.Gpu.Lower)', () => {
   const sources = ['types.nl', 'bezier.nl', 'rasterize.nl', 'texture.nl'].map(gezira);
   const nlSrc = roda('rasterize-parallel.nl');
   const frame = [360, 880];

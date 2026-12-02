@@ -1,6 +1,11 @@
 # midlands
 
-Small languages and runtimes, to get powerful results in very few lines of code.
+A 2D graphics library in about a thousand lines, a compiler for the
+language it is written in, and what follows when a program says only what
+its problem is.
+
+**Start at [the site](https://techbelly.github.io/midlands/)**: a short
+introduction and five small demos, each a page.
 
 In 2012 Dan Amelang's [gezira](https://github.com/damelang/gezira) showed that
 the core of a 2D graphics library like Cairo, which is about 100,000 lines of C,
@@ -12,58 +17,96 @@ using domain specific languages to build a complete computing platform where
 all the source code is readable, and readable in the lifespan of a human. This
 is a start.
 
-| part | what it is | size |
-|---|---|---|
-| [gezira/](gezira/) | Amelang's gezira kernels, unmodified: Béziers, strokes, rasterization, textures, gradients, compositing, filters | ~600 lines of Nile |
-| [roda/](roda/) | the library beyond gezira: cubics and matrices, a rasterizer declared for parallel lowering and one exact for its curves, the even-odd rule, dashes, clipping to a shape, mesh gradients, images, text layout | ~450 lines of Nile |
-| [umgeni/](umgeni/) | a compiler for (extended) Nile → JavaScript, WebAssembly and WebGPU | ~6,500 lines by stage: Nile → AST 940; AST → IR 2,550, of which 470 are Nile's meaning in Mooi; then a back end each, IR → JS 1,070 (with the CPU runtime), IR → wasm 710, IR → GPU 1,270 |
-| [mooi/](mooi/) | a small language for writing down what a language means, as equations | ~390 lines |
-| [elm/](elm/) | the compiler's front half again in Elm (Mooi, the Nile parser, elaboration to IR), reading the same equations and held to the TypeScript by tests | a start |
-| [demos/](demos/) | text (TrueType and colour emoji), the Ghostscript tiger, strokes, a paint gallery, Cairo's samples drawn by Nile, a circle that finds a letter by the rasterizer's own derivative, and small text that finds the pixel grid by it | ~115 lines of Nile particular to the pages |
-| [docs/](docs/) | two papers: the project's, and the compiler's first design as history | |
+## What is here
 
-The sizes are counted by `npm run sizes` (lines of source, comments included;
-`--files` lists the compiler file by file), and rounded here. `npm run corpus`
-hashes the generated code of every library, as JavaScript, as WebAssembly
-and as the WGSL the GPU lowering gives, so a change to the compiler that
-should change nothing can show that it did not; `npm test` holds the compiler
-to the hashes recorded in tools/corpus.json, and `npm run corpus -- --record`
-records new ones once a change is meant. The back ends
-are the optional part: any one of the three is a working compiler.
+| | what it is | size |
+|---|---|---|
+| [gezira/](gezira/) | Amelang's library, unmodified: Béziers, strokes, a rasterizer, textures, gradients, compositing, filters | 600 lines of Nile |
+| [roda/](roda/) | what gezira left out: cubics and matrices, a rasterizer a GPU can run and one exact for its curves, the even-odd rule, dashes, clipping, mesh gradients, images, text layout | 450 lines of Nile |
+| [mooi/](mooi/) | a small language of equations, for saying what another language means: a guide, examples, and its implementation | 1,950 lines of Elm |
+| [umgeni/](umgeni/) | the compiler, Nile to JavaScript, WebAssembly and WGSL. It is written in Elm, and reads what Nile means from [600 lines of Mooi](umgeni/meaning/) | 13,200 lines of Elm |
+| [runtime/](runtime/) | what a compiled library runs on: streams on the CPU, passes on the GPU | 1,650 lines of TypeScript |
+| [site/](site/) | the introduction and the short demos; each figure is an Elm program that compiles its Nile in the browser | |
+| [notebook/](notebook/) | the older, longer demos: text from real fonts, the Ghostscript tiger, strokes, a paint editor, Cairo's samples, two experiments with derivatives | |
+| [docs/](docs/) | two papers, as they stood when written | |
+
+`npm run sizes` counts these (lines of source, comments included; Elm as
+elm-format lays it out, which is long).
+
+## The compiler on one screen
+
+```
+Nile source
+   │  umgeni/src/Nile/          layout made plain, then the grammar, rule by rule
+   ▼
+syntax tree
+   │  umgeni/src/Umgeni/Elaborate.elm, with umgeni/meaning/*.mooi
+   │      the equations that say what Nile means, read with symbols:
+   │      what they leave behind is the IR
+   ▼
+IR: kernels of scalar statements, pipelines of kernels
+   │  umgeni/src/Umgeni/Pass/   derivative (if asked), fusion, folding,
+   │                            sharing, pruning, tail feeds: a module each
+   ▼
+   ├─ Umgeni/Js.elm             JavaScript, meant to be read
+   ├─ Umgeni/Wasm.elm           WebAssembly, a pipeline a module
+   └─ Umgeni/Gpu/               WGSL passes, for pipelines that say their
+                                sums may be done in any order
+```
+
+The same equations read with numbers are an interpreter
+(`Umgeni/Concrete.elm`), which is what the compiler is tested against.
+[umgeni/README.md](umgeni/README.md) goes through it module by module.
 
 ## Running it
 
-See the demos at https://techbelly.github.io/midlands/
+You need Node 24 or later and [Elm](https://elm-lang.org) 0.19.1
+(`npm install --global elm`).
 
 ```sh
 npm ci
-npm test              # every suite: oracles, back ends, demos
-npm run typecheck
-npm run demo:serve    # build demos/dist and serve it
+npm test              # every suite
+npm run site:serve    # build the site into site/dist and serve it
 ```
 
-The demos are a static site (`npm run demo:build` → `demos/dist`). They use
-WebGPU where the browser has it. The checks and benchmarks that need a real
-GPU run under [Deno](https://deno.com), which has WebGPU: see `package.json`.
-`npm run record:gpu` stores the GPU's answers in `demos/test/fixtures`, and
-`npm test` checks the CPU against them, so CI covers the lowering without a GPU.
+The site is static, and uses WebGPU where the browser has it. The checks
+that need a real GPU run under [Deno](https://deno.com): `npm run
+check:lowering` and its neighbours in `package.json`.
 
-For syntax highlighting of Nile and Mooi in VS Code (in Mooi, the host's
-and the prelude's words are coloured apart from the equations' own names),
-link the extension in [tools/vscode/](tools/vscode/) into your extensions
-folder and reload:
-`ln -s "$PWD/tools/vscode/nile-mooi" ~/.vscode/extensions/midlands.nile-mooi`.
+## How it is held to account
+
+- **Recordings from the original.** gezira's stroker and paints are checked
+  against tokens recorded from Amelang's 2012 runtime.
+- **Interpreter against compiler.** Every kernel of every library is run
+  both ways on random streams, and must agree to the last bit.
+- **The generated code, hashed.** `tools/corpus.json` records a hash of the
+  JavaScript, the WebAssembly and the WGSL of every library, so a change
+  that should change nothing can show that it did not (`npm run corpus`).
+- **The GPU's answers, recorded.** `npm run record:gpu` stores them, and
+  `npm test` holds the CPU to them where there is no GPU.
+
+## What is rough
+
+- It is not fast, and nothing here has been tuned against a real engine.
+- The compiler refuses what it cannot do, by name and with a reason, and
+  the GPU lowering refuses most pipelines: it takes those that declare
+  their sums unordered.
+- A mistake in Nile is reported by line, not yet by column.
+- The runtime and the notebook's pages are TypeScript; everything else that
+  is not Nile or Mooi is Elm.
 
 ## Credits and licences
 
 midlands is MIT licensed ([LICENSE](LICENSE)). It builds on:
 
-- [Nile and gezira](https://github.com/damelang) by Dan Amelang, part of the
-  [VPRI STEPS](https://tinlizzie.org/VPRIPapers/) project (gezira is MIT; see
-  [gezira/LICENSE](gezira/LICENSE)).
-- [Ohm](https://ohmjs.org) by Alessandro Warth, Patrick Dubroy and others (MIT),
-  a descendant of OMeta. It parses both Nile and Mooi.
-- [Source Serif 4](https://github.com/adobe-fonts/source-serif) (SIL OFL 1.1) and
-  [Twemoji](https://github.com/twitter/twemoji) by way of
-  [Twemoji Mozilla](https://github.com/mozilla/twemoji-colr) (graphics CC-BY 4.0),
-  used by the text demo. Both licences are in [demos/fonts/](demos/fonts/).
+- [Nile and gezira](https://github.com/damelang) by Dan Amelang, part of
+  the [VPRI STEPS](https://tinlizzie.org/VPRIPapers/) project (gezira is
+  MIT; see [gezira/LICENSE](gezira/LICENSE)).
+- [Ohm](https://ohmjs.org) by Alessandro Warth, Patrick Dubroy and others,
+  a descendant of OMeta: the grammars of Nile and Mooi are written in its
+  notation, and it parsed both until the compiler moved to Elm.
+- [Source Serif 4](https://github.com/adobe-fonts/source-serif) (SIL OFL
+  1.1) and [Twemoji](https://github.com/twitter/twemoji) by way of
+  [Twemoji Mozilla](https://github.com/mozilla/twemoji-colr) (graphics
+  CC-BY 4.0), used by the notebook's text page. Both licences are in
+  [notebook/fonts/](notebook/fonts/).

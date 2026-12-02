@@ -1,9 +1,9 @@
-// Running a pipeline compiled to WebAssembly (wasm.ts): a module's
+// Running a pipeline compiled to WebAssembly (Umgeni.Wasm, in the compiler): a module's
 // instances are pooled, tokens cross into linear memory and back.
 
 import type { Emit, Op } from './op.js';
 
-// A pipeline's module, compiled once per library (wasm.ts emits the bytes).
+// A pipeline's module, compiled once per library (the compiler writes the bytes).
 export const wasmModule = (bytes: number[]): WebAssembly.Module => new WebAssembly.Module(Uint8Array.from(bytes));
 
 // Where a wasm pipeline's output and batch-input buffers sit in its memory,
@@ -44,7 +44,7 @@ function tokenReader(width: number): Reader {
   return r;
 }
 
-// A pipeline compiled to WebAssembly (wasm.ts). Each op borrows an instance
+// A pipeline compiled to WebAssembly. Each op borrows an instance
 // of the module (its own memory and state) from a pool and returns it at
 // end(), so a run allocates nothing; init() resets it. push() calls straight
 // into the first stage with the token's values, and whatever reached the

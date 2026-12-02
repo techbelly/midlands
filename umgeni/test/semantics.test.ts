@@ -1,4 +1,4 @@
-// Nile kernel semantics, written once (src/semantics/nile.mooi). Run on
+// Nile kernel semantics, written once (umgeni/meaning/nile.mooi). Run on
 // numbers it is an interpreter; staged, it is the compiler's front end. Here
 // every plain kernel in every program is run both ways — the interpreter vs
 // the ordinary compiler's code — on random parameters and streams, and must

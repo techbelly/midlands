@@ -1,162 +1,184 @@
 # umgeni
 
-A compiler for Nile, plus a few extensions: running sums, adjacent-pair
-windows and grouping are declared in the source (as *access patterns*)
-rather than written out as hand-kept state, so a parallel back end can see
-what it is allowed to do.
+A compiler for Nile, written in [Elm](https://elm-lang.org). From Nile
+source it writes JavaScript, WebAssembly, and WGSL passes for a GPU.
 
-The stages, left to right:
+What Nile *means* is not in the Elm. It is in [meaning/](meaning/), as about
+six hundred lines of equations in [Mooi](../mooi/), and the compiler reads
+them. The equations leave open what a number is and what it is to emit one.
+Read with symbols, what they leave behind is the compiler's intermediate
+code. Read with numbers, they are an interpreter, and the compiler is tested
+against it. ([The site's meaning page](https://techbelly.github.io/midlands/meaning.html)
+shows the idea on four equations.)
 
-```
-Nile ─Ohm─▶ syntax tree ─sugar.mooi─▶ core Nile ─nile.mooi, staged─▶ scalar IR ─▶ fuse, CSE, tail ─▶ JS
-                        └─pipelines.mooi─▶ stage IR ─────────────────────────┘                 ├──▶ wasm
-                                                                                                └──▶ WGSL
-```
+This is Nile with a few extensions: a running sum, a window of two
+neighbours, and grouping are *declared* in the source instead of written
+out as state kept by hand, so that a parallel back end can see what it is
+allowed to do. [roda/](../roda/) uses them.
 
-- **Grammar**: [src/grammar/nile.ohm](src/grammar/nile.ohm) describes Nile's
-  syntax as data, and the [Ohm](https://ohmjs.org) library parses with it.
-  Indentation-as-structure (the offside rule) is handled first, in
-  [src/preprocess.ts](src/preprocess.ts).
-- **Meaning**: [src/semantics/](src/semantics/) holds four Mooi files, which
-  together are the only definition of what Nile means.
-  - [sugar.mooi](src/semantics/sugar.mooi) rewrites the extensions into plain
-    Nile (state, primed updates, `if`s), remembering what was declared.
-  - [values.mooi](src/semantics/values.mooi) says what a value is: a tree of
-    numbers, so that `+` on two Points means `+` on each coordinate (the
-    value algebra: records, operators lifted over them).
-  - [nile.mooi](src/semantics/nile.mooi) says what each expression and
-    statement does. An operator's value is of its declared result type, so
-    `(◐ Z).D` names a field of the cubic an operator returns.
-  - [pipelines.mooi](src/semantics/pipelines.mooi) says what a pipeline
-    means: each stage over the stream the one before it leaves, and the
-    discipline that GroupBy promises key order only, so until a ReduceBy by
-    commutative operators has made each key one token, nothing that reads
-    tokens in arrival order may follow. Templates (processes with
-    process-typed parameters) are instantiated here, their arguments
-    closures over the caller's scope.
-
-  The meaning is written in terms of eleven basic operations on numbers
-  ([domain.ts](src/semantics/domain.ts)): make a number, add, compare,
-  remember a value, emit a token, and so on. Hand it real numbers
-  ([concrete.ts](src/semantics/concrete.ts)) and running the definition
-  runs the Nile: an interpreter. Hand it placeholders that write down
-  each operation instead of doing it ([staged.ts](src/semantics/staged.ts))
-  and what it writes down is the compiled code (the *scalar IR*, an
-  intermediate form in which every record has been flattened to plain
-  numbers). The same equations do both jobs.
-- **Processes as values**: a Nile process may say, mid-stream, `⇒ A → B`:
-  from here on I am that pipeline. The compiler turns this into ordinary
-  data ([src/substitute.ts](src/substitute.ts)): each process that can be
-  switched to gets a number, and one kernel dispatches on it. No process is
-  created at run time (*defunctionalisation*). DupCat, DupZip and Reverse
-  take pipelines as arguments; those are expanded in place at compile time,
-  and the runtime implements the three as stages that buffer tokens.
-- **Back ends**:
-  - [src/cpu/](src/cpu/): [js.ts](src/cpu/js.ts) writes JavaScript, the
-    reference. [wasm.ts](src/cpu/wasm.ts) writes a whole pipeline as one
-    WebAssembly module, bytes directly with no assembler: the kernels, and the
-    stages between them that need the whole stream (SortBy, GroupBy, ReduceBy
-    and Reverse, done in place in the module's memory), so tokens only leave
-    linear memory as the final output. Its output is bit for bit the same as
-    the JavaScript's, and about twice as fast on the text benchmark.
-    [runtime.ts](src/cpu/runtime.ts) streams tokens through both: the
-    protocol and composition (op.ts), the stages the runtime supplies
-    (stages.ts), work kept between runs (memo.ts), the wasm instances
-    (wasm-instance.ts) and the host's API (api.ts), gathered under one name.
-  - [src/gpu/](src/gpu/): [lower.ts](src/gpu/lower.ts) turns a pipeline into
-    a plan of GPU compute passes, applying one rule per declaration in the
-    source. A run of kernels becomes one pass, with a thread per token or a
-    thread per row of a grid. An unordered `GroupBy → ReduceBy` with `+`
-    becomes a grid that threads add into concurrently (atomics). A kernel
-    that keeps state from one token to the next must declare its running
-    sum or window by the grid's key, which is what makes the rows
-    independent. Anything else is refused, naming the declaration that
-    would allow it. [execute.ts](src/gpu/execute.ts) runs a plan and holds
-    the two destinations for a pipeline's output (a coverage image, or
-    tokens appended to a buffer); [present.ts](src/gpu/present.ts) draws
-    many paths in one submission without waiting on the GPU;
-    [texture.ts](src/gpu/texture.ts) turns gezira's textures into a shader
-    `paint()` function.
-
-Before code is written, three passes tidy the intermediate form: consecutive
-kernels are joined so tokens pass between them as function arguments rather
-than arrays, and two sorts in a row become one sort by both keys (*fusion*);
-repeated calculations are done once (*common subexpression elimination*,
-CSE); and a `<<` that nothing follows is marked as the stage's next token, so
-a back end loops instead of pushing it onto the worklist and popping it
-straight back ([tail.ts](src/passes/tail.ts)).
-
-`npm run sizes` from the root counts the compiler by these stages: Nile → AST,
-AST → IR (the Mooi files and their hosts, the IR and its passes), and the
-three back ends.
-
-## The host interface
-
-A compiled library is used through its API: `library.api`, or
-`api(registry)` for a registry generated at build time. Each process is a
-function taking its parameters by the names its Nile signature gives them,
-checked for presence and size; `.run(tokens)` streams tokens through and
-returns what it emits:
-
-```ts
-const nile = library.api;
-const spans = nile.SvgFill({ V: view, R: svg.matrix, min: [0, 0], max: [W, H] }).run(cubics);
-```
-
-Tokens are flat arrays of numbers, and every named record type comes with
-its layout, so the host reads and builds tokens by field name too:
-
-```ts
-const { PathCubic, PaintedPixel } = nile.types;
-PathCubic.get(t, 'n');              // a field
-const X = PaintedPixel.at('P.x');   // an offset, for hot loops
-```
-
-A process run over the same array again keeps what it can. Its output is
-a function of the array and its parameters and nothing else, so the
-runtime remembers, per array, what each barrier (a sort, a group, a
-reverse) left and what the whole run produced, and a later run with
-different parameters starts at the last barrier whose upstream stages read
-none of the ones that changed ([memo.ts](src/cpu/memo.ts),
-`memoPipeline`; which stages read which parameters comes from the IR). The
-same array and parameters cost nothing; a new matrix for TextSpans keeps
-the layout's Reverses. A remembered run returns the kept array itself, so a
-process fed another's output finds its own memo too, and a chain of runs
-over unchanged inputs costs nothing. The one thing asked of the host is not
-to change an array, or its tokens, after running it. Token-by-token use
-keeps nothing.
-
-A process can also be the host's to define. Nile has no memory to read, so
-sampling an image, say, is declared in Nile by its signature alone, with
-its parameters, and defined by the host as an op over its flattened
-parameters; a pipeline uses it like any stage:
+## The way through
 
 ```
-ReadImage :: (img : Real) : Point >> Color
+Nile source
+   │   src/Nile/
+   ▼
+syntax tree
+   │   src/Umgeni/Elaborate.elm, reading meaning/*.mooi with symbols
+   ▼
+IR: kernels of scalar statements, pipelines of kernels
+   │   src/Umgeni/Pass/
+   ▼
+   ├─ src/Umgeni/Js.elm       JavaScript
+   ├─ src/Umgeni/Wasm.elm     WebAssembly
+   └─ src/Umgeni/Gpu/         WGSL
 ```
 
-```ts
-nile.provide('ReadImage', (P) => readImageOp(images[P[0]]));
+[src/Umgeni/Compile.elm](src/Umgeni/Compile.elm) is the whole of it in a
+screen, and the place to start reading. Then, in order:
+
+**Nile to a syntax tree** ([src/Nile/](src/Nile/))
+
+- [Preprocess](src/Nile/Preprocess.elm) makes the layout plain: lines joined
+  inside brackets, comments gone, indentation turned into marks.
+- [Parse](src/Nile/Parse.elm) follows the grammar rule by rule; the grammar
+  is written out in [nile.ohm](nile.ohm). A program's own operators have to
+  be known before its expressions can be read, so their definitions' first
+  lines are found first.
+- [Ast](src/Nile/Ast.elm) is the tree. [Encode](src/Nile/Encode.elm) and
+  [Decode](src/Nile/Decode.elm) turn it to and from the plain data the
+  equations read.
+
+**What Nile means** ([meaning/](meaning/), in Mooi)
+
+- [values.mooi](meaning/values.mooi): a value is a tree with scalars at its
+  leaves, so `+` on two Points is `+` on each coordinate.
+- [nile.mooi](meaning/nile.mooi): a kernel, its state, what one token does,
+  statements, expressions.
+- [sugar.mooi](meaning/sugar.mooi): the extensions, rewritten into plain
+  Nile.
+- [pipelines.mooi](meaning/pipelines.mooi): what `A → B → C` means, and when
+  a stage may follow another.
+- [streams.mooi](meaning/streams.mooi): what a process does to a whole
+  stream, and so what a `⇒` in the middle of one means. Only the interpreter
+  reads this one.
+
+**Syntax tree to IR** ([src/Umgeni/](src/Umgeni/))
+
+- [Meaning](src/Umgeni/Meaning.elm): the equations loaded, with what any
+  reader of them must supply (the *domain*: eleven things, such as "make a
+  number", "add", "emit").
+- [Staged](src/Umgeni/Staged.elm): the domain answered with symbols. Running
+  the equations over a kernel leaves its IR.
+- [Elaborate](src/Umgeni/Elaborate.elm): a whole program. Types and
+  signatures, then each process by its kind: a kernel, a pipeline, a
+  template (a process that takes processes), or a family.
+- [Substitute](src/Umgeni/Substitute.elm): a family is a process with a `⇒`
+  in the middle, which *becomes* another pipeline part way through its
+  input. It is compiled away into two ordinary kernels.
+- [Shape](src/Umgeni/Shape.elm): a type's skeleton, and how wide it is in a
+  token.
+- [Ir](src/Umgeni/Ir.elm): the IR's types and the walks over it.
+  [Ir/Read](src/Umgeni/Ir/Read.elm) makes it of what the equations leave;
+  [Ir/Wire](src/Umgeni/Ir/Wire.elm) writes it as JSON.
+
+**The passes** ([src/Umgeni/Pass/](src/Umgeni/Pass/)), a module each, in
+the order they run:
+
+- [Derivative](src/Umgeni/Pass/Derivative.elm), only if asked: the library
+  rewritten as its own derivative, every token carrying how it changes.
+- [Fuse](src/Umgeni/Pass/Fuse.elm): a pipeline's kernels gathered into runs
+  that hand tokens straight to one another.
+- [Fold](src/Umgeni/Pass/Fold.elm), [Share](src/Umgeni/Pass/Share.elm),
+  [Prune](src/Umgeni/Pass/Prune.elm): constants worked out, what is worked
+  out twice named once, what nothing reads dropped.
+- [Tail](src/Umgeni/Pass/Tail.elm): a `<<` that is the last thing its token
+  does is marked, and becomes a loop.
+
+**IR to code**
+
+- [Js](src/Umgeni/Js.elm) writes JavaScript meant to be read; its header
+  has an example. [CLike](src/Umgeni/CLike.elm) is expressions as text,
+  shared with WGSL, and [Scalar](src/Umgeni/Scalar.elm) is the one table of
+  operators.
+- [Wasm](src/Umgeni/Wasm.elm) writes a whole pipeline as one WebAssembly
+  module, byte by byte, with [Wasm/Binary](src/Umgeni/Wasm/Binary.elm),
+  [Wasm/Expression](src/Umgeni/Wasm/Expression.elm) and
+  [Wasm/InPlace](src/Umgeni/Wasm/InPlace.elm) (a sort, written by hand).
+- [Gpu/Lower](src/Umgeni/Gpu/Lower.elm) turns a pipeline into compute
+  passes, if the Nile says its sums may be done in any order, and refuses it
+  with the reason if not. [Gpu/Texture](src/Umgeni/Gpu/Texture.elm) writes a
+  process from a point to a colour as a WGSL function.
+
+**Running without compiling**
+
+- [Concrete](src/Umgeni/Concrete.elm): the equations read with numbers. The
+  interpreter, and what the compiler is held to.
+  [Dual](src/Umgeni/Dual.elm) is numbers that carry derivatives, for the
+  same reading.
+- [Run](src/Umgeni/Run.elm): the IR done a statement at a time. Slow, and
+  enough for a page to show a curve.
+
+## Asking it
+
+[src/Main.elm](src/Main.elm) is the compiler as a program that is asked
+things: a request in, an answer out, both plain data.
+
+| task | given | answers |
+|---|---|---|
+| `compile` | Nile sources, the equations, options | the generated JavaScript, the IR, what was refused and why |
+| `lower` | those, and pipelines by name with a grid's extent and a sink | for each, a plan of WGSL passes, or why not |
+| `textures` | those, and processes by name | for each, a WGSL function, or why not |
+| `interpret` | those, and runs: a process, its parameters, a stream | for each, the stream it makes |
+| `kernels` | sources and equations | each kernel's name and widths |
+| `run` | sources, equations, a process, parameters, a stream | the IR run as it stands |
+| `parse`, `elaborate` | sources (and equations) | the syntax trees; the IR before any pass |
+| `mooi` | a Mooi program and calls of its definitions | what each call comes to |
+
+[umgeni.mjs](umgeni.mjs) is how Node asks (`ask(request)`), and
+[../runtime/compile.ts](../runtime/compile.ts) makes of the answer a library
+a host can call. A page written in Elm calls the modules directly, as the
+[site's figures](../site/src/Page/) do.
+
+```sh
+elm make src/Main.elm --output=build/umgeni.js    # by hand; `ask` does this on first use
 ```
 
-## Tests and oracles
+## How it is tested
 
-`npm test` from the root runs these checks:
+[test/](test/), run by `npm test` from the root:
 
-- **The 2012 runtime**: gezira's stroke and paint processes, compiled by
-  Amelang's compiler and run on the original C runtime. Recorded in
-  `test/fixtures/{stroke,paint}-oracle.json`; to rebuild,
-  `sh umgeni/tools/oracle/build.sh` (fetches nile and gezira at pinned commits;
-  x86_64, so Rosetta on Apple Silicon), then `npx tsx umgeni/tools/oracle/gen-*-fixtures.ts`.
-- **chari**: an earlier compiler for Nile; its outputs on
-  `test/fixtures/chari-kernels.nl` are recorded and must match bit for bit.
-- **Interpreter ≡ compiler**: every kernel, random inputs, every output
-  number identical ([test/agree.ts](test/agree.ts)).
-- **wasm ≡ JS**, bit for bit; **WGSL** text snapshots. Checks that run on a
-  real GPU use Deno: `npm run check:present`, and `npm run check:lowering`,
-  which lowers three pipelines the GPU code was not written against (a
-  self-feeding kernel after the window, a parameterised transform ahead of
-  the rasterizer, a kernel on its own with its output appended) and compares
-  them with the CPU; `npm run check:samples` does the same for the Cairo
-  samples' pipelines (the even-odd rule, a join by + alone, a Coons patch
-  with 49-field tokens).
+- **Against recordings of the original.** gezira's stroker and paints,
+  compiled, give the tokens recorded from Amelang's compiler and 2012 C
+  runtime (`stroke-oracle`, `paint-oracle`; to record again,
+  `sh umgeni/tools/oracle/build.sh`, which fetches nile and gezira at pinned
+  commits, then `npx tsx umgeni/tools/oracle/gen-*-fixtures.ts`). An earlier
+  compiler's answers on a file of kernels are held to as well
+  (`differential`).
+- **Interpreter against compiler.** Every kernel of every library, on random
+  streams, agrees to the last bit (`semantics`); so do the interpreter on
+  dual numbers and the derivative pass (`derivative-pass`), and JavaScript
+  and WebAssembly (`wasm`, `scalar`).
+- **Against what was recorded.** The generated JavaScript, WebAssembly and
+  WGSL of every library hash to [../tools/corpus.json](../tools/corpus.json)
+  (`npm run corpus`), which is how the Elm was first shown to write what the
+  TypeScript compiler before it wrote.
+- **By what is refused.** The parser, elaboration, the derivative and the
+  GPU lowering each say what they will not take, in words the tests hold
+  them to.
+- **On a real GPU.** `npm run check:lowering` and its neighbours in
+  `package.json` run under Deno and compare the GPU with the CPU; `npm run
+  record:gpu` stores the GPU's answers, which `npm test` then holds the CPU
+  to where there is no GPU.
+
+## What is rough
+
+- The parser names the line of a mistake, not the column.
+- The GPU lowering takes only pipelines that group and reduce by `+`; most
+  of gezira is refused. WebAssembly leaves kernels with a prologue, and
+  `DupCat` and `DupZip`, to JavaScript.
+- `Substitute` and the body of `Elaborate` are the hardest reading here.
+- The Elm is formatted by hand in elm-format's style, and has not been
+  through elm-format itself.
+
+*Umgeni* is the river that runs through the KwaZulu-Natal Midlands to
+Durban.

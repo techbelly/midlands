@@ -29,8 +29,7 @@ describe.skipIf(!hasElm)('the GPU lowering', () => {
     expect(plan.passes[1].bindings.map((b) => b.name)).toEqual(['META', 'G0', 'G1', 'OUT', 'COUNT']);
   });
 
-  // The TypeScript lowering refuses each of these in these words: the two
-  // were run side by side on them, and on every plan of the corpus whole.
+  // Each kind of refusal, in its words.
   it('refuses what the Nile does not say enough for, naming what is missing', () => {
     const refused = (nile, process, extent = [36, 88]) => ask({ task: 'lower', sources: [...rasterizers, nile], mooi, pipelines: [{ process, extent, sink: 'coverage' }] })[0].refused;
     expect(refused(parallel.replace('GroupBy (@y, @x)', 'GroupBy stable (@y, @x)'), 'RasterizeParallel'))

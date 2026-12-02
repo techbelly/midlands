@@ -27,7 +27,7 @@ const embedSources = {
     }));
   },
 };
-const loader = { '.svg': 'text', '.ohm': 'text', '.nl': 'text', '.mooi': 'text', '.ttf': 'binary' };
+const loader = { '.svg': 'text', '.nl': 'text', '.mooi': 'text', '.ttf': 'binary' };
 
 // The compiler is the Elm program in elm/, and hosts ask it through
 // umgeni/umgeni.mjs. Bundled node code leaves that import as it is (the file

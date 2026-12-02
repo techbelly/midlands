@@ -1,7 +1,10 @@
-# demos
+# notebook
 
-Pages that draw with Nile compiled by umgeni. `npm run demo:serve` from the
-root builds `dist/` and serves it; `npm run demo:build` just builds.
+The older pages: longer, with more words, each written as the work was
+done. The [site](../site/) is the short way in, and builds these under
+`notebook/`. They draw with Nile compiled by umgeni, on hosts written in
+TypeScript. `npm run demo:serve` from the root builds `dist/` and serves it
+by itself; `npm run demo:build` just builds.
 
 - **text** (`index.html`): text set through gezira's rasterizer. Glyph
   outlines come from TrueType fonts ([src/text/ttf.ts](src/text/ttf.ts) reads

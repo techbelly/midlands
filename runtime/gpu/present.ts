@@ -36,7 +36,7 @@ export interface Presenter {
 }
 
 // The composite pass: coverage × the path's colour — or, given a texture
-// lowered from Nile (gpu/texture.ts), coverage × paint(pixel centre).
+// lowered from Nile (library.texture), coverage × paint(pixel centre).
 const compositeShader = (paint?: string) => `
 struct Frame { width : u32, height : u32 }
 struct Color { rgba : vec4f }
