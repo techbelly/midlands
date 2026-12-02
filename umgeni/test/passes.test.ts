@@ -1,13 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { gezira } from './sources.js';
 import { compileLibrary, makeStreamer } from '../src/compile.js';
-import { kernelOpCount } from '../src/ir.js';
-import { cseModule } from '../src/passes/cse.js';
-import { foldModule, pruneModule } from '../src/passes/simplify.js';
-import { generate } from '../src/cpu/js.js';
 import { run } from '../src/cpu/runtime.js';
-import { needsWorklist } from '../src/passes/tail.js';
-import { allStmts, kernelOf, localReads, type KernelIR } from '../src/ir.js';
+import { allStmts, kernelOf, kernelOpCount, localReads, type KernelIR, type Stmt } from '../src/ir.js';
 
 const staticOps = (library: ReturnType<typeof compileLibrary>, name: string): number => kernelOpCount(kernelOf(library.ir, name));
 
@@ -82,12 +77,6 @@ describe('simplify passes', () => {
     expect(run(lib.api.K(), [[3, 7]])).toEqual([[4]]);
   });
 
-  it('is idempotent: a second run of the scalar passes changes nothing', () => {
-    const lib = compileLibrary([gezira('types.nl'), gezira('rasterize.nl'), gezira('stroke.nl')]);
-    const again = pruneModule(cseModule(foldModule(lib.ir)));
-    expect(generate(again, { boolCond: true })).toBe(lib.source);
-  });
-
   it('leaves no shared let with a single reader', () => {
     const lib = compileLibrary([gezira('types.nl'), gezira('rasterize.nl')]);
     for (const p of lib.ir.processes) {
@@ -114,6 +103,8 @@ describe('sort fusion', () => {
 
 describe('tail pass', () => {
   const kernel = (library: ReturnType<typeof compileLibrary>, name: string): KernelIR => kernelOf(library.ir, name);
+  // A body needs a list of waiting tokens if some feed of it is not a tail feed.
+  const needsWorklist = (body: Stmt[]): boolean => [...allStmts(body)].some((s) => s.k === 'feed' && !s.tail);
   it('marks a feed nothing follows, and only that one', () => {
     const library = compileLibrary([gezira('types.nl'), gezira('rasterize.nl')]);
     const feeds = [...allStmts(kernel(library, 'DecomposeBeziers').body)].filter((s) => s.k === 'feed');

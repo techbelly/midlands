@@ -1,15 +1,13 @@
-// A library compiled as its own derivative, in Elm (Umgeni.Pass.Derivative)
-// against the TypeScript (umgeni/src/passes/derivative.ts): the same
-// JavaScript, text for text, which is also held to hashes recorded here, so
-// that this file still says something when the TypeScript is gone. And what
-// has no derivative is refused by name, for the same reasons.
+// A library compiled as its own derivative (Umgeni.Pass.Derivative): the
+// generated JavaScript is held to hashes recorded here (they were the
+// TypeScript compiler's too, while there was one), and what has no
+// derivative is refused by name, with the reason. That the derivative is
+// right is umgeni/test/derivative-pass.test.ts's business.
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
-import { librarySourceTexts, read } from '../../demos/src/sources.ts';
-import { compileLibrary } from '../../umgeni/src/compile.ts';
 import { ask, hasElm } from '../umgeni.mjs';
+import { library, mooi } from './sources.mjs';
 
-const mooi = Object.fromEntries(['values', 'nile', 'sugar', 'pipelines'].map((name) => [name, read(`umgeni/src/semantics/${name}.mooi`)]));
 const hashOf = (source) => createHash('sha256').update(source).digest('hex').slice(0, 16);
 
 // The two libraries the demos compile as derivatives, each in a few
@@ -24,23 +22,13 @@ const RECORDED = [
   ['samples.nl-lib', 2, '07dbe27672880a03'],
 ];
 
-describe.skipIf(!hasElm)('a library as its own derivative, compiled by Elm', () => {
+describe.skipIf(!hasElm)('a library as its own derivative', () => {
   for (const [lib, directions, hash] of RECORDED) {
-    it(`${lib} in ${directions} directions is the JavaScript the TypeScript writes, and what is recorded`, () => {
-      const sources = librarySourceTexts(`demos/nl/${lib}`);
-      const elm = ask({ task: 'compile', sources, mooi, options: { directions } });
-      const ts = compileLibrary(sources, { directions });
-      expect(elm.source === ts.source, 'the same text').toBe(true);
-      expect(elm.unsupported).toEqual(ts.unsupported);
-      expect(hashOf(elm.source)).toBe(hash);
+    it(`${lib} in ${directions} directions is the JavaScript that is recorded`, () => {
+      const compiled = ask({ task: 'compile', sources: library(lib), mooi, options: { directions } });
+      expect(hashOf(compiled.source)).toBe(hash);
     });
   }
-
-  it('gives the IR the TypeScript pass gives', () => {
-    const sources = librarySourceTexts('demos/nl/derivative.nl-lib');
-    const elm = ask({ task: 'compile', sources, mooi, options: { directions: 2 } });
-    expect(elm.ir).toEqual(JSON.parse(JSON.stringify(compileLibrary(sources, { directions: 2 }).ir)));
-  });
 
   // Each thing with no derivative, and a pipeline that uses one, and a
   // pipeline that uses that; the rest compiles.
@@ -75,18 +63,15 @@ UsesImage : Point >> Point
 UsesThat : Point >> Point
     ⇒ UsesImage → Double
 `];
-    const elm = ask({ task: 'compile', sources, mooi, options: { directions: 2 } });
-    expect(elm.unsupported).toEqual([
+    const compiled = ask({ task: 'compile', sources, mooi, options: { directions: 2 } });
+    expect(compiled.unsupported).toEqual([
       { name: 'Product', reason: 'no derivative: a ReduceBy by an operator other than + is not a reduction field by field' },
       { name: 'Image', reason: "no derivative: 'ReadImage' is the host's, and nobody knows its derivative" },
       { name: 'Zipped', reason: 'no derivative: DupZip joins two tokens end to end, which is not how a token carries its derivatives' },
       { name: 'UsesImage', reason: "no derivative: it uses 'Image', which has none" },
       { name: 'UsesThat', reason: "no derivative: it uses 'UsesImage', which has none" },
     ]);
-    expect(elm.ir.processes.map((p) => p.name)).toEqual(['Double', 'Sum', 'Both']);
-    expect(elm.ir.host).toEqual([]);
-    const ts = compileLibrary(sources, { directions: 2 });
-    expect(elm.unsupported).toEqual(ts.unsupported);
-    expect(elm.source).toBe(ts.source);
+    expect(compiled.ir.processes.map((p) => p.name)).toEqual(['Double', 'Sum', 'Both']);
+    expect(compiled.ir.host).toEqual([]);
   });
 });

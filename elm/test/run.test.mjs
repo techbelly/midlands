@@ -1,12 +1,12 @@
-// The IR run in Elm against the code the TypeScript back end makes of it:
+// The IR run as it stands (Umgeni.Run) against the code generated from it:
 // the same curves through the same rasterizers, the same spans. The three
 // rasterizers between them use every kind of stage but Reverse and the Dups.
 import { describe, expect, it } from 'vitest';
-import { compileLibraryFile, librarySourceTexts, read } from '../../demos/src/sources.ts';
+import { compileLibrary } from '../../umgeni/src/compile.ts';
 import { ask, hasElm } from '../umgeni.mjs';
+import { library, mooi } from './sources.mjs';
 
-const LIBRARY = 'demos/nl/derivative.nl-lib';
-const mooi = Object.fromEntries(['values', 'nile', 'sugar', 'pipelines'].map((name) => [name, read(`umgeni/src/semantics/${name}.mooi`)]));
+const sources = library('derivative.nl-lib');
 
 // A curve closed by its chord, as two Béziers.
 const closed = ([ax, ay, bx, by, cx, cy]) => [[ax, ay, bx, by, cx, cy], [cx, cy, (ax + cx) / 2, (ay + cy) / 2, ax, ay]];
@@ -16,16 +16,15 @@ const SHAPES = {
   'nothing': [],
 };
 
-describe.skipIf(!hasElm)('the IR run in Elm', () => {
-  const ts = compileLibraryFile(LIBRARY).api;
-  const sources = librarySourceTexts(LIBRARY);
+describe.skipIf(!hasElm)('the IR run as it stands', () => {
+  const compiled = compileLibrary(sources).api;
   for (const process of ['Rasterize', 'RasterizeParallel', 'RasterizeExact']) {
     for (const [name, input] of Object.entries(SHAPES)) {
-      it(`gives ${process} of ${name} the spans the TypeScript back end does`, () => {
-        const elm = ask({ task: 'run', sources, mooi, process, params: [], input });
-        const expected = ts[process]().run(input.map((t) => [...t]));
+      it(`gives ${process} of ${name} the spans the generated code does`, () => {
+        const interpreted = ask({ task: 'run', sources, mooi, process, params: [], input });
+        const expected = compiled[process]().run(input.map((t) => [...t]));
         if (input.length > 0) expect(expected.length).toBeGreaterThan(3);
-        expect(elm).toEqual(expected.map((t) => [...t]));
+        expect(interpreted).toEqual(expected.map((t) => [...t]));
       });
     }
   }

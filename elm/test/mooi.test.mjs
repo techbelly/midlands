@@ -1,8 +1,6 @@
-// Mooi in Elm against Mooi in TypeScript: the same program, the same
-// calls, the same answers (or the same complaint).
+// Mooi: one program that uses the whole language and its prelude, calls of
+// its definitions, and what each comes to.
 import { describe, expect, it } from 'vitest';
-import { load } from '../../mooi/src/mooi.ts';
-import { prelude } from '../../mooi/src/prelude.ts';
 import { ask, hasElm } from '../umgeni.mjs';
 
 const TOY = `
@@ -77,65 +75,62 @@ const v = (name) => ({ kind: 'var', name });
 const add = (left, right) => ({ kind: 'add', left, right });
 const mul = (left, right) => ({ kind: 'mul', left, right });
 
+// Each call, and what it comes to: a value, or a refusal (the program's own
+// `fail`), or a complaint that something is broken.
 const CALLS = [
-  ['eval', [add(num(2), mul(v('x'), num(3))), { x: 4 }]],
-  ['eval', [{ kind: 'let', name: 'y', value: num(5), body: mul(v('y'), v('y')) }, {}]],
-  ['eval', [v('y'), {}]],
-  ['fold', [add(num(2), num(3))]],
-  ['fold', [mul(num(1), add(v('x'), num(0)))]],
-  ['fold', [add(v('x'), mul(num(2), num(3)))]],
-  ['sizes', [[3, 12, 9, 10]]],
-  ['sizes', ['nope']],
-  ['pairSum', [[1, 2, 3]]],
-  ['sign', [-2]], ['sign', [0]], ['sign', [5]],
-  ['keep', [num(3)]], ['keep', [num(0)]], ['keep', [v('x')]],
-  ['grade', [75]], ['grade', [65]], ['grade', [55]], ['grade', [5]],
-  ['answer', []],
-  ['plus', [num(2), num(3)]],
-  ['orElse', [null, 7]], ['orElse', [0, 7]],
-  ['both', [1, 2]],
-  ['clamp', [-1]], ['clamp', [4]], ['clamp', [12]],
-  ['extend', [{ kind: 'point', x: 1 }]],
-  ['greet', ['mooi']],
-  ['describe', [[1, null, 3]]],
-  ['pairs', [['a', 'b'], [7, 8]]],
-  ['field', [{ f: 4 }]], ['field', [{ g: 4 }]], ['field', [null]],
-  ['isNull', [null]], ['isNull', [0]],
-  ['tagK', [{ k: 'scalar', expr: 9 }]],
-  ['once', []], ['once', []],
-  ['viaAddTo', [1]],
-  ['lists', [[1, 2, 3, 4]]],
-  ['logic', [0, 'x']], ['logic', ['a', 'a']], ['logic', [null, false]], ['logic', [3, 3]],
-  ['effects', [[1, 2, 3]]],
-  ['once', []],
+  ['eval', [add(num(2), mul(v('x'), num(3))), { x: 4 }], {"value": 14}],
+  ['eval', [{ kind: 'let', name: 'y', value: num(5), body: mul(v('y'), v('y')) }, {}], {"value": 25}],
+  ['eval', [v('y'), {}], {"refused": "unbound y"}],
+  ['fold', [add(num(2), num(3))], {"value": {"kind": "num", "value": 5}}],
+  ['fold', [mul(num(1), add(v('x'), num(0)))], {"value": {"kind": "var", "name": "x"}}],
+  ['fold', [add(v('x'), mul(num(2), num(3)))], {"value": {"kind": "add", "left": {"kind": "var", "name": "x"}, "right": {"kind": "num", "value": 6}}}],
+  ['sizes', [[3, 12, 9, 10]], {"value": ["small", "big", "small", "big"]}],
+  ['sizes', ['nope'], {"broken": "Mooi: no clause of 'sizes' matches (nope)"}],
+  ['pairSum', [[1, 2, 3]], {"value": {"sum": 3, "rest": [3]}}],
+  ['sign', [-2], {"value": "neg"}],
+  ['sign', [0], {"value": "zero"}],
+  ['sign', [5], {"value": "pos"}],
+  ['keep', [num(3)], {"value": [{"kind": "num", "value": 3}]}],
+  ['keep', [num(0)], {"value": []}],
+  ['keep', [v('x')], {"value": []}],
+  ['grade', [75], {"value": "first"}],
+  ['grade', [65], {"value": "upper second"}],
+  ['grade', [55], {"value": "lower second"}],
+  ['grade', [5], {"value": "other"}],
+  ['answer', [], {"value": 42}],
+  ['plus', [num(2), num(3)], {"value": {"kind": "num", "value": 5}}],
+  ['orElse', [null, 7], {"value": 7}],
+  ['orElse', [0, 7], {"value": 0}],
+  ['both', [1, 2], {"value": 2}],
+  ['clamp', [-1], {"value": 0}],
+  ['clamp', [4], {"value": 4}],
+  ['clamp', [12], {"value": 9}],
+  ['extend', [{ kind: 'point', x: 1 }], {"value": {"kind": "point3", "x": 1, "z": 3}}],
+  ['greet', ['mooi'], {"value": "hello, mooi"}],
+  ['describe', [[1, null, 3]], {"value": "3 of x,x (1,3)"}],
+  ['pairs', [['a', 'b'], [7, 8]], {"value": [[0, 7], [1, 8]]}],
+  ['field', [{ f: 4 }], {"value": 4}],
+  ['field', [{ g: 4 }], {"value": null}],
+  ['field', [null], {"broken": "Mooi: '.f' of null"}],
+  ['isNull', [null], {"value": true}],
+  ['isNull', [0], {"value": false}],
+  ['tagK', [{ k: 'scalar', expr: 9 }], {"value": 9}],
+  ['once', [], {"value": 1}],
+  ['once', [], {"value": 1}],
+  ['viaAddTo', [1], {"value": 5}],
+  ['lists', [[1, 2, 3, 4]], {"value": {"doubled": [2, 4, 6, 8], "numbered": [[0, 1], [1, 2], [2, 3], [3, 4]], "big": [3, 4], "first": 3, "none": null, "all": true, "any": true, "left": "1234", "right": "4321", "sums": [5, 5, 5, 5], "flat": [1, 2, 3, 4, 9, 1, 2, 3, 4], "twice": [1, 1, 2, 2, 3, 3, 4, 4], "len": 4, "head": 1, "third": 3, "sum": 10, "upTo": [0, 1, 2], "has": true, "lacks": false, "where": 2, "nowhere": null, "negated": false, "same": [1, 2, 3, 4]}}],
+  ['logic', [0, 'x'], {"value": {"or": "x", "and": 0, "eq": false, "ne": true}}],
+  ['logic', ['a', 'a'], {"value": {"or": "a", "and": "a", "eq": true, "ne": false}}],
+  ['logic', [null, false], {"value": {"or": false, "and": null, "eq": false, "ne": true}}],
+  ['logic', [3, 3], {"value": {"or": 3, "and": 3, "eq": true, "ne": false}}],
+  ['effects', [[1, 2, 3]], {"value": 8}],
+  ['once', [], {"value": 1}],
 ];
 
-// The TypeScript Mooi's answer to each call, in the shape the Elm one gives.
-function byTypeScript() {
-  let ticks = 0;
-  const m = load(TOY, {
-    ...prelude((msg) => { throw Object.assign(new Error(msg), { refused: true }); }),
-    lookup: (name, env) => env[name] ?? null,
-    bind: (env, name, value) => ({ ...env, [name]: value }),
-    tick: () => ++ticks,
-  });
-  return CALLS.map(([name, args]) => {
-    try {
-      const f = m[name];
-      const value = typeof f === 'function' ? f(...args) : f;
-      return { value: JSON.parse(JSON.stringify(value ?? null)) };
-    } catch (e) {
-      return e.refused ? { refused: e.message } : { broken: e.message };
-    }
-  });
-}
-
-describe.skipIf(!hasElm)('Mooi in Elm', () => {
-  it('answers as Mooi in TypeScript does', () => {
-    const elm = ask({ task: 'mooi', source: TOY, calls: CALLS });
-    const ts = byTypeScript();
-    expect(elm.length).toBe(CALLS.length);
-    CALLS.forEach(([name, args], i) => expect(elm[i], `${name} ${JSON.stringify(args)}`).toEqual(ts[i]));
+describe.skipIf(!hasElm)('Mooi', () => {
+  const answers = ask({ task: 'mooi', source: TOY, calls: CALLS.map(([name, args]) => [name, args]) });
+  CALLS.forEach(([name, args, expected], i) => {
+    it(`${name} ${JSON.stringify(args)}`, () => expect(answers[i]).toEqual(expected));
   });
 
   it('refuses clauses of one name with different arities', () => {

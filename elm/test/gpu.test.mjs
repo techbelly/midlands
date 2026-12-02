@@ -1,56 +1,18 @@
-// The Elm GPU lowering, held to the hashes recorded in tools/corpus.json:
-// for every demo library, every fused pipeline lowered to a coverage image
-// and to appended tokens (or the reason it is refused), and every process
-// as a texture (or why it is not one). The TypeScript lowering is held to
-// the same recording (tools/corpus.test.ts), so the two write the same WGSL
-// and refuse in the same words.
-import { createHash } from 'node:crypto';
-import { readdirSync, readFileSync } from 'node:fs';
+// The GPU lowering: what a plan gives a host, and what is refused, in what
+// words. (The WGSL itself, for every pipeline of every demo library, is held
+// to the recording in tools/corpus.json by tools/corpus.test.ts.)
 import { describe, expect, it } from 'vitest';
-import { librarySourceTexts, read } from '../../demos/src/sources.ts';
 import { ask, hasElm } from '../umgeni.mjs';
+import { gezira, library, mooi, roda } from './sources.mjs';
 
-const recorded = JSON.parse(readFileSync(new URL('../../tools/corpus.json', import.meta.url), 'utf8'));
-const hashOf = (source) => createHash('sha256').update(source).digest('hex').slice(0, 16);
-const mooi = Object.fromEntries(['values', 'nile', 'sugar', 'pipelines'].map((name) => [name, read(`umgeni/src/semantics/${name}.mooi`)]));
-const libraries = readdirSync(new URL('../../demos/nl/', import.meta.url)).filter((f) => f.endsWith('.nl-lib'));
 // gezira's rasterizer, and roda's said for the GPU: what the refusals below are made from.
-const rasterizers = ['types.nl', 'bezier.nl', 'rasterize.nl', 'texture.nl'].map((f) => read(`gezira/${f}`));
-const parallel = read('roda/rasterize-parallel.nl');
+const rasterizers = ['types.nl', 'bezier.nl', 'rasterize.nl', 'texture.nl'].map(gezira);
+const parallel = roda('rasterize-parallel.nl');
 
-// Every WGSL a library can give the GPU, as one text: the same text
-// tools/corpus-sources.ts builds from the TypeScript lowering.
-export function wgslOf(sources) {
-  const processes = ask({ task: 'compile', sources, mooi }).ir.processes;
-  const fused = processes.filter((p) => p.k === 'fused');
-  const sinks = (p) => ({ coverage: { extent: [64, 64], sink: 'coverage' }, appended: { extent: [8], sink: { appended: p.runs.length } } });
-  const lowered = ask({ task: 'lower', sources, mooi, pipelines: fused.flatMap((p) => Object.values(sinks(p)).map((how) => ({ process: p.name, ...how }))) });
-  const textures = ask({ task: 'textures', sources, mooi, processes: processes.map((p) => p.name) });
-  const out = [];
-  processes.forEach((p, i) => {
-    if (p.k === 'fused') {
-      for (const how of Object.keys(sinks(p))) {
-        const said = lowered.shift();
-        if ('refused' in said) out.push(`// ${p.name}, ${how}: refused, ${said.refused}\n`);
-        else for (const pass of said.plan.passes) out.push(`// ${p.name}, ${how}: ${pass.name}\n${pass.wgsl}// bindings ${JSON.stringify(pass.bindings)}\n`);
-      }
-    }
-    const t = textures[i];
-    out.push(t.ok ? `// ${p.name} as a texture\n${t.wgsl}\n` : `// ${p.name} is not a texture: ${t.reason}\n`);
-  });
-  return out.join('\n');
-}
-
-describe.skipIf(!hasElm)('the WGSL the Elm compiler lowers to', () => {
-  for (const lib of libraries) {
-    it(`for ${lib} is what is recorded`, () => {
-      expect(hashOf(wgslOf(librarySourceTexts(`demos/nl/${lib}`)))).toBe(recorded[`${lib} (wgsl)`]);
-    });
-  }
-
+describe.skipIf(!hasElm)('the GPU lowering', () => {
   // What a host needs beside the shaders, on a pipeline every page draws with.
   it('gives a plan the runtime can run: the rasterizer in two passes', () => {
-    const sources = librarySourceTexts('demos/nl/vector.nl-lib');
+    const sources = library('vector.nl-lib');
     const [{ plan }] = ask({ task: 'lower', sources, mooi, pipelines: [{ process: 'RasterizePixels', extent: [480, 640], sink: 'coverage' }] });
     expect(plan.passes.map((p) => p.over)).toEqual(['tokens', 'segments']);
     expect(plan).toMatchObject({ name: 'RasterizePixels', inputWidth: 6, paramWidth: 0, extent: [480, 640], cells: 480 * 640, metaBytes: 32, workgroupSize: 64 });
@@ -106,7 +68,7 @@ describe.skipIf(!hasElm)('the WGSL the Elm compiler lowers to', () => {
   });
 
   it('refuses what is not a fused pipeline, and says what is not a texture', () => {
-    const sources = librarySourceTexts('demos/nl/vector.nl-lib');
+    const sources = library('vector.nl-lib');
     const [said] = ask({ task: 'lower', sources, mooi, pipelines: [{ process: 'Nowhere', extent: [8, 8], sink: 'coverage' }] });
     expect(said.refused).toMatch(/'Nowhere' is not a fused pipeline/);
     expect(ask({ task: 'textures', sources, mooi, processes: ['Nowhere'] })).toEqual([{ ok: false, reason: "'Nowhere' did not compile" }]);
