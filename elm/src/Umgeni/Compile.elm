@@ -19,6 +19,7 @@ import Nile.Parse
 import Umgeni.Elaborate as Elaborate
 import Umgeni.Ir as Ir
 import Umgeni.Js as Js
+import Umgeni.Pass.Derivative as Derivative
 import Umgeni.Pass.Fold as Fold
 import Umgeni.Pass.Fuse as Fuse
 import Umgeni.Pass.Prune as Prune
@@ -74,22 +75,38 @@ compile options equations sources =
                 Elaborate.elaborate equations modules
                     |> Result.andThen
                         (\elaborated ->
-                            let
-                                ir =
-                                    passes options elaborated.ir
-                            in
-                            Js.generate { wasm = options.target == WebAssembly, boolCond = options.boolCond, countOps = options.countOps } ir
-                                |> Result.map
-                                    (\source ->
-                                        { source = source
-                                        , ir = ir
-                                        , unsupported = elaborated.unsupported
-                                        , templates = elaborated.templates
-                                        , modules = modules
-                                        }
+                            asked options elaborated.ir
+                                |> Result.andThen
+                                    (\derived ->
+                                        let
+                                            ir =
+                                                passes options derived.ir
+                                        in
+                                        Js.generate { wasm = options.target == WebAssembly, boolCond = options.boolCond, countOps = options.countOps } ir
+                                            |> Result.map
+                                                (\source ->
+                                                    { source = source
+                                                    , ir = ir
+                                                    , unsupported = elaborated.unsupported ++ derived.unsupported
+                                                    , templates = elaborated.templates
+                                                    , modules = modules
+                                                    }
+                                                )
                                     )
                         )
             )
+
+
+{-| The library asked for: itself, or its derivative in so many directions,
+with the processes that have none.
+-}
+asked : Options -> Ir.Module -> Result String { ir : Ir.Module, unsupported : List ( String, String ) }
+asked options ir =
+    if options.directions > 0 then
+        Derivative.derivative options.directions ir
+
+    else
+        Ok { ir = ir, unsupported = [] }
 
 
 {-| In this order. Fusion first, since it is the only pass that moves
