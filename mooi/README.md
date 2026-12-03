@@ -243,7 +243,7 @@ A tree is plain data: `{ kind: 'add', left: …, right: … }`.
 
 ## The implementation
 
-About 1,950 lines of Elm in [src/](src/) (`npm run sizes`):
+About 3,200 lines of Elm in [src/](src/) (`npm run sizes`):
 
 - [Mooi/Lex.elm](src/Mooi/Lex.elm) makes the text tokens. It is where a heading's equations are given their name.
 - [Mooi/Notation.elm](src/Mooi/Notation.elm) reads a file's letters and its ways of writing, and puts the node in place of each `⟦ … ⟧`. The parser and the evaluator never see a bracket.

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# The shape of the Elm, measured the same way every time, for RUBRIC.md's
-# hard criteria: for each area, its longest function, its deepest
-# indentation, and how many functions take more than five parameters.
+# The shape of the Elm, measured the same way every time: for each area,
+# its longest function, its deepest indentation, and how many functions
+# take more than five parameters.
 #
 #   python3 tools/shape.py            every area, one line each
 #   python3 tools/shape.py middle     one area, with its ten longest functions

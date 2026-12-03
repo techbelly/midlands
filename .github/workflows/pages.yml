@@ -1,9 +1,10 @@
 # Publishes the site (site/dist: the short demos, with the notebook under it) to GitHub Pages. Enable it once in the
 # repository: Settings → Pages → Source: GitHub Actions.
 name: pages
+# Started by hand for now (Actions → pages → Run workflow), while the
+# site's words are being rewritten. To publish on every push to main again,
+# add:  push: { branches: [main] }
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
