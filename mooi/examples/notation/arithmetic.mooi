@@ -1,0 +1,70 @@
+-- A language of sums and products of x, and what it means.
+--
+-- This is examples/arithmetic.mooi again, with the language on the page.
+-- The first four lines say how its pieces will be written here; from then
+-- on a sum is written as a sum.
+
+⟦ n ⟧     = num{value: n}
+⟦ x ⟧     = x{}
+⟦ a + b ⟧ = add{left: a, right: b}
+⟦ a * b ⟧ = mul{left: a, right: b}
+
+-- What a sum comes to, for whoever reads it (d).
+
+eval : Sum → Reader → Answer
+eval ⟦ n ⟧ d     = d.num n
+eval ⟦ x ⟧ d     = d.x
+eval ⟦ a + b ⟧ d = d.add (eval a d) (eval b d)
+eval ⟦ a * b ⟧ d = d.mul (eval a d) (eval b d)
+
+-- Read with numbers, the equations are an interpreter.
+
+numbers x =
+  { num: \n -> n
+  , x:   x
+  , add: \a b -> a + b
+  , mul: \a b -> a * b }
+
+-- Read with text, they are a compiler: out comes a program.
+
+text =
+  { num: \n -> str n
+  , x:   "x"
+  , add: \a b -> "(" ++ a ++ " + " ++ b ++ ")"
+  , mul: \a b -> a ++ " * " ++ b }
+
+-- Read with pairs, a value and how fast it changes as x does,
+-- they are the derivative.
+
+slopes x =
+  { num: \n -> [n, 0]
+  , x:   [x, 1]
+  , add: \[a, da] [b, db] -> [a + b, da + db]
+  , mul: \[a, da] [b, db] -> [a * b, a * db + da * b] }
+
+-- Read with trees, they are a simplifier.
+
+trees =
+  { num: \n -> ⟦ n ⟧
+  , x:   ⟦ x ⟧
+  , add: plus
+  , mul: times }
+
+plus : Sum → Sum → Sum
+plus ⟦ m ⟧ ⟦ n ⟧ = num{value: m + n}
+plus ⟦ 0 ⟧ b     = b
+plus a ⟦ 0 ⟧     = a
+plus a b         = ⟦ a + b ⟧
+
+times : Sum → Sum → Sum
+times ⟦ m ⟧ ⟦ n ⟧ = num{value: m * n}
+times ⟦ 0 ⟧ b     = ⟦ 0 ⟧
+times a ⟦ 0 ⟧     = ⟦ 0 ⟧
+times ⟦ 1 ⟧ b     = b
+times a ⟦ 1 ⟧     = a
+times a b         = ⟦ a * b ⟧
+
+value e x = eval e (numbers x)
+program e = eval e text
+slope e x = eval e (slopes x)
+simpler e = eval e trees

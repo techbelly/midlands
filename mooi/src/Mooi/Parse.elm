@@ -7,191 +7,9 @@ it, and the operators bind in the order ; |> ?? || && comparisons ++ + - \* /
 with application tighter than all of them.
 -}
 
+import Mooi.Lex as Lex exposing (Token(..))
+import Mooi.Notation
 import Mooi.Syntax exposing (Clause, Expr(..), FieldInit(..), Lit(..), Pat(..))
-
-
-type Token
-    = Name String
-    | NodeOpen String -- name{
-    | Number Float
-    | Text String
-    | Sym String
-    | Paragraph
-
-
-
--- TOKENS
-
-
-isLetter : Char -> Bool
-isLetter c =
-    Char.isAlpha c || (Char.toCode c > 127 && Char.toUpper c /= Char.toLower c)
-
-
-nameStart : Char -> Bool
-nameStart c =
-    isLetter c || c == '_'
-
-
-nameChar : Char -> Bool
-nameChar c =
-    isLetter c || Char.isDigit c || c == '_' || c == '\''
-
-
-symbols : List String
-symbols =
-    [ "...", "->", "|>", "??", "||", "&&", "==", "!=", "<=", ">=", "++", "(", ")", "[", "]", "{", "}", ",", "=", "|", "@", "\\", ";", "<", ">", "+", "-", "*", "/", ".", ":" ]
-
-
-{-| A line starting at column 0 (but for the first, and for comments) starts
-a definition.
--}
-layout : String -> String
-layout src =
-    String.lines src
-        |> List.indexedMap
-            (\i line ->
-                case String.uncons line of
-                    Just ( c, _ ) ->
-                        if i > 0 && not (c == ' ' || c == '\t' || c == '\u{000D}' || c == '-') then
-                            "¶ " ++ line
-
-                        else
-                            line
-
-                    Nothing ->
-                        line
-            )
-        |> String.join "\n"
-
-
-tokens : List Char -> List Token -> Result String (List Token)
-tokens chars done =
-    case chars of
-        [] ->
-            Ok (List.reverse done)
-
-        c :: rest ->
-            if c == ' ' || c == '\n' || c == '\t' || c == '\u{000D}' then
-                tokens rest done
-
-            else if c == '¶' then
-                tokens rest (Paragraph :: done)
-
-            else if c == '-' && List.head rest == Just '-' then
-                tokens (dropWhile (\x -> x /= '\n') rest) done
-
-            else if c == '"' then
-                let
-                    ( inside, after ) =
-                        span (\x -> x /= '"') rest
-                in
-                case after of
-                    _ :: more ->
-                        tokens more (Text (String.fromList inside) :: done)
-
-                    [] ->
-                        Err "mooi: a string is not closed"
-
-            else if Char.isDigit c then
-                let
-                    ( whole, after ) =
-                        span Char.isDigit chars
-
-                    ( digits, more ) =
-                        case after of
-                            '.' :: d :: _ ->
-                                if Char.isDigit d then
-                                    let
-                                        ( fraction, beyond ) =
-                                            span Char.isDigit (List.drop 1 after)
-                                    in
-                                    ( whole ++ ('.' :: fraction), beyond )
-
-                                else
-                                    ( whole, after )
-
-                            _ ->
-                                ( whole, after )
-                in
-                case String.toFloat (String.fromList digits) of
-                    Just n ->
-                        tokens more (Number n :: done)
-
-                    Nothing ->
-                        Err "mooi: a number is not one"
-
-            else if nameStart c then
-                let
-                    ( name, after ) =
-                        span nameChar chars
-                in
-                case after of
-                    '{' :: more ->
-                        tokens more (NodeOpen (String.fromList name) :: done)
-
-                    _ ->
-                        tokens after (Name (String.fromList name) :: done)
-
-            else
-                case firstSymbol chars symbols of
-                    Just ( sym, after ) ->
-                        tokens after (Sym sym :: done)
-
-                    Nothing ->
-                        Err ("mooi: unexpected '" ++ String.fromChar c ++ "'")
-
-
-firstSymbol : List Char -> List String -> Maybe ( String, List Char )
-firstSymbol chars candidates =
-    case candidates of
-        [] ->
-            Nothing
-
-        sym :: others ->
-            let
-                n =
-                    String.length sym
-            in
-            if String.fromList (List.take n chars) == sym then
-                Just ( sym, List.drop n chars )
-
-            else
-                firstSymbol chars others
-
-
-span : (a -> Bool) -> List a -> ( List a, List a )
-span keep list =
-    spanHelp keep list []
-
-
-spanHelp : (a -> Bool) -> List a -> List a -> ( List a, List a )
-spanHelp keep list taken =
-    case list of
-        x :: rest ->
-            if keep x then
-                spanHelp keep rest (x :: taken)
-
-            else
-                ( List.reverse taken, list )
-
-        [] ->
-            ( List.reverse taken, [] )
-
-
-dropWhile : (a -> Bool) -> List a -> List a
-dropWhile drop list =
-    case list of
-        x :: rest ->
-            if drop x then
-                dropWhile drop rest
-
-            else
-                list
-
-        [] ->
-            []
-
 
 
 -- THE PARSER: each part takes the tokens and gives what it read and the rest
@@ -203,11 +21,9 @@ type alias P a =
 
 parse : String -> Result String (List ( String, List Clause ))
 parse src =
-    tokens (String.toList (layout src)) []
-        |> Result.andThen
-            (\ts ->
-                program (dropParagraphs ts) []
-            )
+    Lex.lex src
+        |> Result.andThen (Mooi.Notation.expand pattern)
+        |> Result.andThen (\ts -> program (dropParagraphs ts) [])
 
 
 dropParagraphs : List Token -> List Token
@@ -238,30 +54,8 @@ program ts done =
                                 program (dropParagraphs more) (def :: done)
 
                             other :: _ ->
-                                Err ("mooi: unexpected " ++ show other ++ " in the definition of '" ++ Tuple.first def ++ "'")
+                                Err ("mooi: unexpected " ++ Lex.show other ++ " in the definition of '" ++ Tuple.first def ++ "'")
                     )
-
-
-show : Token -> String
-show t =
-    case t of
-        Name n ->
-            "'" ++ n ++ "'"
-
-        NodeOpen n ->
-            "'" ++ n ++ "{'"
-
-        Number n ->
-            String.fromFloat n
-
-        Text s ->
-            "\"" ++ s ++ "\""
-
-        Sym s ->
-            "'" ++ s ++ "'"
-
-        Paragraph ->
-            "a new definition"
 
 
 keywords : List String
@@ -310,7 +104,7 @@ definition ts =
                         )
 
         other :: _ ->
-            Err ("mooi: a definition starts with a name, not " ++ show other)
+            Err ("mooi: a definition starts with a name, not " ++ Lex.show other)
 
         [] ->
             Err "mooi: a definition is missing"
@@ -761,7 +555,7 @@ atom ts =
                         Ok ( Var name, rest )
 
         other :: _ ->
-            Err ("mooi: an expression should be here, not " ++ show other)
+            Err ("mooi: an expression should be here, not " ++ Lex.show other)
 
         [] ->
             Err "mooi: an expression is missing"
