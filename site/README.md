@@ -19,7 +19,9 @@ npm run site:serve    # from the root: build into site/dist and serve it
 - [start.js](start.js) starts each figure with the texts it asks for.
 - [host.js](host.js) does the one thing a figure cannot, being Elm: run the
   code it has generated, on the CPU or the GPU.
-- [style.css](style.css) is the one stylesheet. `tiger.png` is drawn by
+- [style.css](style.css) is the one stylesheet. Code is set in [fonts/](fonts/)'s
+  font, which is JuliaMono cut down to the characters the site shows
+  (`tools/site-font.py`): most monospace fonts have no `⟦` or `⟧`. `tiger.png` is drawn by
   `npx tsx tools/tiger-png.ts`.
 
 To add a page: write `pages/name.html` with a
