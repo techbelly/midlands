@@ -114,6 +114,42 @@ describe('a derivative in many directions', () => {
     expect(js.length).toBeGreaterThan(1000);
     same(wasm, js, n, 'RasterizeParallel');
   });
+
+  // A token goes into a WebAssembly function as its parameters, and an
+  // engine allows a function 1,000. A Bezier in 166 directions is 1,002
+  // numbers, so its kernels stay in JavaScript, and nothing is refused.
+  it('a Bezier in 166 directions, wider than WebAssembly takes: the same either way', () => {
+    const n = 166;
+    const input = [dualToken([3.3, 2.1, 8.2, 9.7, 12.4, 4.9], n, (d) => Array.from({ length: 6 }, (_, k) => (d % 6 === k ? 1 : 0)))];
+    const js = run(compileLibrary(rasterizers, { directions: n }).api.RasterizeParallel([]), input.map((t) => [...t]));
+    const wasm = run(compileLibrary(rasterizers, { directions: n, target: 'wasm' }).api.RasterizeParallel([]), input.map((t) => [...t]));
+    expect(js.length).toBeGreaterThan(10);
+    same(wasm, js, n, 'RasterizeParallel');
+  });
+});
+
+describe('a worklist in WebAssembly', () => {
+  // Each token leaves one behind on the worklist and goes round again, so
+  // the list is as deep as the first number is large. In WebAssembly it
+  // has room for 4,096 numbers; one more stops the module. (A pipeline,
+  // since a kernel by itself is not compiled to WebAssembly.)
+  const deep = [
+    'Deep : Real >> Real\n    ∀ v\n        if v > 0\n            << 0 - 1\n            << v - 1\n        else\n            >> v\n',
+    'Through : Real >> Real\n    ∀ v\n        >> v\n',
+    'DeepThrough : Real >> Real\n    ⇒ Deep → Through\n',
+  ];
+  it('holds 4,096 tokens, as JavaScript does', () => {
+    const inWasm = compileLibrary(deep, { target: 'wasm' });
+    expect(inWasm.source).toContain('rt.wasmModule');
+    const js = run(compileLibrary(deep).api.DeepThrough([]), [[4096]]);
+    expect(js.length).toBe(4097);
+    expect(run(inWasm.api.DeepThrough([]), [[4096]])).toEqual(js);
+  });
+  it('stops at one more, and runs rightly again afterwards', () => {
+    const inWasm = compileLibrary(deep, { target: 'wasm' });
+    expect(() => run(inWasm.api.DeepThrough([]), [[4097]])).toThrow();
+    expect(run(inWasm.api.DeepThrough([]), [[10]]).length).toBe(11);
+  });
 });
 
 describe('what has no derivative says so', () => {

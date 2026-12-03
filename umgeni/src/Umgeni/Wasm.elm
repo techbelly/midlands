@@ -1,4 +1,4 @@
-module Umgeni.Wasm exposing (Layout, Pipeline, compilePipeline, inWasm)
+module Umgeni.Wasm exposing (Layout, Pipeline, compilePipeline, crosses, inWasm)
 
 {-| WebAssembly: a whole fused pipeline as one module, so that a token
 does not leave the module's memory until it is output.
@@ -59,14 +59,15 @@ type alias Pipeline =
     }
 
 
-{-| What is compiled to WebAssembly: runs of kernels with no prologue, and
-the stages that work on a whole stream in place.
+{-| What is compiled to WebAssembly: runs of kernels with no prologue,
+whose tokens can be handed to a function, and the stages that work on a
+whole stream in place.
 -}
 inWasm : Run -> Bool
 inWasm run =
     case run of
         Kernels stages ->
-            List.all (\stage -> List.isEmpty stage.kernel.prologue) stages
+            List.all (\stage -> List.isEmpty stage.kernel.prologue && crosses stage.kernel.inputWidth) stages
 
         Whole (DupCat _ _) ->
             False
@@ -76,6 +77,16 @@ inWasm run =
 
         Whole _ ->
             True
+
+
+{-| Whether a token so wide can be handed to a kernel. It goes as the
+parameters of the kernel's function, a number each, and an engine allows a
+function 1,000 parameters. A library compiled as its derivative in many
+directions has tokens wider than that.
+-}
+crosses : Int -> Bool
+crosses tokenWidth =
+    tokenWidth <= 1000
 
 
 {-| The runs (each of them `inWasm`) as a module: its bytes, and where its
@@ -1041,14 +1052,18 @@ statement surroundings stmt =
             Seq []
 
 
-{-| `<<`: the token onto the kernel's worklist. A list that is full stops
-the module.
+{-| `<<`: the token onto the kernel's worklist. A list with no room for it
+stops the module, before anything is written past the list's end.
 -}
 feed : Slot -> List Code -> Code
 feed slot values =
+    let
+        lastRoom =
+            slot.stackEnd - 8 * List.length values
+    in
     Seq
-        [ append slot.stackPointer values
-        , ifThen [ globalGet slot.stackPointer, i32 slot.stackEnd, i32GtU ] [ unreachable ]
+        [ ifThen [ globalGet slot.stackPointer, i32 lastRoom, i32GtU ] [ unreachable ]
+        , append slot.stackPointer values
         ]
 
 

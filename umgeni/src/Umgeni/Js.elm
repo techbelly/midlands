@@ -170,7 +170,7 @@ define options process written =
             Ok { written | definitions = written.definitions ++ [ definition ] }
 
         FusedProcess fused ->
-            if options.wasm && List.all Wasm.inWasm fused.runs then
+            if options.wasm && wholeInWasm fused then
                 oneWasmModule fused written
 
             else
@@ -232,6 +232,15 @@ kept name parts written =
         | memos = written.memos ++ [ "const " ++ cell ++ " = rt.memo(); // " ++ name ]
         , definitions = written.definitions ++ [ definition ]
     }
+
+
+{-| Whether a fused pipeline can be one WebAssembly module: each of its
+runs can be, and so can the tokens it is given.
+-}
+wholeInWasm : Fused -> Bool
+wholeInWasm fused =
+    List.all Wasm.inWasm fused.runs
+        && Maybe.withDefault True (Maybe.map Wasm.crosses (Ir.inputWidthOf fused))
 
 
 {-| A fused pipeline all of which WebAssembly takes: one module, which

@@ -22,8 +22,8 @@ export interface CompileOptions {
   /** Compile the library as its own derivative in this many directions:
    *  every token is 1 + directions times as wide, its values and then each
    *  direction's derivatives. Processes that have no derivative are listed
-   *  as unsupported. With target 'wasm' a token may be at most 1,000 numbers
-   *  wide. Default: none. */
+   *  as unsupported. With target 'wasm', kernels whose tokens are more
+   *  than 1,000 numbers wide stay in JavaScript. Default: none. */
   directions?: number;
   /** The passes, each on unless said otherwise: fusion of a pipeline's
    *  kernels; folding, sharing and pruning of scalar code; tail feeds. */
