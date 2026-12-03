@@ -1,30 +1,39 @@
-module Umgeni.Elaborate.Process exposing (Desugared, Loaded, desugar, family, kernel, pipeline, refused)
+module Umgeni.Elaborate.Process exposing
+    ( Loaded, load, loadSugar
+    , Desugared, desugar
+    , kernel, family, pipeline
+    )
 
 {-| Each kind of process, elaborated: a kernel, a family, a pipeline.
 
 The equations do the work. A kernel's sugar is written out by sugar.mooi
 and its statements are staged by nile.mooi (Umgeni.Staged); a pipeline's
 stages are worked out by pipelines.mooi; a family is its members staged one
-by one and handed to Umgeni.Substitute. What is here is asking them, with
-what the program declares, and reading what they answer.
+by one and handed to Umgeni.Substitute. What is here is loading them,
+asking them, with what the program declares, and reading what they answer.
 
 -}
 
 import Dict
 import Mooi exposing (Error(..), Value(..))
 import Mooi.Data as Data
+import Mooi.Prelude
 import Nile.Ast as A
 import Nile.Encode
 import Set exposing (Set)
-import Umgeni.Elaborate.Declared as Declared exposing (Declared)
+import Umgeni.Elaborate.Declared as Declared exposing (Declared, refused)
 import Umgeni.Elaborate.Host as Host
 import Umgeni.Ir as Ir
 import Umgeni.Ir.Read as Read
 import Umgeni.Meaning as Meaning
 import Umgeni.Results as Results
 import Umgeni.Shape as Shape exposing (ParamGroup, Stream)
-import Umgeni.Staged as Staged exposing (Semantics, Staging, V)
+import Umgeni.Staged as Staged exposing (Semantics, Staging, Unstaged, V)
 import Umgeni.Substitute as Substitute
+
+
+
+-- THE EQUATIONS
 
 
 {-| A program's declarations, and the equations loaded for it.
@@ -37,12 +46,27 @@ type alias Loaded =
     }
 
 
-{-| A complaint about the program, not about the compiler: the process is
-left out, with the reason, and the rest of the library compiles.
+{-| Each file of equations, given what it may ask of the program.
+pipelines.mooi works on values, so it has values.mooi with it.
 -}
-refused : Result String a -> Result Error a
-refused =
-    Result.mapError Refused
+load :
+    { values : String, nile : String, sugar : String, pipelines : String }
+    -> Declared
+    -> Result String Loaded
+load sources declared =
+    Staged.load { values = sources.values, nile = sources.nile } (Host.programInfo declared)
+        |> Result.andThen
+            (\semantics ->
+                Result.map2
+                    (\sugar pipelines -> { declared = declared, semantics = semantics, sugar = sugar, pipelines = pipelines })
+                    (loadSugar sources.sugar)
+                    (Mooi.load (sources.values ++ "\n" ++ sources.pipelines) (Host.forPipelines declared semantics))
+            )
+
+
+loadSugar : String -> Result String (Mooi.Program Staging)
+loadSugar sugar =
+    Mooi.load sugar Mooi.Prelude.prelude
 
 
 ask : Mooi.Program Staging -> String -> List V -> Result Error V
@@ -90,23 +114,23 @@ sugarDeclared : V -> Result Error Sugar
 sugarDeclared declared =
     case ( Data.field "scan" declared, Data.field "window" declared ) of
         ( (Rec _) as scan, _ ) ->
-            case ( Data.field "op" scan, Data.field "identity" scan ) of
-                ( Str operator, Num identity ) ->
-                    Ok (Scan { key = Data.text (Data.field "key" scan), operator = operator, identity = identity })
-
-                _ ->
-                    Err (Broken "a scan was declared without its operator")
+            scanDeclared scan
 
         ( _, (Rec _) as window ) ->
-            case Data.field "key" window of
-                Str key ->
-                    Ok (Window (Just key))
-
-                _ ->
-                    Ok (Window Nothing)
+            Ok (Window (Data.string (Data.field "key" window)))
 
         _ ->
             Ok NoSugar
+
+
+scanDeclared : V -> Result Error Sugar
+scanDeclared scan =
+    case ( Data.field "op" scan, Data.field "identity" scan ) of
+        ( Str operator, Num identity ) ->
+            Ok (Scan { key = Data.text (Data.field "key" scan), operator = operator, identity = identity })
+
+        _ ->
+            Err (Broken "a scan was declared without its operator")
 
 
 {-| What the sugar declared, with each key as its offset in the token.
@@ -123,7 +147,8 @@ access stream sugar =
 
         Scan scan ->
             offsetOf scan.key "scan key"
-                |> Result.map (\offset -> Just (Ir.Scan { key = offset, operator = scan.operator, identity = scan.identity }))
+                |> Result.map
+                    (\offset -> Just (Ir.Scan { key = offset, operator = scan.operator, identity = scan.identity }))
 
         Window Nothing ->
             Ok (Just (Ir.Window Nothing))
@@ -139,17 +164,33 @@ access stream sugar =
 
 {-| A kernel, staged: with ⇒ statements still in it if it has any.
 -}
-kernel : Loaded -> A.Process -> Stream -> Result Error Ir.Kernel
-kernel loaded process stream =
+kernel : Loaded -> A.Process -> Result Error Ir.Kernel
+kernel loaded process =
+    refused (Declared.plainStream loaded.declared process.name process.type_)
+        |> Result.andThen (kernelOver loaded process)
+
+
+{-| A kernel staged over stream types that need not be the ones it was
+written with: a family's member is staged over the ones it stands in with.
+-}
+kernelOver : Loaded -> A.Process -> Stream -> Result Error Ir.Kernel
+kernelOver loaded process stream =
     desugar loaded.sugar loaded.declared process
-        |> Result.andThen (toStage loaded.declared process stream)
+        |> Result.andThen (unstaged loaded.declared process stream)
         |> Result.andThen (Staged.stageKernel loaded.semantics)
 
 
-toStage : Declared -> A.Process -> Stream -> Desugared -> Result Error { kernel : V, name : String, params : List ParamGroup, stream : Stream, access : Maybe Ir.Access }
-toStage declared process stream desugared =
+unstaged : Declared -> A.Process -> Stream -> Desugared -> Result Error Unstaged
+unstaged declared process stream desugared =
     Result.map2
-        (\declaredAccess params -> { kernel = desugared.kernel, name = process.name, params = params, stream = stream, access = declaredAccess })
+        (\declaredAccess params ->
+            { kernel = desugared.kernel
+            , name = process.name
+            , params = params
+            , stream = stream
+            , access = declaredAccess
+            }
+        )
         (access stream desugared.sugar)
         (refused (Declared.paramGroups declared process))
 
@@ -165,22 +206,24 @@ become (its members) and the generators it may call.
 family : Loaded -> A.Process -> Result Error (List Ir.Process)
 family loaded root =
     refused (Declared.plainStream loaded.declared root.name root.type_)
-        |> Result.andThen
-            (\stream ->
-                Result.map2
-                    (\reached params ->
-                        { root = root.name
-                        , paramWidth = Shape.paramWidth params
-                        , inputWidth = Shape.width stream.input
-                        , outputWidth = Shape.width stream.output
-                        , members = reached.members
-                        , generators = reached.generators
-                        }
-                    )
-                    (reach loaded { name = root.name, stream = stream } root.name nothingReached)
-                    (refused (Declared.paramGroups loaded.declared root))
-            )
+        |> Result.andThen (familyOver loaded root)
         |> Result.andThen Substitute.assembleFamily
+
+
+familyOver : Loaded -> A.Process -> Stream -> Result Error Substitute.Family
+familyOver loaded root stream =
+    Result.map2
+        (\reached params ->
+            { root = root.name
+            , paramWidth = Shape.paramWidth params
+            , inputWidth = Shape.width stream.input
+            , outputWidth = Shape.width stream.output
+            , members = reached.members
+            , generators = reached.generators
+            }
+        )
+        (reach loaded { name = root.name, stream = stream } root.name nothingReached)
+        (refused (Declared.paramGroups loaded.declared root))
 
 
 type alias Root =
@@ -214,9 +257,16 @@ reach loaded root name reached =
                 Err (Broken ("a mid-stream ⇒ names '" ++ name ++ "', which is no process"))
 
             Just process ->
+                let
+                    targets =
+                        Declared.forwardTargets (Declared.processStmts process)
+
+                    seen =
+                        { reached | seen = Set.insert name reached.seen }
+                in
                 streamStandingIn loaded.declared root process
-                    |> Result.andThen (\stream -> visitMember loaded process stream { reached | seen = Set.insert name reached.seen })
-                    |> Result.andThen (\visited -> Results.fold (reach loaded root) visited (Declared.forwardTargets (Declared.processStmts process)))
+                    |> Result.andThen (\stream -> visit loaded process stream seen)
+                    |> Result.andThen (\visited -> Results.fold (reach loaded root) visited targets)
 
 
 {-| A process can stand in for the root if its tokens are as wide as the
@@ -225,11 +275,12 @@ root's, in and out.
 streamStandingIn : Declared -> Root -> A.Process -> Result Error Stream
 streamStandingIn declared root process =
     let
-        widths stream =
-            ( Shape.width stream.input, Shape.width stream.output )
-
         fits stream =
-            widths stream == widths root.stream
+            (Shape.width stream.input == Shape.width root.stream.input)
+                && (Shape.width stream.output == Shape.width root.stream.output)
+
+        differs =
+            Refused ("'" ++ process.name ++ "' cannot stand in for '" ++ root.name ++ "': stream types differ")
     in
     refused (Declared.streamOf declared process.type_)
         |> Result.andThen
@@ -240,26 +291,23 @@ streamStandingIn declared root process =
                             Ok plain
 
                         else
-                            Err (differs root process)
+                            Err differs
 
                     Nothing ->
-                        Err (differs root process)
+                        Err differs
             )
 
 
-differs : Root -> A.Process -> Error
-differs root process =
-    Refused ("'" ++ process.name ++ "' cannot stand in for '" ++ root.name ++ "': stream types differ")
-
-
-visitMember : Loaded -> A.Process -> Stream -> Reached -> Result Error Reached
-visitMember loaded process stream reached =
+{-| A process reached is a generator to be called or a member to become.
+-}
+visit : Loaded -> A.Process -> Stream -> Reached -> Result Error Reached
+visit loaded process stream reached =
     if Set.member process.name loaded.declared.generators then
         generator loaded process
             |> Result.map (\made -> { reached | generators = reached.generators ++ [ made ] })
 
     else
-        kernel loaded process stream
+        kernelOver loaded process stream
             |> Result.map (\made -> { reached | members = reached.members ++ [ made ] })
 
 
@@ -269,7 +317,13 @@ frame, and its prologue's declarations are plain locals.
 generator : Loaded -> A.Process -> Result Error Substitute.Generator
 generator loaded process =
     Result.map2
-        (\params stream -> { prologue = List (List.map Nile.Encode.stmt process.prologue), name = process.name, params = params, stream = stream })
+        (\params stream ->
+            { prologue = List (List.map Nile.Encode.stmt process.prologue)
+            , name = process.name
+            , params = params
+            , stream = stream
+            }
+        )
         (refused (Declared.paramGroups loaded.declared process))
         (refused (Declared.plainStream loaded.declared process.name process.type_))
         |> Result.andThen (Staged.stageGenerator loaded.semantics)
@@ -285,15 +339,26 @@ what comes in.
 -}
 pipeline : Loaded -> A.Process -> List A.PipelineElem -> Result Error Ir.Pipeline
 pipeline loaded process elements =
-    Result.map2 Tuple.pair
-        (refused (Declared.plainStream loaded.declared process.name process.type_))
-        (refused (Declared.paramGroups loaded.declared process))
+    refused (Declared.plainStream loaded.declared process.name process.type_)
         |> Result.andThen
-            (\( stream, groups ) ->
-                ask loaded.pipelines "pipeline" [ Str process.name, List (List.map Nile.Encode.pipelineElem elements), overSlots groups, Meaning.noNames, Shape.encode stream.input ]
-                    |> Result.andThen (\answer -> Result.mapError Broken (Read.stages (Data.field "stages" answer)))
-                    |> Result.map (\stages -> { name = process.name, paramWidth = Shape.paramWidth groups, stages = stages })
+            (\stream ->
+                refused (Declared.paramGroups loaded.declared process)
+                    |> Result.andThen (stagesOf loaded process elements stream)
             )
+
+
+stagesOf : Loaded -> A.Process -> List A.PipelineElem -> Stream -> List ParamGroup -> Result Error Ir.Pipeline
+stagesOf loaded process elements stream groups =
+    let
+        asWritten =
+            List (List.map Nile.Encode.pipelineElem elements)
+
+        comingIn =
+            Shape.encode stream.input
+    in
+    ask loaded.pipelines "pipeline" [ Str process.name, asWritten, overSlots groups, Meaning.noNames, comingIn ]
+        |> Result.andThen (\answer -> Result.mapError Broken (Read.stages (Data.field "stages" answer)))
+        |> Result.map (\stages -> { name = process.name, paramWidth = Shape.paramWidth groups, stages = stages })
 
 
 {-| A pipeline's parameters by name, each reading its own slots.

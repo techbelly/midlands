@@ -103,11 +103,18 @@ forPipelines declared semantics =
 
 program : Declared -> Semantics -> V
 program declared semantics =
+    let
+        ofShape shape answer =
+            shapeGiven shape |> andThen (\given -> Meaning.hostFunction (answer given))
+
+        shapeOfType type_ =
+            Result.map Shape.encode (Meaning.shapeAsked (Declared.shapeOf declared) type_)
+    in
     Data.record
-        [ ( "field", fn2 (\shape name -> shapeGiven shape |> andThen (\given -> Meaning.hostFunction (field given (text name)))) )
-        , ( "realField", fn3 (\shape name what -> shapeGiven shape |> andThen (\given -> Meaning.hostFunction (realField given (text name) (text what)))) )
+        [ ( "field", fn2 (\shape name -> ofShape shape (\given -> field given (text name))) )
+        , ( "realField", fn3 (\shape name what -> ofShape shape (\given -> realField given (text name) (text what))) )
         , ( "expr", fn2 (\expr environment -> workedOutApart (Staged.stageExpr semantics expr environment)) )
-        , ( "type", fn1 (\type_ -> Meaning.hostFunction (Result.map Shape.encode (Meaning.shapeAsked (Declared.shapeOf declared) type_))) )
+        , ( "type", fn1 (\type_ -> Meaning.hostFunction (shapeOfType type_)) )
         , ( "stream", pure1 (\name -> stream declared (text name)) )
         , ( "known", pure1 (\name -> Bool (Dict.member (text name) declared.streams)) )
         , ( "template", pure1 (\name -> template declared (text name)) )
@@ -130,7 +137,8 @@ shapeGiven value =
 field : Shape -> String -> Result String V
 field shape name =
     Shape.fieldInfo shape name
-        |> Result.map (\found -> Data.record [ ( "offset", Num (toFloat found.offset) ), ( "shape", Shape.encode found.shape ) ])
+        |> Result.map
+            (\found -> Data.record [ ( "offset", Num (toFloat found.offset) ), ( "shape", Shape.encode found.shape ) ])
 
 
 realField : Shape -> String -> String -> Result String V
@@ -166,17 +174,27 @@ template declared name =
     case Dict.get name declared.processes of
         Just process ->
             if Declared.isTemplate declared process then
-                Data.record
-                    [ ( "name", Str process.name )
-                    , ( "params", List (List.map Nile.Encode.param (Maybe.withDefault [] process.params)) )
-                    , ( "pipeline", Maybe.withDefault Null (Maybe.map (\elements -> List (List.map Nile.Encode.pipelineElem elements)) (Declared.pipelineBody process)) )
-                    ]
+                asSyntax process
 
             else
                 Null
 
         Nothing ->
             Null
+
+
+asSyntax : A.Process -> V
+asSyntax process =
+    let
+        pipeline =
+            Declared.pipelineBody process
+                |> Maybe.map (\elements -> List (List.map Nile.Encode.pipelineElem elements))
+    in
+    Data.record
+        [ ( "name", Str process.name )
+        , ( "params", List (List.map Nile.Encode.param (Maybe.withDefault [] process.params)) )
+        , ( "pipeline", Maybe.withDefault Null pipeline )
+        ]
 
 
 isStream : Declared -> V -> Bool

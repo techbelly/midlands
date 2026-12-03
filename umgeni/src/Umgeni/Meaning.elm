@@ -1,6 +1,6 @@
 module Umgeni.Meaning exposing
     ( Domain, Cell, ProgramInfo, OpEntry, Meaning, Kernel
-    , load, kernel, call
+    , load, kernel, call, streamTypes
     , hostFunction, shapeAsked, noNames, bind, lookup
     , andMap
     )
@@ -26,7 +26,7 @@ names bound to values, and the equations loaded with all of it.
 
 import Dict exposing (Dict)
 import Mooi exposing (M, Value(..), andThen, fn0, fn1, fn2, fn3, pure1, pure2, pure3, succeed)
-import Mooi.Data exposing (record, text)
+import Mooi.Data as Data exposing (record, text)
 import Mooi.Prelude
 import Nile.Ast as A
 import Nile.Decode
@@ -78,7 +78,7 @@ asValue domain =
         , ( "branch", fn3 (\condition then_ else_ -> done (domain.branch condition (doing then_) (doing else_))) )
         , ( "emit", fn1 (\values -> items values |> andThen (\list -> done (domain.emit list))) )
         , ( "feed", fn1 (\values -> items values |> andThen (\list -> done (domain.feed list))) )
-        , ( "state", fn1 (\index -> number index |> Mooi.map (\i -> cellValue (domain.state (round i)))) )
+        , ( "state", fn1 (\index -> number index |> Mooi.map (\slot -> cellValue (domain.state (round slot)))) )
         , ( "forward", fn1 (\stages -> done (domain.forward stages)) )
         ]
 
@@ -94,8 +94,8 @@ cellValue cell =
 {-| A function of the equations, called for what it does.
 -}
 doing : Value s -> M s ()
-doing f =
-    Mooi.apply f Null |> Mooi.map (\_ -> ())
+doing function =
+    Mooi.apply function Null |> Mooi.map (\_ -> ())
 
 
 done : M s () -> M s (Value s)
@@ -109,12 +109,31 @@ done =
 
 binary : Dict String String
 binary =
-    Dict.fromList [ ( "+", "add" ), ( "-", "sub" ), ( "×", "mul" ), ( "/", "div" ), ( "<", "lt" ), ( "≤", "le" ), ( ">", "gt" ), ( "≥", "ge" ), ( "=", "eq" ), ( "≠", "ne" ), ( "∧", "and" ), ( "∨", "or" ) ]
+    Dict.fromList
+        [ ( "+", "add" )
+        , ( "-", "sub" )
+        , ( "×", "mul" )
+        , ( "/", "div" )
+        , ( "<", "lt" )
+        , ( "≤", "le" )
+        , ( ">", "gt" )
+        , ( "≥", "ge" )
+        , ( "=", "eq" )
+        , ( "≠", "ne" )
+        , ( "∧", "and" )
+        , ( "∨", "or" )
+        ]
 
 
 unary : Dict String String
 unary =
-    Dict.fromList [ ( "-_", "neg" ), ( "¬_", "not" ), ( "√_", "sqrt" ), ( "⌊_⌋", "floor" ), ( "⌈_⌉", "ceil" ) ]
+    Dict.fromList
+        [ ( "-_", "neg" )
+        , ( "¬_", "not" )
+        , ( "√_", "sqrt" )
+        , ( "⌊_⌋", "floor" )
+        , ( "⌈_⌉", "ceil" )
+        ]
 
 
 {-| A builtin operator on scalars: the domain says what it comes to.
@@ -136,10 +155,11 @@ prim domain op args =
 -- THE PROGRAM, as the equations ask about it
 
 
-{-| A user operator: its parameters' shapes, its result's, and its body.
+{-| A user operator: its parameters, each a name and a shape, its result's
+shape, and its body.
 -}
 type alias OpEntry =
-    { params : List ( String, Shape )
+    { params : List { name : String, shape : Shape }
     , result : Shape
     , body : A.Expr
     }
@@ -156,13 +176,13 @@ type alias ProgramInfo =
 not the compiler's.
 -}
 hostFunction : Result String (Value s) -> M s (Value s)
-hostFunction r =
-    case r of
-        Ok v ->
-            succeed v
+hostFunction answer =
+    case answer of
+        Ok value ->
+            succeed value
 
-        Err msg ->
-            Mooi.refuse msg
+        Err complaint ->
+            Mooi.refuse complaint
 
 
 program : ProgramInfo -> Value s
@@ -174,24 +194,31 @@ program info =
     record
         [ ( "type", fn1 (\type_ -> hostFunction (Result.map Shape.encode (shapeAsked info.resolve type_))) )
         , ( "op", pure1 (\key -> Maybe.withDefault Null (Dict.get (text key) operators)) )
-        , ( "params"
-          , fn1
-                (\name ->
-                    case info.params (text name) of
-                        Just shapes ->
-                            hostFunction (Result.map (\list -> List (List.map Shape.encode list)) shapes)
-
-                        Nothing ->
-                            succeed Null
-                )
-          )
+        , ( "params", fn1 (\name -> paramShapes info (text name)) )
         ]
+
+
+{-| The shapes of a process's parameters, or the missing value for a name
+that is no process.
+-}
+paramShapes : ProgramInfo -> String -> M s (Value s)
+paramShapes info name =
+    case info.params name of
+        Just shapes ->
+            hostFunction (Result.map (\list -> List (List.map Shape.encode list)) shapes)
+
+        Nothing ->
+            succeed Null
 
 
 operator : OpEntry -> Value s
 operator entry =
+    let
+        param { name, shape } =
+            record [ ( "name", Str name ), ( "shape", Shape.encode shape ) ]
+    in
     record
-        [ ( "params", List (List.map (\( name, shape ) -> record [ ( "name", Str name ), ( "shape", Shape.encode shape ) ]) entry.params) )
+        [ ( "params", List (List.map param entry.params) )
         , ( "result", Shape.encode entry.result )
         , ( "body", Nile.Encode.expr entry.body )
         ]
@@ -243,8 +270,13 @@ is bound to the missing value.
 bindAll : Value s -> Value s -> Value s -> Value s
 bindAll environment names values =
     case ( names, values ) of
-        ( List first, List theirs ) ->
-            List.foldl (\( name, value ) so -> bind so name value) environment (List.map2 Tuple.pair first (theirs ++ List.repeat (List.length first) Null))
+        ( List listed, List given ) ->
+            let
+                padded =
+                    given ++ List.repeat (List.length listed) Null
+            in
+            List.map2 Tuple.pair listed padded
+                |> List.foldl (\( name, value ) bound -> bind bound name value) environment
 
         _ ->
             environment
@@ -325,13 +357,21 @@ parameters bound to values, and its stream types.
 -}
 kernel : Meaning s -> { kernel : Value s, params : List ( String, Value s ), stream : Stream } -> M s (Kernel s)
 kernel meaning context =
-    call meaning
-        "kernel"
-        [ context.kernel
-        , record context.params
-        , record [ ( "input", Shape.encode context.stream.input ), ( "output", Shape.encode context.stream.output ), ( "flush", Bool False ) ]
-        ]
+    call meaning "kernel" [ context.kernel, record context.params, streamTypes context.stream { flush = False } ]
         |> andThen kernelMade
+
+
+{-| A process's stream types as the equations take them (`io`, in
+nile.mooi). `flush` says that the statements they go with run when no more
+tokens are to come, so a `<<` among them is refused.
+-}
+streamTypes : Stream -> { flush : Bool } -> Value s
+streamTypes stream { flush } =
+    record
+        [ ( "input", Shape.encode stream.input )
+        , ( "output", Shape.encode stream.output )
+        , ( "flush", Bool flush )
+        ]
 
 
 kernelMade : Value s -> M s (Kernel s)
@@ -355,35 +395,35 @@ kernelMade made =
 
 -}
 andMap : M s a -> M s (a -> b) -> M s b
-andMap next function =
-    function |> andThen (\f -> Mooi.map f next)
+andMap next waiting =
+    waiting |> andThen (\function -> Mooi.map function next)
 
 
 number : Value s -> M s Float
-number v =
-    case v of
-        Num n ->
-            succeed n
+number value =
+    case Data.number value of
+        Just float ->
+            succeed float
 
-        _ ->
-            Mooi.broken ("the semantics gave " ++ Mooi.describe v ++ " where a number should be")
+        Nothing ->
+            Mooi.broken ("the semantics gave " ++ Mooi.describe value ++ " where a number should be")
 
 
 member : String -> Value s -> M s (Value s)
-member name v =
-    case v of
-        Rec has ->
-            succeed (Maybe.withDefault Null (Dict.get name has))
+member name value =
+    case value of
+        Rec _ ->
+            succeed (Data.field name value)
 
         _ ->
             Mooi.broken ("the semantics gave no '" ++ name ++ "'")
 
 
 items : Value s -> M s (List (Value s))
-items v =
-    case v of
-        List values ->
+items value =
+    case Data.items value of
+        Just values ->
             succeed values
 
-        _ ->
+        Nothing ->
             Mooi.broken "the semantics gave something that is not a list"

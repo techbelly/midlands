@@ -12,86 +12,59 @@ mistake in the equations or in the host, not in the Nile).
 
 -}
 
-import Dict exposing (Dict)
 import Mooi exposing (Value(..))
+import Mooi.Data as Data exposing (field)
 import Umgeni.Ir exposing (ForwardStage(..), ScalarExpr(..), Stage(..), Stmt(..))
 import Umgeni.Results as Results
 
 
-field : String -> Dict String (Value s) -> Value s
-field name has =
-    Maybe.withDefault Null (Dict.get name has)
 
-
-int : Value s -> Result String Int
-int v =
-    case v of
-        Num n ->
-            Ok (round n)
-
-        _ ->
-            Err ("the IR has " ++ Mooi.describe v ++ " where a whole number should be")
-
-
-text : Value s -> Result String String
-text v =
-    case v of
-        Str s ->
-            Ok s
-
-        _ ->
-            Err ("the IR has " ++ Mooi.describe v ++ " where a name should be")
-
-
-listOf : (Value s -> Result String a) -> Value s -> Result String (List a)
-listOf item v =
-    case v of
-        List values ->
-            Results.traverse item values
-
-        _ ->
-            Err ("the IR has " ++ Mooi.describe v ++ " where a list should be")
+-- EXPRESSIONS
 
 
 expr : Value s -> Result String ScalarExpr
-expr v =
-    case v of
-        Rec has ->
-            case field "kind" has of
+expr value =
+    case value of
+        Rec _ ->
+            case field "kind" value of
                 Str "const" ->
-                    case field "value" has of
-                        Num n ->
-                            Ok (Const n)
-
-                        other ->
-                            Err ("a constant is " ++ Mooi.describe other)
+                    constant (field "value" value)
 
                 Str "param" ->
-                    Result.map Param (int (field "index" has))
+                    Result.map Param (int (field "index" value))
 
                 Str "state" ->
-                    Result.map State (int (field "index" has))
+                    Result.map State (int (field "index" value))
 
                 Str "input" ->
-                    Result.map Input (int (field "index" has))
+                    Result.map Input (int (field "index" value))
 
                 Str "local" ->
-                    Result.map Local (text (field "name" has))
+                    Result.map Local (text (field "name" value))
 
                 Str "bin" ->
-                    Result.map3 Bin (text (field "op" has)) (expr (field "a" has)) (expr (field "b" has))
+                    Result.map3 Bin (text (field "op" value)) (expr (field "a" value)) (expr (field "b" value))
 
                 Str "un" ->
-                    Result.map2 Un (text (field "op" has)) (expr (field "a" has))
+                    Result.map2 Un (text (field "op" value)) (expr (field "a" value))
 
                 Str "select" ->
-                    Result.map3 Select (expr (field "cond" has)) (expr (field "then" has)) (expr (field "else" has))
+                    Result.map3 Select (expr (field "cond" value)) (expr (field "then" value)) (expr (field "else" value))
 
                 other ->
                     Err ("no scalar expression is a " ++ Mooi.describe other)
 
         _ ->
-            Err ("the IR has " ++ Mooi.describe v ++ " where a scalar expression should be")
+            Err (misplaced value "a scalar expression")
+
+
+constant : Value s -> Result String ScalarExpr
+constant value =
+    Result.fromMaybe ("a constant is " ++ Mooi.describe value) (Maybe.map Const (Data.number value))
+
+
+
+-- STATEMENTS
 
 
 stmts : List (Value s) -> Result String (List Stmt)
@@ -100,56 +73,70 @@ stmts values =
 
 
 stmt : Value s -> Result String Stmt
-stmt v =
-    case v of
-        Rec has ->
-            case field "kind" has of
+stmt value =
+    case value of
+        Rec _ ->
+            case field "kind" value of
                 Str "let" ->
-                    Result.map2 Let (text (field "name" has)) (expr (field "expr" has))
+                    Result.map2 Let (text (field "name" value)) (expr (field "expr" value))
 
                 Str "assign" ->
-                    Result.map2 Assign (text (field "name" has)) (expr (field "expr" has))
+                    Result.map2 Assign (text (field "name" value)) (expr (field "expr" value))
 
                 Str "if" ->
-                    Result.map3 If (expr (field "cond" has)) (listOf stmt (field "then" has)) (listOf stmt (field "else" has))
+                    Result.map3 If
+                        (expr (field "cond" value))
+                        (listOf stmt (field "then" value))
+                        (listOf stmt (field "else" value))
 
                 Str "emit" ->
-                    Result.map Emit (listOf expr (field "values" has))
+                    Result.map Emit (listOf expr (field "values" value))
 
                 Str "feed" ->
-                    Result.map
-                        (if Mooi.truthy (field "tail" has) then
-                            TailFeed
-
-                         else
-                            Feed
-                        )
-                        (listOf expr (field "values" has))
+                    Result.map (feed (field "tail" value)) (listOf expr (field "values" value))
 
                 Str "setState" ->
-                    Result.map2 SetState (int (field "index" has)) (expr (field "expr" has))
+                    Result.map2 SetState (int (field "index" value)) (expr (field "expr" value))
 
                 Str "forward" ->
-                    Result.map Forward (listOf forwarded (field "stages" has))
+                    Result.map Forward (listOf forwarded (field "stages" value))
 
                 other ->
                     Err ("no statement is a " ++ Mooi.describe other)
 
         _ ->
-            Err ("the IR has " ++ Mooi.describe v ++ " where a statement should be")
+            Err (misplaced value "a statement")
+
+
+{-| A feed marked `tail` is one that nothing follows, which the IR keeps as
+a statement of its own.
+-}
+feed : Value s -> List ScalarExpr -> Stmt
+feed tail =
+    if Mooi.truthy tail then
+        TailFeed
+
+    else
+        Feed
 
 
 forwarded : Value s -> Result String ForwardStage
-forwarded v =
-    case v of
+forwarded value =
+    case value of
         Null ->
             Ok PassOn
 
-        Rec has ->
-            Result.map2 (\name args -> Invoke { name = name, args = args }) (text (field "name" has)) (listOf expr (field "args" has))
+        Rec _ ->
+            Result.map2 (\name args -> Invoke { name = name, args = args })
+                (text (field "name" value))
+                (listOf expr (field "args" value))
 
         _ ->
             Err "a stage of a mid-stream ⇒ is neither a process nor (→)"
+
+
+
+-- STAGES
 
 
 stages : Value s -> Result String (List Stage)
@@ -158,15 +145,15 @@ stages =
 
 
 stage : Value s -> Result String Stage
-stage v =
-    case v of
-        Rec has ->
-            case field "kind" has of
+stage value =
+    case value of
+        Rec _ ->
+            case field "kind" value of
                 Str "stage" ->
-                    Result.map2 Named (text (field "name" has)) (listOf (listOf expr) (field "args" has))
+                    Result.map2 Named (text (field "name" value)) (listOf (listOf expr) (field "args" value))
 
                 Str "sortBy" ->
-                    Result.map SortBy (listOf int (field "keyIndexes" has))
+                    Result.map SortBy (listOf int (field "keyIndexes" value))
 
                 Str "identity" ->
                     Ok Identity
@@ -175,42 +162,73 @@ stage v =
                     Ok Reverse
 
                 Str "dupCat" ->
-                    branches DupCat (field "branches" has)
+                    branches DupCat (field "branches" value)
 
                 Str "dupZip" ->
-                    branches DupZip (field "branches" has)
+                    branches DupZip (field "branches" value)
 
                 Str "groupBy" ->
-                    Result.map2 GroupBy (listOf int (field "keyIndexes" has)) (Ok (Mooi.truthy (field "stable" has)))
+                    listOf int (field "keyIndexes" value)
+                        |> Result.map (\keys -> GroupBy keys (Mooi.truthy (field "stable" value)))
 
                 Str "reduceBy" ->
                     Result.map3 ReduceBy
-                        (int (field "width" has))
-                        (listOf int (field "keyIndexes" has))
-                        (listOf
-                            (\f ->
-                                case f of
-                                    Rec reduced ->
-                                        Result.map2 Tuple.pair (int (field "index" reduced)) (expr (field "op" reduced))
-
-                                    _ ->
-                                        Err "a reduced field is not a record"
-                            )
-                            (field "fields" has)
-                        )
+                        (int (field "width" value))
+                        (listOf int (field "keyIndexes" value))
+                        (listOf reducedField (field "fields" value))
 
                 other ->
                     Err ("no stage is a " ++ Mooi.describe other)
 
         _ ->
-            Err ("the IR has " ++ Mooi.describe v ++ " where a stage should be")
+            Err (misplaced value "a stage")
+
+
+{-| A field a reduction combines, by its slot in the token, with the
+operator that combines it.
+-}
+reducedField : Value s -> Result String ( Int, ScalarExpr )
+reducedField value =
+    case value of
+        Rec _ ->
+            Result.map2 Tuple.pair (int (field "index" value)) (expr (field "op" value))
+
+        _ ->
+            Err "a reduced field is not a record"
 
 
 branches : (List Stage -> List Stage -> Stage) -> Value s -> Result String Stage
-branches make v =
-    case v of
-        List [ a, b ] ->
-            Result.map2 make (stages a) (stages b)
+branches make value =
+    case value of
+        List [ first, second ] ->
+            Result.map2 make (stages first) (stages second)
 
         _ ->
             Err "a stage that duplicates its input wants two branches"
+
+
+
+-- NUMBERS, NAMES AND LISTS
+
+
+int : Value s -> Result String Int
+int value =
+    Result.fromMaybe (misplaced value "a whole number") (Maybe.map round (Data.number value))
+
+
+text : Value s -> Result String String
+text value =
+    Result.fromMaybe (misplaced value "a name") (Data.string value)
+
+
+listOf : (Value s -> Result String a) -> Value s -> Result String (List a)
+listOf item value =
+    Result.fromMaybe (misplaced value "a list") (Data.items value)
+        |> Result.andThen (Results.traverse item)
+
+
+{-| The complaint that the IR has one thing where another should be.
+-}
+misplaced : Value s -> String -> String
+misplaced found wanted =
+    "the IR has " ++ Mooi.describe found ++ " where " ++ wanted ++ " should be"

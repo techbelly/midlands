@@ -28,8 +28,8 @@ run (Lowering from) =
 
 
 succeed : a -> Lowering a
-succeed a =
-    Lowering (\number -> Ok ( a, number ))
+succeed made =
+    Lowering (\number -> Ok ( made, number ))
 
 
 fail : Error -> Lowering a
@@ -39,7 +39,7 @@ fail why =
 
 fromResult : Result Error a -> Lowering a
 fromResult result =
-    Lowering (\number -> Result.map (\a -> ( a, number )) result)
+    Lowering (\number -> Result.map (\made -> ( made, number )) result)
 
 
 {-| A number no earlier becoming has had.
@@ -50,8 +50,8 @@ nextNumber =
 
 
 map : (a -> b) -> Lowering a -> Lowering b
-map f (Lowering from) =
-    Lowering (\number -> Result.map (Tuple.mapFirst f) (from number))
+map function (Lowering from) =
+    Lowering (\number -> Result.map (Tuple.mapFirst function) (from number))
 
 
 andThen : (a -> Lowering b) -> Lowering a -> Lowering b
@@ -60,10 +60,10 @@ andThen next (Lowering from) =
         (\number ->
             from number
                 |> Result.andThen
-                    (\( a, after ) ->
+                    (\( made, after ) ->
                         let
                             (Lowering rest) =
-                                next a
+                                next made
                         in
                         rest after
                     )
@@ -73,17 +73,17 @@ andThen next (Lowering from) =
 {-| One, and then another, numbered in that order.
 -}
 map2 : (a -> b -> c) -> Lowering a -> Lowering b -> Lowering c
-map2 f first second =
-    first |> andThen (\a -> map (f a) second)
+map2 function first second =
+    first |> andThen (\made -> map (function made) second)
 
 
 map3 : (a -> b -> c -> d) -> Lowering a -> Lowering b -> Lowering c -> Lowering d
-map3 f first second third =
-    map2 f first second |> andThen (\withThird -> map withThird third)
+map3 function first second third =
+    map2 function first second |> andThen (\withThird -> map withThird third)
 
 
 {-| Each in turn, first to last.
 -}
 traverse : (a -> Lowering b) -> List a -> Lowering (List b)
-traverse f list =
-    List.foldr (\x rest -> map2 (::) (f x) rest) (succeed []) list
+traverse lower list =
+    List.foldr (\item rest -> map2 (::) (lower item) rest) (succeed []) list

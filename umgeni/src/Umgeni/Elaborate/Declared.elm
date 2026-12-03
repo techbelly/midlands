@@ -1,6 +1,6 @@
 module Umgeni.Elaborate.Declared exposing
     ( Declared, declare
-    , shapeOf, streamOf, plainStream, paramGroup, paramGroups
+    , shapeOf, streamOf, plainStream, paramGroup, paramGroups, refused
     , Kind(..), kindOf, isTemplate, isProcessType, pipelineBody, processStmts, forwardTargets
     , processesInOrder, typesInOrder
     )
@@ -16,6 +16,7 @@ definition is.
 -}
 
 import Dict exposing (Dict)
+import Mooi exposing (Error(..))
 import Nile.Ast as A
 import Set exposing (Set)
 import Umgeni.Meaning exposing (OpEntry)
@@ -76,13 +77,23 @@ declareOther declaration declared =
 
         A.ProcessDef process ->
             streamOf declared process.type_
-                |> Result.map (\stream -> { declared | streams = Dict.insert process.name stream declared.streams, processes = Dict.insert process.name process declared.processes })
+                |> Result.map
+                    (\stream ->
+                        { declared
+                            | streams = Dict.insert process.name stream declared.streams
+                            , processes = Dict.insert process.name process declared.processes
+                        }
+                    )
 
 
 operator : Declared -> A.OpDef -> Result String OpEntry
 operator declared definition =
+    let
+        param ( name, type_ ) =
+            shapeOf declared type_ |> Result.map (\shape -> { name = name, shape = shape })
+    in
     Result.map2 (\params result -> { params = params, result = result, body = definition.body })
-        (Results.traverse (\( name, type_ ) -> shapeOf declared type_ |> Result.map (Tuple.pair name)) definition.params)
+        (Results.traverse param definition.params)
         (shapeOf declared definition.resultType)
 
 
@@ -176,7 +187,9 @@ streamOf : Declared -> A.ProcessType -> Result String (Maybe Stream)
 streamOf declared type_ =
     case type_ of
         A.StreamType input output ->
-            Result.map2 (\i o -> Just (Stream i o)) (shapeOf declared input) (shapeOf declared output)
+            Result.map2 (\inputShape outputShape -> Just (Stream inputShape outputShape))
+                (shapeOf declared input)
+                (shapeOf declared output)
 
         A.NamedProcess name ->
             Ok (Maybe.withDefault Nothing (Dict.get name declared.streams))
@@ -207,20 +220,35 @@ paramGroup declared group =
     shapeOf declared group.type_ |> Result.map (ParamGroup group.names)
 
 
-{-| A kernel's parameters, by group, with their shapes.
+{-| A kernel's parameters, by group, with their shapes. A parameter that
+is a process makes a template, which is no kernel.
 -}
 paramGroups : Declared -> A.Process -> Result String (List ParamGroup)
 paramGroups declared process =
-    Results.traverse
-        (\group ->
+    let
+        valueGroup group =
             case ( isProcessType declared group.type_, group.type_ ) of
                 ( True, A.NamedType typeName ) ->
-                    Err ("'" ++ process.name ++ "' takes a process-typed parameter ('" ++ typeName ++ "'); higher-order processes are not yet supported")
+                    Err
+                        ("'"
+                            ++ process.name
+                            ++ "' takes a process-typed parameter ('"
+                            ++ typeName
+                            ++ "'); higher-order processes are not yet supported"
+                        )
 
                 _ ->
                     paramGroup declared group
-        )
-        (Maybe.withDefault [] process.params)
+    in
+    Results.traverse valueGroup (Maybe.withDefault [] process.params)
+
+
+{-| A complaint about the program, not about the compiler: the process is
+left out, with the reason, and the rest of the library compiles.
+-}
+refused : Result String a -> Result Error a
+refused =
+    Result.mapError Refused
 
 
 
@@ -342,9 +370,11 @@ processesInOrder declarations declared =
     List.filterMap (\name -> Dict.get name declared.processes) (namesInOrder processNamed declarations)
 
 
-typesInOrder : List A.TopLevel -> Declared -> List ( String, Shape )
+typesInOrder : List A.TopLevel -> Declared -> List { name : String, shape : Shape }
 typesInOrder declarations declared =
-    List.filterMap (\name -> Dict.get name declared.types |> Maybe.map (Tuple.pair name)) (namesInOrder typeNamed declarations)
+    List.filterMap
+        (\name -> Dict.get name declared.types |> Maybe.map (\shape -> { name = name, shape = shape }))
+        (namesInOrder typeNamed declarations)
 
 
 {-| The names declared, each once, in the order the program first has them.

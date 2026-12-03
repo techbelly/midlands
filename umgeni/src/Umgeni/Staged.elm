@@ -1,4 +1,8 @@
-module Umgeni.Staged exposing (Semantics, Staging, V, fresh, load, run, stageExpr, stageGenerator, stageKernel)
+module Umgeni.Staged exposing
+    ( Staging, V, fresh, run
+    , Semantics, load
+    , Unstaged, stageKernel, stageGenerator, stageExpr
+    )
 
 {-| Nile's meaning read with symbols: the compiler's front end.
 
@@ -33,11 +37,11 @@ That is the kernel's body.
 
 import Dict
 import Mooi exposing (Error(..), M, Value(..), andThen, succeed)
-import Mooi.Data as Data exposing (node)
+import Mooi.Data exposing (node, record)
 import Set exposing (Set)
 import Umgeni.Ir as Ir
 import Umgeni.Ir.Read as Read
-import Umgeni.Meaning as Meaning exposing (Domain, ProgramInfo, andMap)
+import Umgeni.Meaning as Meaning exposing (Cell, Domain, ProgramInfo, andMap)
 import Umgeni.Results as Results
 import Umgeni.Shape as Shape exposing (ParamGroup, Stream)
 
@@ -64,8 +68,8 @@ fresh =
 {-| Run something from nothing, for its answer alone.
 -}
 run : M Staging a -> Result Error a
-run m =
-    Result.map Tuple.first (m fresh)
+run action =
+    Result.map Tuple.first (action fresh)
 
 
 
@@ -73,48 +77,72 @@ run m =
 
 
 push : V -> M Staging ()
-push stmt st =
-    case st.host of
-        Staging s ->
-            Ok ( (), { st | host = Staging { s | block = stmt :: s.block } } )
+push stmt store =
+    let
+        (Staging staging) =
+            store.host
+    in
+    Ok ( (), { store | host = Staging { staging | block = stmt :: staging.block } } )
 
 
 {-| A name no local of this kernel has yet: a pattern's temporary or a name
 declared twice in one scope must not shadow.
 -}
 freshName : String -> M Staging String
-freshName name st =
-    case st.host of
-        Staging s ->
-            let
-                try i candidate =
-                    if Set.member candidate s.used then
-                        try (i + 1) (name ++ "#u" ++ String.fromInt i)
+freshName name store =
+    let
+        (Staging staging) =
+            store.host
 
-                    else
-                        candidate
+        unique =
+            unused staging.used name
+    in
+    Ok ( unique, { store | host = Staging { staging | used = Set.insert unique staging.used } } )
 
-                n =
-                    try 1 name
-            in
-            Ok ( n, { st | host = Staging { s | used = Set.insert n s.used } } )
+
+{-| The name itself if no local has it; or else the name with a number
+after it, the first that makes a name no local has.
+-}
+unused : Set String -> String -> String
+unused used name =
+    if Set.member name used then
+        numbered used name 1
+
+    else
+        name
+
+
+numbered : Set String -> String -> Int -> String
+numbered used name number =
+    let
+        candidate =
+            name ++ "#u" ++ String.fromInt number
+    in
+    if Set.member candidate used then
+        numbered used name (number + 1)
+
+    else
+        candidate
 
 
 {-| The statements an action records, in order; the block being recorded
 when it began goes on afterwards as it was.
 -}
 recording : M Staging a -> M Staging (List V)
-recording action st =
-    case st.host of
-        Staging before ->
-            case action { st | host = Staging { before | block = [] } } of
-                Ok ( _, after ) ->
-                    case after.host of
-                        Staging s ->
-                            Ok ( List.reverse s.block, { after | host = Staging { s | block = before.block } } )
-
-                Err e ->
-                    Err e
+recording action store =
+    let
+        (Staging before) =
+            store.host
+    in
+    action { store | host = Staging { before | block = [] } }
+        |> Result.map
+            (\( _, after ) ->
+                let
+                    (Staging ended) =
+                        after.host
+                in
+                ( List.reverse ended.block, { after | host = Staging { ended | block = before.block } } )
+            )
 
 
 local : String -> V
@@ -132,31 +160,35 @@ domain =
     { num = \value -> node "const" [ ( "value", Num value ) ]
     , bin = \op a b -> node "bin" [ ( "op", Str op ), ( "a", a ), ( "b", b ) ]
     , un = \op a -> node "un" [ ( "op", Str op ), ( "a", a ) ]
-    , select = \cond then_ else_ -> node "select" [ ( "cond", cond ), ( "then", then_ ), ( "else", else_ ) ]
+    , select = \condition then_ else_ -> node "select" [ ( "cond", condition ), ( "then", then_ ), ( "else", else_ ) ]
     , share = \name expr -> declared name expr |> Mooi.map local
-    , cell =
-        \name initial ->
-            declared name initial
-                |> Mooi.map
-                    (\unique ->
-                        { get = succeed (local unique)
-                        , set = \expr -> push (node "assign" [ ( "name", Str unique ), ( "expr", expr ) ])
-                        }
-                    )
+    , cell = \name initial -> declared name initial |> Mooi.map assignable
     , branch =
-        \cond then_ else_ ->
-            succeed (\thens elses -> node "if" [ ( "cond", cond ), ( "then", List thens ), ( "else", List elses ) ])
+        \condition then_ else_ ->
+            succeed (\thens elses -> node "if" [ ( "cond", condition ), ( "then", List thens ), ( "else", List elses ) ])
                 |> andMap (recording then_)
                 |> andMap (recording else_)
                 |> andThen push
     , emit = \values -> push (node "emit" [ ( "values", List values ) ])
     , feed = \values -> push (node "feed" [ ( "values", List values ) ])
-    , state =
-        \index ->
-            { get = succeed (node "state" [ ( "index", Num (toFloat index) ) ])
-            , set = \expr -> push (node "setState" [ ( "index", Num (toFloat index) ), ( "expr", expr ) ])
-            }
+    , state = stateSlot
     , forward = \stages -> push (node "forward" [ ( "stages", stages ) ])
+    }
+
+
+{-| A local, by its name, as a variable that can be assigned.
+-}
+assignable : String -> Cell Staging
+assignable name =
+    { get = succeed (local name)
+    , set = \expr -> push (node "assign" [ ( "name", Str name ), ( "expr", expr ) ])
+    }
+
+
+stateSlot : Int -> Cell Staging
+stateSlot index =
+    { get = succeed (node "state" [ ( "index", Num (toFloat index) ) ])
+    , set = \expr -> push (node "setState" [ ( "index", Num (toFloat index) ), ( "expr", expr ) ])
     }
 
 
@@ -189,40 +221,58 @@ decoded =
     Result.mapError Broken
 
 
+{-| A kernel as it comes to be staged: its syntax with the sugar written
+out (which only the equations look into), its name, parameters and stream
+types, and what its sugar declared.
+-}
+type alias Unstaged =
+    { kernel : V
+    , name : String
+    , params : List ParamGroup
+    , stream : Stream
+    , access : Maybe Ir.Access
+    }
+
+
 {-| A kernel, staged: the residue of running its meaning on symbolic
 scalars. Its parameters, its state and its token are slots to be read, so
 each phase is run once, and what it wrote down is that phase's code. A ⇒
 in it is still a statement (a family's member).
 -}
-stageKernel : Semantics -> { kernel : V, name : String, params : List ParamGroup, stream : Stream, access : Maybe Ir.Access } -> Result Error Ir.Kernel
-stageKernel semantics context =
+stageKernel : Semantics -> Unstaged -> Result Error Ir.Kernel
+stageKernel semantics unstaged =
     let
         params =
-            Shape.paramEnv context.params (\shape at -> Shape.fromSlots shape "param" at)
+            Shape.paramEnv unstaged.params (\shape at -> Shape.fromSlots shape "param" at)
+    in
+    Meaning.kernel semantics { kernel = unstaged.kernel, params = params, stream = unstaged.stream }
+        |> andThen (recorded unstaged.stream)
+        |> run
+        |> Result.andThen (\phases -> decoded (kernelRecorded unstaged phases))
 
+
+{-| The IR's kernel, read from what its phases wrote down.
+-}
+kernelRecorded : Unstaged -> Recorded -> Result String Ir.Kernel
+kernelRecorded unstaged phases =
+    let
         kernel initial prologue body flush =
-            { name = context.name
-            , paramWidth = Shape.paramWidth context.params
-            , inputWidth = Shape.width context.stream.input
-            , outputWidth = Shape.width context.stream.output
+            { name = unstaged.name
+            , paramWidth = Shape.paramWidth unstaged.params
+            , inputWidth = Shape.width unstaged.stream.input
+            , outputWidth = Shape.width unstaged.stream.output
             , stateInit = initial
             , prologue = prologue
             , body = body
             , flush = flush
-            , access = context.access
+            , access = unstaged.access
             }
     in
-    run (Meaning.kernel semantics { kernel = context.kernel, params = params, stream = context.stream } |> andThen (recorded context.stream))
-        |> Result.andThen
-            (\phases ->
-                decoded
-                    (Result.map4 kernel
-                        (Results.traverse Read.expr phases.initial)
-                        (Read.stmts phases.prologue)
-                        (Read.stmts phases.body)
-                        (Read.stmts phases.flush)
-                    )
-            )
+    Result.map4 kernel
+        (Results.traverse Read.expr phases.initial)
+        (Read.stmts phases.prologue)
+        (Read.stmts phases.body)
+        (Read.stmts phases.flush)
 
 
 {-| What each phase of a kernel wrote down, still as the equations left
@@ -247,22 +297,25 @@ recorded stream made =
 {-| A generator's prologue, for the frame interpreter (Umgeni.Substitute):
 its parameters are the frame's slots after the tag.
 -}
-stageGenerator : Semantics -> { prologue : V, name : String, params : List ParamGroup, stream : Stream } -> Result Error { name : String, paramWidth : Int, body : List Ir.Stmt }
-stageGenerator semantics context =
+stageGenerator :
+    Semantics
+    -> { prologue : V, name : String, params : List ParamGroup, stream : Stream }
+    -> Result Error { name : String, paramWidth : Int, body : List Ir.Stmt }
+stageGenerator semantics generator =
     let
         params =
-            Shape.paramEnv context.params (\shape at -> Shape.fromSlots shape "input" (1 + at))
+            Shape.paramEnv generator.params (\shape at -> Shape.fromSlots shape "input" (1 + at))
 
-        io =
-            Data.record [ ( "input", Shape.encode context.stream.input ), ( "output", Shape.encode context.stream.output ), ( "flush", Bool True ) ]
+        streamTypes =
+            Meaning.streamTypes generator.stream { flush = True }
     in
-    run (recording (Meaning.call semantics "execs" [ io, context.prologue, Data.record params ]))
+    run (recording (Meaning.call semantics "execs" [ streamTypes, generator.prologue, record params ]))
         |> Result.andThen (\stmts -> decoded (Read.stmts stmts))
-        |> Result.map (\body -> { name = context.name, paramWidth = Shape.paramWidth context.params, body = body })
+        |> Result.map (\body -> { name = generator.name, paramWidth = Shape.paramWidth generator.params, body = body })
 
 
 {-| A pure expression (an argument of a pipeline or a template): its value.
 -}
 stageExpr : Semantics -> V -> V -> Result Error V
-stageExpr semantics expr env =
-    run (Meaning.call semantics "expr" [ expr, env ])
+stageExpr semantics expr environment =
+    run (Meaning.call semantics "expr" [ expr, environment ])

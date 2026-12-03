@@ -4,64 +4,29 @@ module Nile.Decode exposing (type_)
 the host the tree's types as they found them.
 -}
 
-import Dict
 import Mooi exposing (Value(..))
+import Mooi.Data as Data exposing (field)
 import Nile.Ast as A
 
 
 type_ : Value s -> Maybe A.Type
-type_ v =
-    case v of
-        Rec has ->
-            case ( Dict.get "kind" has, Dict.get "name" has, Dict.get "elements" has ) of
-                ( Just (Str "namedType"), Just (Str name), _ ) ->
-                    Just (A.NamedType name)
+type_ value =
+    case field "kind" value of
+        Str "namedType" ->
+            Maybe.map A.NamedType (Data.string (field "name" value))
 
-                ( Just (Str "tupleType"), _, Just (List elements) ) ->
-                    Maybe.map A.TupleType (traverse type_ elements)
+        Str "tupleType" ->
+            Maybe.map A.TupleType (Data.listOf type_ (field "elements" value))
 
-                ( Just (Str "recordType"), _, _ ) ->
-                    case Dict.get "fields" has of
-                        Just (List groups) ->
-                            Maybe.map A.RecordType (traverse param groups)
-
-                        _ ->
-                            Nothing
-
-                _ ->
-                    Nothing
+        Str "recordType" ->
+            Maybe.map A.RecordType (Data.listOf param (field "fields" value))
 
         _ ->
             Nothing
 
 
 param : Value s -> Maybe A.Param
-param v =
-    case v of
-        Rec has ->
-            case ( Dict.get "names" has, Dict.get "type" has ) of
-                ( Just (List names), Just t ) ->
-                    Maybe.map2 A.Param (traverse text names) (type_ t)
-
-                _ ->
-                    Nothing
-
-        _ ->
-            Nothing
-
-
-text : Value s -> Maybe String
-text v =
-    case v of
-        Str s ->
-            Just s
-
-        _ ->
-            Nothing
-
-
-{-| What each element reads as, or nothing if any of them does not.
--}
-traverse : (a -> Maybe b) -> List a -> Maybe (List b)
-traverse f xs =
-    List.foldr (\x rest -> Maybe.map2 (::) (f x) rest) (Just []) xs
+param value =
+    Maybe.map2 A.Param
+        (Data.listOf Data.string (field "names" value))
+        (type_ (field "type" value))

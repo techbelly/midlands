@@ -111,7 +111,11 @@ assembleFamily family =
         (\head generator ->
             [ KernelProcess head
             , KernelProcess generator
-            , PipelineProcess { name = family.root, paramWidth = family.paramWidth, stages = [ Named head.name [ slots Param family.paramWidth ], Named generator.name [] ] }
+            , PipelineProcess
+                { name = family.root
+                , paramWidth = family.paramWidth
+                , stages = [ Named head.name [ slots Param family.paramWidth ], Named generator.name [] ]
+                }
             ]
         )
         (headKernel layout)
@@ -135,7 +139,7 @@ loweredHead layout =
             layout.family
 
         passInputOn =
-            ( theIdentity, [ Emit (frame layout outputTag (slots Input family.inputWidth)) ] )
+            { tag = passingOn, stmts = [ Emit (frame layout outputTag (slots Input family.inputWidth)) ] }
     in
     Lowering.map3
         (\prologue bodies flushes ->
@@ -179,7 +183,7 @@ headState layout =
                 ++ List.concatMap zeros others
 
         _ ->
-            Const (toFloat theIdentity) :: List.concatMap zeros layout.members
+            Const (toFloat passingOn) :: List.concatMap zeros layout.members
 
 
 headPrologue : Layout -> Lowering (List Stmt)
@@ -198,10 +202,10 @@ headPrologue layout =
 {-| Each member's part of the head (its body, or its flush), in the order
 the members are in, for the head to choose among.
 -}
-ofEachMember : Layout -> (Kernel -> List Stmt) -> { atEndOfStream : Bool } -> Lowering (List ( Int, List Stmt ))
+ofEachMember : Layout -> (Kernel -> List Stmt) -> { atEndOfStream : Bool } -> Lowering (List Arm)
 ofEachMember layout part when =
     Lowering.traverse
-        (\member -> lower (asItself layout when member) (part member.kernel) |> Lowering.map (Tuple.pair member.index))
+        (\member -> lower (asItself layout when member) (part member.kernel) |> Lowering.map (Arm member.index))
         layout.members
 
 
@@ -213,7 +217,7 @@ generatorKernel : Layout -> Result Error Kernel
 generatorKernel layout =
     let
         emitPayload =
-            ( outputTag, [ Emit (slots (\i -> Input (1 + i)) layout.family.outputWidth) ] )
+            { tag = outputTag, stmts = [ Emit (slots (\index -> Input (1 + index)) layout.family.outputWidth) ] }
     in
     Results.traverse (generatorBody layout) layout.generators
         |> Result.map
@@ -231,7 +235,7 @@ generatorKernel layout =
             )
 
 
-generatorBody : Layout -> Tagged -> Result Error ( Int, List Stmt )
+generatorBody : Layout -> Tagged -> Result Error Arm
 generatorBody layout { tag, generator } =
     let
         where_ =
@@ -239,18 +243,27 @@ generatorBody layout { tag, generator } =
     in
     checkTail where_ True generator.body
         |> Result.andThen (\_ -> toFeeds layout where_ generator.body)
-        |> Result.map (Tuple.pair tag)
+        |> Result.map (Arm tag)
+
+
+{-| What is done for one value of a tag.
+-}
+type alias Arm =
+    { tag : Int
+    , stmts : List Stmt
+    }
 
 
 {-| if (tag = k0) … else if (tag = k1) …: one dispatch a token.
 -}
-dispatch : ScalarExpr -> List ( Int, List Stmt ) -> List Stmt
+dispatch : ScalarExpr -> List Arm -> List Stmt
 dispatch tag arms =
-    List.foldr (\( key, stmts ) rest -> [ If (Bin "eq" tag (Const (toFloat key))) stmts rest ]) [] arms
+    List.foldr (\arm rest -> [ If (Bin "eq" tag (Const (toFloat arm.tag))) arm.stmts rest ]) [] arms
 
 
 {-| `⇒` ends the process, so nothing may follow it: it must be the last
 statement of its block, in a block that is itself last, and so on outward.
+`tail` says whether the block these statements are is such a one.
 -}
 checkTail : String -> Bool -> List Stmt -> Result Error ()
 checkTail where_ tail stmts =
@@ -258,26 +271,30 @@ checkTail where_ tail stmts =
         [] ->
             Ok ()
 
-        s :: rest ->
-            let
-                last =
-                    tail && List.isEmpty rest
-            in
-            (case s of
-                Forward _ ->
-                    if last then
-                        Ok ()
-
-                    else
-                        Err (Refused (where_ ++ ": statements follow a mid-stream ⇒"))
-
-                If _ t f ->
-                    checkTail where_ last t |> Result.andThen (\_ -> checkTail where_ last f)
-
-                _ ->
-                    Ok ()
-            )
+        stmt :: rest ->
+            checkLast where_ (tail && List.isEmpty rest) stmt
                 |> Result.andThen (\_ -> checkTail where_ tail rest)
+
+
+{-| One statement, with whether it is the last thing its process does:
+only then may it be a `⇒`.
+-}
+checkLast : String -> Bool -> Stmt -> Result Error ()
+checkLast where_ last stmt =
+    case stmt of
+        Forward _ ->
+            if last then
+                Ok ()
+
+            else
+                Err (Refused (where_ ++ ": statements follow a mid-stream ⇒"))
+
+        If _ then_ else_ ->
+            checkTail where_ last then_
+                |> Result.andThen (\_ -> checkTail where_ last else_)
+
+        _ ->
+            Ok ()
 
 
 inFamily : Family -> Kernel -> String
@@ -331,12 +348,19 @@ type alias Tagged =
 
 layoutOf : Family -> Layout
 layoutOf family =
+    let
+        member index kernel =
+            { index = index
+            , kernel = kernel
+            , base = 1 + List.sum (List.map slotsOf (List.take index family.members))
+            }
+
+        tagged index generator =
+            { tag = outputTag + 1 + index, generator = generator }
+    in
     { family = family
-    , members =
-        List.indexedMap
-            (\index kernel -> { index = index, kernel = kernel, base = 1 + List.sum (List.map slotsOf (List.take index family.members)) })
-            family.members
-    , generators = List.indexedMap (\index generator -> { tag = outputTag + 1 + index, generator = generator }) family.generators
+    , members = List.indexedMap member family.members
+    , generators = List.indexedMap tagged family.generators
     , frameWidth = 1 + List.foldl max family.outputWidth (List.map .paramWidth family.generators)
     }
 
@@ -353,13 +377,16 @@ whichMember =
     State 0
 
 
-nowIs : Int -> Stmt
-nowIs index =
+setWhichMember : Int -> Stmt
+setWhichMember index =
     SetState 0 (Const (toFloat index))
 
 
-theIdentity : Int
-theIdentity =
+{-| What `whichMember` is when the process has become the identity and
+passes its input on: no member's index.
+-}
+passingOn : Int
+passingOn =
     -1
 
 
@@ -420,7 +447,14 @@ callFrame layout where_ call =
             Ok (frame layout tag call.args)
 
         Nothing ->
-            Err (Refused (where_ ++ ": '" ++ call.name ++ "' is not a generator, so only the first stage of a mid-stream ⇒ may name it"))
+            Err
+                (Refused
+                    (where_
+                        ++ ": '"
+                        ++ call.name
+                        ++ "' is not a generator, so only the first stage of a mid-stream ⇒ may name it"
+                    )
+                )
 
 
 
@@ -478,14 +512,14 @@ lowerStmt place stmt =
             lowerExpr place
     in
     case stmt of
-        Let name e ->
-            Lowering.succeed [ Let (place.rename name) (expr e) ]
+        Let name value ->
+            Lowering.succeed [ Let (place.rename name) (expr value) ]
 
-        Assign name e ->
-            Lowering.succeed [ Assign (place.rename name) (expr e) ]
+        Assign name value ->
+            Lowering.succeed [ Assign (place.rename name) (expr value) ]
 
-        SetState index e ->
-            Lowering.succeed [ SetState (ownState place.member index) (expr e) ]
+        SetState index value ->
+            Lowering.succeed [ SetState (ownState place.member index) (expr value) ]
 
         Emit values ->
             Lowering.succeed [ Emit (frame place.layout outputTag (List.map expr values)) ]
@@ -504,8 +538,8 @@ lowerStmt place stmt =
 
 
 lowerExpr : Place -> ScalarExpr -> ScalarExpr
-lowerExpr place e =
-    relocate place.member e
+lowerExpr place expr =
+    relocate place.member expr
         |> Ir.mapLeaves
             (\leaf ->
                 case leaf of
@@ -550,12 +584,12 @@ turnInto : Place -> ForwardStage -> Lowering (List Stmt)
 turnInto place stage =
     case stage of
         PassOn ->
-            Lowering.succeed [ nowIs theIdentity ]
+            Lowering.succeed [ setWhichMember passingOn ]
 
         Invoke call ->
             case ( generatorTag place.layout call.name, memberNamed place.layout call.name ) of
                 ( Just tag, _ ) ->
-                    Lowering.succeed [ Emit (frame place.layout tag call.args), nowIs theIdentity ]
+                    Lowering.succeed [ Emit (frame place.layout tag call.args), setWhichMember passingOn ]
 
                 ( Nothing, Just member ) ->
                     become place member call.args
@@ -582,12 +616,15 @@ becomeNumbered from member args number =
     let
         writtenIn =
             { from | member = member, depth = from.depth + 1, rename = \name -> name ++ "#i" ++ String.fromInt number }
+
+        firstState index value =
+            SetState (ownState member index) (relocate member value)
     in
     Lowering.map2
         (\prologue flush ->
             bindParams number member args
-                ++ List.indexedMap (\i e -> SetState (ownState member i) (relocate member e)) member.kernel.stateInit
-                ++ [ scoped prologue, nowIs member.index ]
+                ++ List.indexedMap firstState member.kernel.stateInit
+                ++ [ scoped prologue, setWhichMember member.index ]
                 ++ flush
         )
         (lower writtenIn member.kernel.prologue)
@@ -600,11 +637,11 @@ the arguments may read the very slots being overwritten.
 bindParams : Int -> Member -> List ScalarExpr -> List Stmt
 bindParams number member args =
     let
-        temporary i =
-            "b#" ++ String.fromInt number ++ "#" ++ String.fromInt i
+        temporary index =
+            "b#" ++ String.fromInt number ++ "#" ++ String.fromInt index
     in
-    List.indexedMap (\i arg -> Let (temporary i) arg) args
-        ++ List.indexedMap (\i _ -> SetState (member.base + i) (Local (temporary i))) args
+    List.indexedMap (\index arg -> Let (temporary index) arg) args
+        ++ List.indexedMap (\index _ -> SetState (member.base + index) (Local (temporary index))) args
 
 
 flushedAtOnce : Place -> Lowering (List Stmt)
@@ -642,7 +679,9 @@ feedsOf layout where_ stmt =
             Results.traverse (callFrame layout where_) (Ir.calls stages) |> Result.map (List.map Feed)
 
         If condition then_ else_ ->
-            Result.map2 (\thens elses -> [ If condition thens elses ]) (toFeeds layout where_ then_) (toFeeds layout where_ else_)
+            Result.map2 (\thens elses -> [ If condition thens elses ])
+                (toFeeds layout where_ then_)
+                (toFeeds layout where_ else_)
 
         _ ->
             Ok [ stmt ]

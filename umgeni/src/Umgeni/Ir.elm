@@ -199,14 +199,14 @@ type alias Module =
 processName : Process -> String
 processName process =
     case process of
-        KernelProcess k ->
-            k.name
+        KernelProcess kernel ->
+            kernel.name
 
-        PipelineProcess p ->
-            p.name
+        PipelineProcess pipeline ->
+            pipeline.name
 
-        FusedProcess f ->
-            f.name
+        FusedProcess fused ->
+            fused.name
 
 
 
@@ -216,28 +216,28 @@ processName process =
 {-| Every kernel of a module rewritten: by itself, or inside a fused run.
 -}
 mapKernels : (Kernel -> Kernel) -> Module -> Module
-mapKernels f m =
+mapKernels rewrite module_ =
     let
-        run r =
-            case r of
+        inRun run =
+            case run of
                 Kernels stages ->
-                    Kernels (List.map (\st -> { st | kernel = f st.kernel }) stages)
+                    Kernels (List.map (\stage -> { stage | kernel = rewrite stage.kernel }) stages)
 
                 Whole _ ->
-                    r
+                    run
 
-        process p =
-            case p of
-                KernelProcess k ->
-                    KernelProcess (f k)
+        inProcess process =
+            case process of
+                KernelProcess kernel ->
+                    KernelProcess (rewrite kernel)
 
                 FusedProcess fused ->
-                    FusedProcess { fused | runs = List.map run fused.runs }
+                    FusedProcess { fused | runs = List.map inRun fused.runs }
 
                 PipelineProcess _ ->
-                    p
+                    process
     in
-    { m | processes = List.map process m.processes }
+    { module_ | processes = List.map inProcess module_.processes }
 
 
 {-| A kernel's three regions of statements, each rewritten. They are
@@ -245,8 +245,8 @@ separate scopes: a prologue runs once, a body for each token, a flush at
 the end.
 -}
 mapRegions : (List Stmt -> List Stmt) -> Kernel -> Kernel
-mapRegions f k =
-    { k | prologue = f k.prologue, body = f k.body, flush = f k.flush }
+mapRegions rewrite kernel =
+    { kernel | prologue = rewrite kernel.prologue, body = rewrite kernel.body, flush = rewrite kernel.flush }
 
 
 {-| How wide a fused pipeline's input is: its first kernel says, or the
@@ -277,44 +277,52 @@ runs.
 paramReads : Run -> List Int
 paramReads run =
     let
-        ofExpr e =
-            List.filterMap
-                (\part ->
-                    case part of
-                        Param index ->
-                            Just index
+        exprs =
+            case run of
+                Kernels stages ->
+                    List.concatMap (\stage -> List.concat stage.args) stages
 
-                        _ ->
-                            Nothing
-                )
-                (allNodes e)
-
-        ofStage stage =
-            case stage of
-                Named _ args ->
-                    List.concatMap ofExpr (List.concat args)
-
-                DupCat a b ->
-                    List.concatMap ofStage (a ++ b)
-
-                DupZip a b ->
-                    List.concatMap ofStage (a ++ b)
-
-                ReduceBy _ _ fields ->
-                    List.concatMap (\( _, op ) -> ofExpr op) fields
-
-                _ ->
-                    []
+                Whole stage ->
+                    stageExprs stage
     in
-    (case run of
-        Kernels stages ->
-            List.concatMap (\st -> List.concatMap ofExpr (List.concat st.args)) stages
-
-        Whole stage ->
-            ofStage stage
-    )
+    List.concatMap paramsIn exprs
         |> Set.fromList
         |> Set.toList
+
+
+{-| The expressions a stage of a pipeline holds, in its branches too.
+-}
+stageExprs : Stage -> List ScalarExpr
+stageExprs stage =
+    case stage of
+        Named _ args ->
+            List.concat args
+
+        DupCat first second ->
+            List.concatMap stageExprs (first ++ second)
+
+        DupZip first second ->
+            List.concatMap stageExprs (first ++ second)
+
+        ReduceBy _ _ fields ->
+            List.map Tuple.second fields
+
+        _ ->
+            []
+
+
+paramsIn : ScalarExpr -> List Int
+paramsIn expr =
+    List.filterMap
+        (\node ->
+            case node of
+                Param index ->
+                    Just index
+
+                _ ->
+                    Nothing
+        )
+        (allNodes expr)
 
 
 
@@ -326,13 +334,13 @@ paramReads run =
 allStmts : List Stmt -> List Stmt
 allStmts stmts =
     List.concatMap
-        (\st ->
-            case st of
+        (\stmt ->
+            case stmt of
                 If _ then_ else_ ->
-                    st :: allStmts then_ ++ allStmts else_
+                    stmt :: allStmts then_ ++ allStmts else_
 
                 _ ->
-                    [ st ]
+                    [ stmt ]
         )
         stmts
 
@@ -341,16 +349,16 @@ allStmts stmts =
 its branches are statements of their own).
 -}
 stmtExprs : Stmt -> List ScalarExpr
-stmtExprs st =
-    case st of
-        Let _ e ->
-            [ e ]
+stmtExprs stmt =
+    case stmt of
+        Let _ value ->
+            [ value ]
 
-        Assign _ e ->
-            [ e ]
+        Assign _ value ->
+            [ value ]
 
-        If cond _ _ ->
-            [ cond ]
+        If condition _ _ ->
+            [ condition ]
 
         Emit values ->
             values
@@ -361,8 +369,8 @@ stmtExprs st =
         TailFeed values ->
             values
 
-        SetState _ e ->
-            [ e ]
+        SetState _ value ->
+            [ value ]
 
         Forward stages ->
             List.concatMap .args (calls stages)
@@ -372,36 +380,36 @@ stmtExprs st =
 an `if` too.
 -}
 mapStmts : (ScalarExpr -> ScalarExpr) -> List Stmt -> List Stmt
-mapStmts f stmts =
-    List.map (mapStmt f) stmts
+mapStmts rewrite stmts =
+    List.map (mapStmt rewrite) stmts
 
 
 mapStmt : (ScalarExpr -> ScalarExpr) -> Stmt -> Stmt
-mapStmt f st =
-    case st of
-        Let name e ->
-            Let name (f e)
+mapStmt rewrite stmt =
+    case stmt of
+        Let name value ->
+            Let name (rewrite value)
 
-        Assign name e ->
-            Assign name (f e)
+        Assign name value ->
+            Assign name (rewrite value)
 
-        If cond then_ else_ ->
-            If (f cond) (mapStmts f then_) (mapStmts f else_)
+        If condition then_ else_ ->
+            If (rewrite condition) (mapStmts rewrite then_) (mapStmts rewrite else_)
 
         Emit values ->
-            Emit (List.map f values)
+            Emit (List.map rewrite values)
 
         Feed values ->
-            Feed (List.map f values)
+            Feed (List.map rewrite values)
 
         TailFeed values ->
-            TailFeed (List.map f values)
+            TailFeed (List.map rewrite values)
 
-        SetState index e ->
-            SetState index (f e)
+        SetState index value ->
+            SetState index (rewrite value)
 
         Forward stages ->
-            Forward (List.map (mapArguments f) stages)
+            Forward (List.map (mapArguments rewrite) stages)
 
 
 {-| The processes a ⇒ names, in order; `(→)` names none.
@@ -421,10 +429,10 @@ calls stages =
 
 
 mapArguments : (ScalarExpr -> ScalarExpr) -> ForwardStage -> ForwardStage
-mapArguments f stage =
+mapArguments rewrite stage =
     case stage of
         Invoke call ->
-            Invoke { call | args = List.map f call.args }
+            Invoke { call | args = List.map rewrite call.args }
 
         PassOn ->
             PassOn
@@ -436,10 +444,10 @@ dead, or shared, or read just once.
 localReads : List Stmt -> Dict String Int
 localReads stmts =
     List.foldl
-        (\part reads ->
-            case part of
+        (\node reads ->
+            case node of
                 Local name ->
-                    Dict.update name (\n -> Just (Maybe.withDefault 0 n + 1)) reads
+                    Dict.update name (\count -> Just (Maybe.withDefault 0 count + 1)) reads
 
                 _ ->
                     reads
@@ -455,16 +463,16 @@ localReads stmts =
 {-| What an operation works on, in order; a leaf has none.
 -}
 operands : ScalarExpr -> List ScalarExpr
-operands e =
-    case e of
+operands expr =
+    case expr of
         Bin _ a b ->
             [ a, b ]
 
         Un _ a ->
             [ a ]
 
-        Select c t f ->
-            [ c, t, f ]
+        Select condition then_ else_ ->
+            [ condition, then_, else_ ]
 
         _ ->
             []
@@ -473,54 +481,54 @@ operands e =
 {-| The same operation over each of its operands rewritten; a leaf is left.
 -}
 mapOperands : (ScalarExpr -> ScalarExpr) -> ScalarExpr -> ScalarExpr
-mapOperands f e =
-    case e of
+mapOperands rewrite expr =
+    case expr of
         Bin op a b ->
-            Bin op (f a) (f b)
+            Bin op (rewrite a) (rewrite b)
 
         Un op a ->
-            Un op (f a)
+            Un op (rewrite a)
 
-        Select c t x ->
-            Select (f c) (f t) (f x)
+        Select condition then_ else_ ->
+            Select (rewrite condition) (rewrite then_) (rewrite else_)
 
         _ ->
-            e
+            expr
 
 
 {-| Every node of an expression, each before its operands.
 -}
 allNodes : ScalarExpr -> List ScalarExpr
-allNodes e =
-    e :: List.concatMap allNodes (operands e)
+allNodes expr =
+    expr :: List.concatMap allNodes (operands expr)
 
 
 {-| How many operations are in an expression: what the passes count as
 work.
 -}
 opCount : ScalarExpr -> Int
-opCount e =
-    case operands e of
+opCount expr =
+    case operands expr of
         [] ->
             0
 
-        xs ->
-            1 + List.sum (List.map opCount xs)
+        parts ->
+            1 + List.sum (List.map opCount parts)
 
 
 {-| An expression with each leaf (not an operation) replaced.
 -}
 mapLeaves : (ScalarExpr -> ScalarExpr) -> ScalarExpr -> ScalarExpr
-mapLeaves leaf e =
-    case e of
+mapLeaves leaf expr =
+    case expr of
         Bin op a b ->
             Bin op (mapLeaves leaf a) (mapLeaves leaf b)
 
         Un op a ->
             Un op (mapLeaves leaf a)
 
-        Select c t f ->
-            Select (mapLeaves leaf c) (mapLeaves leaf t) (mapLeaves leaf f)
+        Select condition then_ else_ ->
+            Select (mapLeaves leaf condition) (mapLeaves leaf then_) (mapLeaves leaf else_)
 
         _ ->
-            leaf e
+            leaf expr

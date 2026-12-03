@@ -12,39 +12,45 @@ is written
 -}
 
 import Json.Encode as E
-import Umgeni.Ir exposing (Access(..), ForwardStage(..), Kernel, Module, Process(..), Run(..), ScalarExpr(..), Stage(..), Stmt(..))
+import Umgeni.Ir as Ir exposing (Access(..), ForwardStage(..), Process(..), Run(..), ScalarExpr(..), Stage(..), Stmt(..))
 
 
-module_ : Module -> E.Value
-module_ m =
+module_ : Ir.Module -> E.Value
+module_ library =
     E.object
-        [ ( "processes", E.list process m.processes )
-        , ( "host"
-          , E.list
-                (\h -> E.object [ ( "name", E.string h.name ), ( "paramWidth", E.int h.paramWidth ), ( "inputWidth", E.int h.inputWidth ), ( "outputWidth", E.int h.outputWidth ) ])
-                m.host
-          )
-        , ( "signatures", signatures m )
-        , ( "types", types m )
+        [ ( "processes", E.list process library.processes )
+        , ( "host", E.list hostProcess library.host )
+        , ( "signatures", signatures library )
+        , ( "types", types library )
+        ]
+
+
+hostProcess : Ir.Host -> E.Value
+hostProcess host =
+    E.object
+        [ ( "name", E.string host.name )
+        , ( "paramWidth", E.int host.paramWidth )
+        , ( "inputWidth", E.int host.inputWidth )
+        , ( "outputWidth", E.int host.outputWidth )
         ]
 
 
 {-| What a host needs to call each process by its parameters' names.
 -}
-signatures : Module -> E.Value
-signatures m =
+signatures : Ir.Module -> E.Value
+signatures library =
     let
         param { name, width } =
             E.object [ ( "name", E.string name ), ( "width", E.int width ) ]
     in
-    E.object (List.map (\signature -> ( signature.name, E.list param signature.params )) m.signatures)
+    E.object (List.map (\signature -> ( signature.name, E.list param signature.params )) library.signatures)
 
 
 {-| Where each field of each record type is in a token, for a host that
 makes tokens of records and records of tokens.
 -}
-types : Module -> E.Value
-types m =
+types : Ir.Module -> E.Value
+types library =
     let
         field { at, width } =
             E.object [ ( "at", E.int at ), ( "width", E.int width ) ]
@@ -55,64 +61,92 @@ types m =
                 , ( "fields", E.object (List.map (\each -> ( each.path, field each )) fields) )
                 ]
     in
-    E.object (List.map (\each -> ( each.name, layout each )) m.types)
+    E.object (List.map (\each -> ( each.name, layout each )) library.types)
 
 
 process : Process -> E.Value
-process p =
-    case p of
-        KernelProcess k ->
-            kernel k
+process which =
+    case which of
+        KernelProcess definition ->
+            kernel definition
 
         PipelineProcess pipeline ->
-            node "pipeline" [ ( "name", E.string pipeline.name ), ( "paramWidth", E.int pipeline.paramWidth ), ( "stages", E.list stage pipeline.stages ) ]
+            node "pipeline"
+                [ ( "name", E.string pipeline.name )
+                , ( "paramWidth", E.int pipeline.paramWidth )
+                , ( "stages", E.list stage pipeline.stages )
+                ]
 
         FusedProcess fused ->
-            node "fused" [ ( "name", E.string fused.name ), ( "paramWidth", E.int fused.paramWidth ), ( "runs", E.list run fused.runs ) ]
+            node "fused"
+                [ ( "name", E.string fused.name )
+                , ( "paramWidth", E.int fused.paramWidth )
+                , ( "runs", E.list run fused.runs )
+                ]
 
 
 run : Run -> E.Value
-run r =
-    case r of
+run which =
+    case which of
         Kernels stages ->
-            node "kernels"
-                [ ( "stages"
-                  , E.list (\st -> E.object [ ( "name", E.string st.name ), ( "kernel", kernel st.kernel ), ( "args", E.list exprs st.args ) ]) stages
-                  )
-                ]
+            node "kernels" [ ( "stages", E.list fusedStage stages ) ]
 
-        Whole s ->
-            stage s
+        Whole whole ->
+            stage whole
 
 
-kernel : Kernel -> E.Value
-kernel k =
+fusedStage : Ir.FusedStage -> E.Value
+fusedStage fused =
+    E.object
+        [ ( "name", E.string fused.name )
+        , ( "kernel", kernel fused.kernel )
+        , ( "args", E.list exprs fused.args )
+        ]
+
+
+kernel : Ir.Kernel -> E.Value
+kernel definition =
     node "kernel"
-        ([ ( "name", E.string k.name )
-         , ( "paramWidth", E.int k.paramWidth )
-         , ( "inputWidth", E.int k.inputWidth )
-         , ( "outputWidth", E.int k.outputWidth )
-         , ( "stateInit", exprs k.stateInit )
-         , ( "prologue", E.list stmt k.prologue )
-         , ( "body", E.list stmt k.body )
-         , ( "flush", E.list stmt k.flush )
+        ([ ( "name", E.string definition.name )
+         , ( "paramWidth", E.int definition.paramWidth )
+         , ( "inputWidth", E.int definition.inputWidth )
+         , ( "outputWidth", E.int definition.outputWidth )
+         , ( "stateInit", exprs definition.stateInit )
+         , ( "prologue", E.list stmt definition.prologue )
+         , ( "body", E.list stmt definition.body )
+         , ( "flush", E.list stmt definition.flush )
          ]
-            ++ (case k.access of
-                    Nothing ->
-                        []
-
-                    Just (Scan scan) ->
-                        [ ( "access", E.object [ ( "scan", E.object [ ( "key", E.int scan.key ), ( "op", E.string scan.operator ), ( "identity", E.float scan.identity ) ] ) ] ) ]
-
-                    Just (Window key) ->
-                        [ ( "access", E.object [ ( "window", E.object [ ( "key", Maybe.withDefault E.null (Maybe.map E.int key) ) ] ) ] ) ]
-               )
+            ++ access definition.access
         )
 
 
+{-| A kernel says how it was written only if it was written with sugar:
+one written plainly has no `access` at all.
+-}
+access : Maybe Access -> List ( String, E.Value )
+access declared =
+    case declared of
+        Nothing ->
+            []
+
+        Just (Scan scan) ->
+            let
+                fields =
+                    [ ( "key", E.int scan.key ), ( "op", E.string scan.operator ), ( "identity", E.float scan.identity ) ]
+            in
+            [ ( "access", E.object [ ( "scan", E.object fields ) ] ) ]
+
+        Just (Window key) ->
+            let
+                fields =
+                    [ ( "key", Maybe.withDefault E.null (Maybe.map E.int key) ) ]
+            in
+            [ ( "access", E.object [ ( "window", E.object fields ) ] ) ]
+
+
 stage : Stage -> E.Value
-stage s =
-    case s of
+stage which =
+    case which of
         Named name args ->
             node "stage" [ ( "name", E.string name ), ( "args", E.list exprs args ) ]
 
@@ -125,11 +159,11 @@ stage s =
         Reverse ->
             node "reverse" []
 
-        DupCat a b ->
-            node "dupCat" [ ( "branches", E.list (E.list stage) [ a, b ] ) ]
+        DupCat first second ->
+            node "dupCat" [ ( "branches", E.list (E.list stage) [ first, second ] ) ]
 
-        DupZip a b ->
-            node "dupZip" [ ( "branches", E.list (E.list stage) [ a, b ] ) ]
+        DupZip first second ->
+            node "dupZip" [ ( "branches", E.list (E.list stage) [ first, second ] ) ]
 
         GroupBy keys stable ->
             node "groupBy" [ ( "keyIndexes", E.list E.int keys ), ( "stable", E.bool stable ) ]
@@ -138,21 +172,26 @@ stage s =
             node "reduceBy"
                 [ ( "width", E.int width )
                 , ( "keyIndexes", E.list E.int keys )
-                , ( "fields", E.list (\( index, op ) -> E.object [ ( "index", E.int index ), ( "op", expr op ) ]) fields )
+                , ( "fields", E.list reducedField fields )
                 ]
 
 
+reducedField : ( Int, ScalarExpr ) -> E.Value
+reducedField ( index, operator ) =
+    E.object [ ( "index", E.int index ), ( "op", expr operator ) ]
+
+
 stmt : Stmt -> E.Value
-stmt st =
-    case st of
-        Let name e ->
-            node "let" [ ( "name", E.string name ), ( "expr", expr e ) ]
+stmt which =
+    case which of
+        Let name value ->
+            node "let" [ ( "name", E.string name ), ( "expr", expr value ) ]
 
-        Assign name e ->
-            node "assign" [ ( "name", E.string name ), ( "expr", expr e ) ]
+        Assign name value ->
+            node "assign" [ ( "name", E.string name ), ( "expr", expr value ) ]
 
-        If c t f ->
-            node "if" [ ( "cond", expr c ), ( "then", E.list stmt t ), ( "else", E.list stmt f ) ]
+        If condition then_ else_ ->
+            node "if" [ ( "cond", expr condition ), ( "then", E.list stmt then_ ), ( "else", E.list stmt else_ ) ]
 
         Emit values ->
             node "emit" [ ( "values", exprs values ) ]
@@ -163,25 +202,22 @@ stmt st =
         TailFeed values ->
             node "feed" [ ( "values", exprs values ), ( "tail", E.bool True ) ]
 
-        SetState index e ->
-            node "setState" [ ( "index", E.int index ), ( "expr", expr e ) ]
+        SetState index value ->
+            node "setState" [ ( "index", E.int index ), ( "expr", expr value ) ]
 
         Forward stages ->
             -- a mid-stream ⇒, which is gone before a kernel is done
-            node "forward"
-                [ ( "stages"
-                  , E.list
-                        (\forwarded ->
-                            case forwarded of
-                                PassOn ->
-                                    E.null
+            node "forward" [ ( "stages", E.list forwarded stages ) ]
 
-                                Invoke call ->
-                                    E.object [ ( "name", E.string call.name ), ( "args", exprs call.args ) ]
-                        )
-                        stages
-                  )
-                ]
+
+forwarded : ForwardStage -> E.Value
+forwarded which =
+    case which of
+        PassOn ->
+            E.null
+
+        Invoke call ->
+            E.object [ ( "name", E.string call.name ), ( "args", exprs call.args ) ]
 
 
 exprs : List ScalarExpr -> E.Value
@@ -190,10 +226,10 @@ exprs =
 
 
 expr : ScalarExpr -> E.Value
-expr e =
-    case e of
+expr which =
+    case which of
         Const value ->
-            node "const" [ ( "value", number value ) ]
+            node "const" [ ( "value", E.float value ) ]
 
         Param index ->
             node "param" [ ( "index", E.int index ) ]
@@ -213,15 +249,10 @@ expr e =
         Un op a ->
             node "un" [ ( "op", E.string op ), ( "a", expr a ) ]
 
-        Select c t f ->
-            node "select" [ ( "cond", expr c ), ( "then", expr t ), ( "else", expr f ) ]
+        Select condition then_ else_ ->
+            node "select" [ ( "cond", expr condition ), ( "then", expr then_ ), ( "else", expr else_ ) ]
 
 
 node : String -> List ( String, E.Value ) -> E.Value
-node k fields =
-    E.object (( "k", E.string k ) :: fields)
-
-
-number : Float -> E.Value
-number =
-    E.float
+node kind fields =
+    E.object (( "k", E.string kind ) :: fields)

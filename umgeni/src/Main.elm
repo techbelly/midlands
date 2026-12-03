@@ -75,7 +75,7 @@ type Request
     | Lower Texts Umgeni.Compile.Options (List Lowering) -- the pipelines of the library to lower for the GPU
     | Textures Texts Umgeni.Compile.Options (List String) -- the processes of the library wanted as GPU textures
     | Interpret Texts Reading (List Interpreting) -- the kernels to run by the equations
-    | Kernels Texts { midStreamToo : Bool } -- whether processes with a ⇒ mid-stream are wanted too
+    | Kernels Texts Umgeni.Elaborate.Wanted -- whether processes with a ⇒ mid-stream are wanted too
 
 
 {-| What most requests start from: Nile sources, and the equations that say
@@ -187,9 +187,9 @@ run asked =
                 |> Result.andThen (Umgeni.Concrete.load (numbers how.directions) equations)
                 |> Result.map (\library -> Interpreted (List.map (interpret library how.streams) wanted))
 
-        Kernels { nile, equations } { midStreamToo } ->
+        Kernels { nile, equations } wanted ->
             Nile.Parse.parseProgram nile
-                |> Result.andThen (Umgeni.Concrete.kernels equations midStreamToo)
+                |> Result.andThen (Umgeni.Concrete.kernels equations wanted)
                 |> Result.map KernelsFound
 
 
@@ -278,10 +278,17 @@ running =
 
 {-| "all", if every kernel is wanted; without it, not.
 -}
-whichKernels : D.Decoder { midStreamToo : Bool }
+whichKernels : D.Decoder Umgeni.Elaborate.Wanted
 whichKernels =
     D.oneOf [ D.field "all" D.bool, D.succeed False ]
-        |> D.map (\all -> { midStreamToo = all })
+        |> D.map
+            (\all ->
+                if all then
+                    Umgeni.Elaborate.EveryKernel
+
+                else
+                    Umgeni.Elaborate.PlainKernels
+            )
 
 
 {-| How to read the equations: "directions" if derivatives are wanted, and

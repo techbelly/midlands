@@ -25,7 +25,7 @@ run : Ir.Module -> String -> List Float -> List Token -> Result String (List Tok
 run program name params input =
     let
         processes =
-            Dict.fromList (List.map (\p -> ( Ir.processName p, p )) program.processes)
+            Dict.fromList (List.map (\each -> ( Ir.processName each, each )) program.processes)
     in
     process processes name params input
 
@@ -41,14 +41,14 @@ type alias Processes =
 process : Processes -> String -> List Float -> List Token -> Result String (List Token)
 process processes name params input =
     case Dict.get name processes of
-        Just (KernelProcess k) ->
-            Ok (kernel k params input)
+        Just (KernelProcess found) ->
+            Ok (kernel found params input)
 
-        Just (PipelineProcess p) ->
-            stages processes params p.stages input
+        Just (PipelineProcess pipeline) ->
+            stages processes params pipeline.stages input
 
-        Just (FusedProcess f) ->
-            Results.fold (fusedRun processes params) input f.runs
+        Just (FusedProcess fused) ->
+            Results.fold (fusedRun processes params) input fused.runs
 
         Nothing ->
             Err ("there is no process '" ++ name ++ "' to run")
@@ -58,13 +58,13 @@ process processes name params input =
 name to look up.
 -}
 fusedRun : Processes -> List Float -> Ir.Run -> List Token -> Result String (List Token)
-fusedRun processes params r input =
-    case r of
-        Ir.Kernels list ->
-            Ok (List.foldl (\st tokens -> kernel st.kernel (List.map (expr (reading params)) (List.concat st.args)) tokens) input list)
+fusedRun processes params fused input =
+    case fused of
+        Ir.Kernels kernels ->
+            Ok (List.foldl (\each tokens -> kernel each.kernel (arguments params each.args) tokens) input kernels)
 
-        Ir.Whole s ->
-            stage processes params s input
+        Ir.Whole whole ->
+            stage processes params whole input
 
 
 stages : Processes -> List Float -> List Stage -> List Token -> Result String (List Token)
@@ -73,11 +73,10 @@ stages processes params list input =
 
 
 stage : Processes -> List Float -> Stage -> List Token -> Result String (List Token)
-stage processes params s input =
-    case s of
+stage processes params which input =
+    case which of
         Named name args ->
-            -- its arguments are worked out from the pipeline's own parameters
-            process processes name (List.map (expr (reading params)) (List.concat args)) input
+            process processes name (arguments params args) input
 
         Identity ->
             Ok input
@@ -93,13 +92,21 @@ stage processes params s input =
             Ok (sortedBy keys input)
 
         ReduceBy _ keys fields ->
-            Ok (reduced keys fields input)
+            Ok (reduced keys (Dict.fromList fields) input)
 
         DupCat first second ->
             Result.map2 (++) (stages processes params first input) (stages processes params second input)
 
         DupZip first second ->
             Result.map2 (List.map2 (++)) (stages processes params first input) (stages processes params second input)
+
+
+{-| A stage's arguments, which are worked out from the parameters of the
+pipeline it is in.
+-}
+arguments : List Float -> List (List ScalarExpr) -> List Float
+arguments params args =
+    List.map (expr (reading params)) (List.concat args)
 
 
 {-| By the keys, the first the major one; tokens with the same keys stay in
@@ -112,49 +119,75 @@ sortedBy keys tokens =
 
 keyOf : List Int -> Token -> List Float
 keyOf keys token =
-    List.map (\k -> slot k token) keys
+    List.map (\key -> slot key token) keys
+
+
+
+-- REDUCTION
+
+
+{-| The operator of each field a reduction combines, by the field's slot.
+An operator is an expression over #ra, what there is so far, and #rb, the
+newcomer's.
+-}
+type alias Operators =
+    Dict Int ScalarExpr
+
+
+{-| A reduction part way along the stream: the group in hand, its tokens
+so far made one, and the groups that are finished (latest first).
+-}
+type alias Reducing =
+    { group : Token
+    , finished : List Token
+    }
 
 
 {-| Neighbours with the same keys made one token: each reduced field by its
-operator (over #ra, what there is so far, and #rb, the newcomer's), the
-other fields as the first token had them.
+operator, the other fields as the first token had them.
 -}
-reduced : List Int -> List ( Int, ScalarExpr ) -> List Token -> List Token
-reduced keys fields tokens =
-    let
-        operators =
-            Dict.fromList fields
-
-        merged soFar newcomer =
-            List.indexedMap
-                (\i x ->
-                    case Dict.get i operators of
-                        Just op ->
-                            expr { nothing | locals = Dict.fromList [ ( "#ra", x ), ( "#rb", slot i newcomer ) ] } op
-
-                        Nothing ->
-                            x
-                )
-                soFar
-
-        step token ( current, done ) =
-            case current of
-                Nothing ->
-                    ( Just token, done )
-
-                Just soFar ->
-                    if keyOf keys soFar == keyOf keys token then
-                        ( Just (merged soFar token), done )
-
-                    else
-                        ( Just token, soFar :: done )
-    in
-    case List.foldl step ( Nothing, [] ) tokens of
-        ( Just last, done ) ->
-            List.reverse (last :: done)
-
-        ( Nothing, _ ) ->
+reduced : List Int -> Operators -> List Token -> List Token
+reduced keys operators tokens =
+    case tokens of
+        [] ->
             []
+
+        first :: rest ->
+            let
+                reducing =
+                    List.foldl (reduceNext keys operators) { group = first, finished = [] } rest
+            in
+            List.reverse (reducing.group :: reducing.finished)
+
+
+reduceNext : List Int -> Operators -> Token -> Reducing -> Reducing
+reduceNext keys operators token reducing =
+    if keyOf keys reducing.group == keyOf keys token then
+        { reducing | group = merged operators reducing.group token }
+
+    else
+        { group = token, finished = reducing.group :: reducing.finished }
+
+
+merged : Operators -> Token -> Token -> Token
+merged operators soFar newcomer =
+    List.indexedMap
+        (\index value ->
+            case Dict.get index operators of
+                Just operator ->
+                    expr (combining value (slot index newcomer)) operator
+
+                Nothing ->
+                    value
+        )
+        soFar
+
+
+{-| What a reduction's operator reads.
+-}
+combining : Float -> Float -> Slots
+combining soFar newcomer =
+    { nothing | locals = Dict.fromList [ ( "#ra", soFar ), ( "#rb", newcomer ) ] }
 
 
 
@@ -175,87 +208,93 @@ type alias Running =
 back, before the next: what is fed last is taken first. Then the flush.
 -}
 kernel : Kernel -> List Float -> List Token -> List Token
-kernel k params input =
+kernel definition params input =
     let
         start =
             reading params
 
         begun =
-            { slots = { start | state = Array.fromList (List.map (expr start) k.stateInit) }
+            { slots = { start | state = Array.fromList (List.map (expr start) definition.stateInit) }
             , emitted = []
             , waiting = []
             }
     in
-    List.foldl (\token r -> drain k.body { r | waiting = token :: r.waiting }) (block k.prologue begun) input
-        |> drain k.body
-        |> block k.flush
+    List.foldl (take definition.body) (block definition.prologue begun) input
+        |> drain definition.body
+        |> block definition.flush
         |> .emitted
         |> List.reverse
 
 
+{-| A token of the stream taken, and after it all that it feeds back.
+-}
+take : List Stmt -> Token -> Running -> Running
+take body token running =
+    drain body { running | waiting = token :: running.waiting }
+
+
 drain : List Stmt -> Running -> Running
-drain body r =
-    case r.waiting of
+drain body running =
+    case running.waiting of
         [] ->
-            r
+            running
 
         token :: rest ->
-            let
-                slots =
-                    r.slots
-            in
-            drain body (block body { r | waiting = rest, slots = { slots | input = token } })
+            drain body (block body (mapSlots (\slots -> { slots | input = token }) { running | waiting = rest }))
 
 
 {-| Statements in order, their locals their own.
 -}
 block : List Stmt -> Running -> Running
-block stmts r =
-    let
-        slots =
-            r.slots
-    in
-    List.foldl exec { r | slots = { slots | locals = Dict.empty } } stmts
+block stmts running =
+    List.foldl exec (mapSlots (\slots -> { slots | locals = Dict.empty }) running) stmts
 
 
 exec : Stmt -> Running -> Running
-exec stmt r =
+exec stmt running =
     let
-        slots =
-            r.slots
+        valueOf =
+            expr running.slots
     in
     case stmt of
-        Let name e ->
-            { r | slots = { slots | locals = Dict.insert name (expr slots e) slots.locals } }
+        Let name expression ->
+            setLocal name (valueOf expression) running
 
-        Assign name e ->
-            { r | slots = { slots | locals = Dict.insert name (expr slots e) slots.locals } }
+        Assign name expression ->
+            setLocal name (valueOf expression) running
 
-        SetState index e ->
-            { r | slots = { slots | state = Array.set index (expr slots e) slots.state } }
+        SetState index expression ->
+            mapSlots (\slots -> { slots | state = Array.set index (valueOf expression) slots.state }) running
 
         Emit values ->
-            { r | emitted = List.map (expr slots) values :: r.emitted }
+            { running | emitted = List.map valueOf values :: running.emitted }
 
         Feed values ->
-            { r | waiting = List.map (expr slots) values :: r.waiting }
+            { running | waiting = List.map valueOf values :: running.waiting }
 
         TailFeed values ->
-            { r | waiting = List.map (expr slots) values :: r.waiting }
+            { running | waiting = List.map valueOf values :: running.waiting }
 
-        If cond then_ else_ ->
-            List.foldl exec
-                r
-                (if expr slots cond /= 0 then
-                    then_
+        If condition then_ else_ ->
+            if valueOf condition /= 0 then
+                List.foldl exec running then_
 
-                 else
-                    else_
-                )
+            else
+                List.foldl exec running else_
 
         Forward _ ->
             -- a mid-stream ⇒ is compiled away before a kernel is done
-            r
+            running
+
+
+setLocal : String -> Float -> Running -> Running
+setLocal name value running =
+    mapSlots (\slots -> { slots | locals = Dict.insert name value slots.locals }) running
+
+
+mapSlots : (Slots -> Slots) -> Running -> Running
+mapSlots change running =
+    { running | slots = change running.slots }
 
 
 
@@ -283,8 +322,8 @@ reading params =
 
 
 expr : Slots -> ScalarExpr -> Float
-expr slots e =
-    case e of
+expr slots expression =
+    case expression of
         Const value ->
             value
 
@@ -306,8 +345,8 @@ expr slots e =
         Un op a ->
             (Scalar.unary op).apply (expr slots a)
 
-        Select cond then_ else_ ->
-            if expr slots cond /= 0 then
+        Select condition then_ else_ ->
+            if expr slots condition /= 0 then
                 expr slots then_
 
             else

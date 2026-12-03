@@ -1,4 +1,7 @@
-module Umgeni.Elaborate exposing (Context, Outcome, Sources, contexts, elaborate)
+module Umgeni.Elaborate exposing
+    ( Sources, Outcome, elaborate
+    , Context, Wanted(..), contexts
+    )
 
 {-| Elaboration: a whole program, from its syntax trees to IR.
 
@@ -19,7 +22,7 @@ a pipeline, a template (a process that takes processes, written out where
 it is used), or a family (a process with a `⇒` part way through, which
 Umgeni.Substitute compiles away). Umgeni.Elaborate.Host is the functions
 the equations call to ask about the program. Umgeni.Elaborate.Process
-elaborates one process of each kind.
+loads the equations and elaborates one process of each kind.
 
 This module puts the library together: every process elaborated in turn,
 and with them what a host needs, which is each process's parameters by
@@ -30,17 +33,16 @@ compiles.
 -}
 
 import Mooi exposing (Error(..), Value)
-import Mooi.Prelude
 import Nile.Ast as A
 import Set exposing (Set)
-import Umgeni.Elaborate.Declared as Declared exposing (Declared, Kind(..))
+import Umgeni.Elaborate.Declared as Declared exposing (Declared, Kind(..), refused)
 import Umgeni.Elaborate.Host as Host
-import Umgeni.Elaborate.Process as Process exposing (Loaded, refused)
+import Umgeni.Elaborate.Process as Process exposing (Loaded)
 import Umgeni.Ir as Ir
 import Umgeni.Meaning as Meaning
 import Umgeni.Results as Results
 import Umgeni.Shape as Shape exposing (ParamGroup, Shape(..), Stream)
-import Umgeni.Staged as Staged exposing (Staging)
+import Umgeni.Staged exposing (Staging)
 import Umgeni.Substitute as Substitute
 
 
@@ -69,30 +71,13 @@ elaborate sources modules =
             List.concat modules
     in
     Declared.declare declarations
-        |> Result.andThen (load sources)
+        |> Result.andThen (Process.load sources)
         |> Result.andThen
             (\loaded ->
                 Result.map2 (assemble declarations loaded.declared)
                     (hostProcesses loaded.declared declarations)
                     (compile loaded declarations)
             )
-
-
-load : Sources -> Declared -> Result String Loaded
-load sources declared =
-    Staged.load { values = sources.values, nile = sources.nile } (Host.programInfo declared)
-        |> Result.andThen
-            (\semantics ->
-                Result.map2
-                    (\sugar pipelines -> { declared = declared, semantics = semantics, sugar = sugar, pipelines = pipelines })
-                    (loadSugar sources)
-                    (Mooi.load (sources.values ++ "\n" ++ sources.pipelines) (Host.forPipelines declared semantics))
-            )
-
-
-loadSugar : Sources -> Result String (Mooi.Program Staging)
-loadSugar sources =
-    Mooi.load sources.sugar Mooi.Prelude.prelude
 
 
 
@@ -108,7 +93,9 @@ type alias Compiling =
 
 compile : Loaded -> List A.TopLevel -> Result String Compiling
 compile loaded declarations =
-    Results.fold (compileProcess loaded) { processes = [], unsupported = [], templates = [] } (List.filterMap processDefined declarations)
+    Results.fold (compileProcess loaded)
+        { processes = [], unsupported = [], templates = [] }
+        (List.filterMap processDefined declarations)
 
 
 processDefined : A.TopLevel -> Maybe A.Process
@@ -161,8 +148,7 @@ make loaded process =
                 |> Result.map (\pipeline -> Compiled [ Ir.PipelineProcess pipeline ])
 
         Kernel ->
-            refused (Declared.plainStream loaded.declared process.name process.type_)
-                |> Result.andThen (Process.kernel loaded process)
+            Process.kernel loaded process
                 |> Result.andThen Substitute.plainKernel
                 |> Result.map (\kernel -> Compiled [ Ir.KernelProcess kernel ])
 
@@ -176,19 +162,24 @@ assemble declarations declared hosts compiling =
     let
         standing =
             dropBroken (List.filterMap pipelineCompiled compiling.processes)
-                { compiled = Set.fromList (List.map Ir.processName compiling.processes ++ List.map (.host >> .name) hosts)
+                { compiled =
+                    Set.fromList
+                        (List.map Ir.processName compiling.processes ++ List.map (\supplied -> supplied.host.name) hosts)
                 , unsupported = compiling.unsupported
                 }
 
         compiled name =
             Set.member name standing.compiled
+
+        processesStanding =
+            List.filter (\process -> compiled process.name) (Declared.processesInOrder declarations declared)
     in
     { ir =
-        { processes = List.filter (Ir.processName >> compiled) compiling.processes
+        { processes = List.filter (\process -> compiled (Ir.processName process)) compiling.processes
         , host = List.map .host hosts
         , signatures =
             List.map (\supplied -> signature supplied.host.name supplied.params) hosts
-                ++ List.filterMap (signatureOf declared) (List.filter (.name >> compiled) (Declared.processesInOrder declarations declared))
+                ++ List.filterMap (signatureOf declared) processesStanding
         , types = List.filterMap recordLayout (Declared.typesInOrder declarations declared)
         }
     , unsupported = standing.unsupported
@@ -224,7 +215,12 @@ hostProcess : Declared -> { name : String, params : List A.Param, type_ : A.Proc
 hostProcess declared supplied =
     Result.map2
         (\stream groups ->
-            { host = { name = supplied.name, paramWidth = Shape.paramWidth groups, inputWidth = Shape.width stream.input, outputWidth = Shape.width stream.output }
+            { host =
+                { name = supplied.name
+                , paramWidth = Shape.paramWidth groups
+                , inputWidth = Shape.width stream.input
+                , outputWidth = Shape.width stream.output
+                }
             , params = groups
             }
         )
@@ -240,13 +236,15 @@ signatureOf declared process =
 
 signature : String -> List ParamGroup -> Ir.Signature
 signature name groups =
-    { name = name
-    , params = List.concatMap (\group -> List.map (\param -> { name = param, width = Shape.width group.shape }) group.names) groups
-    }
+    let
+        params group =
+            List.map (\param -> { name = param, width = Shape.width group.shape }) group.names
+    in
+    { name = name, params = List.concatMap params groups }
 
 
-recordLayout : ( String, Shape ) -> Maybe Ir.RecordLayout
-recordLayout ( name, shape ) =
+recordLayout : { name : String, shape : Shape } -> Maybe Ir.RecordLayout
+recordLayout { name, shape } =
     case shape of
         Record _ _ ->
             Just { name = name, width = Shape.width shape, fields = Shape.tokenLayout shape }
@@ -289,7 +287,9 @@ dropIfBroken pipeline standing =
     case ( Set.member pipeline.name standing.compiled, missing ) of
         ( True, first :: _ ) ->
             { compiled = Set.remove pipeline.name standing.compiled
-            , unsupported = standing.unsupported ++ [ { name = pipeline.name, reason = "uses '" ++ first ++ "', which did not compile" } ]
+            , unsupported =
+                standing.unsupported
+                    ++ [ { name = pipeline.name, reason = "uses '" ++ first ++ "', which did not compile" } ]
             }
 
         _ ->
@@ -314,11 +314,11 @@ stageNames stages =
                 Ir.Named name _ ->
                     [ name ]
 
-                Ir.DupCat a b ->
-                    stageNames a ++ stageNames b
+                Ir.DupCat first second ->
+                    stageNames first ++ stageNames second
 
-                Ir.DupZip a b ->
-                    stageNames a ++ stageNames b
+                Ir.DupZip first second ->
+                    stageNames first ++ stageNames second
 
                 _ ->
                     []
@@ -342,37 +342,58 @@ type alias Context =
     }
 
 
+{-| Which processes are wanted as kernels: the ones that take a stream
+token by token and nothing more; or every one, which adds the processes
+with a ⇒ mid-stream and those that only emit and then pass their input on.
+-}
+type Wanted
+    = PlainKernels
+    | EveryKernel
+
+
 {-| For whoever would read Nile's meaning another way than the compiler
 does (Umgeni.Concrete reads it with numbers): what the equations ask of
-the program, and every kernel, in the order declared. `everything` asks
-for the processes with a ⇒ mid-stream too, and for those that only emit
-and then pass their input on. Pipelines and templates are not kernels. A
-kernel beyond what is supported is left out.
+the program, and the kernels wanted, in the order declared. Pipelines and
+templates are not kernels. A kernel beyond what is supported is left out.
 -}
-contexts : Sources -> Bool -> List A.Module -> Result String { program : Meaning.ProgramInfo, kernels : List Context }
-contexts sources everything modules =
+contexts : Sources -> Wanted -> List A.Module -> Result String { program : Meaning.ProgramInfo, kernels : List Context }
+contexts sources wanted modules =
     let
         declarations =
             List.concat modules
     in
-    Result.map2 Tuple.pair (Declared.declare declarations) (loadSugar sources)
+    Declared.declare declarations
         |> Result.andThen
-            (\( declared, sugar ) ->
-                Declared.processesInOrder declarations declared
-                    |> List.filter (isWanted everything declared)
-                    |> Results.traverse (context sugar declared)
-                    |> Result.map (\found -> { program = Host.programInfo declared, kernels = List.filterMap identity found })
+            (\declared ->
+                Process.loadSugar sources.sugar
+                    |> Result.andThen (kernelsWanted wanted declarations declared)
             )
 
 
-isWanted : Bool -> Declared -> A.Process -> Bool
-isWanted everything declared process =
-    case Declared.kindOf declared process of
-        Kernel ->
-            everything || not (Set.member process.name declared.generators)
+kernelsWanted :
+    Wanted
+    -> List A.TopLevel
+    -> Declared
+    -> Mooi.Program Staging
+    -> Result String { program : Meaning.ProgramInfo, kernels : List Context }
+kernelsWanted wanted declarations declared sugar =
+    Declared.processesInOrder declarations declared
+        |> List.filter (isWanted wanted declared)
+        |> Results.traverse (context sugar declared)
+        |> Result.map (\found -> { program = Host.programInfo declared, kernels = List.filterMap identity found })
 
-        Family ->
-            everything
+
+isWanted : Wanted -> Declared -> A.Process -> Bool
+isWanted wanted declared process =
+    case ( Declared.kindOf declared process, wanted ) of
+        ( Kernel, PlainKernels ) ->
+            not (Set.member process.name declared.generators)
+
+        ( Kernel, EveryKernel ) ->
+            True
+
+        ( Family, EveryKernel ) ->
+            True
 
         _ ->
             False
@@ -380,13 +401,26 @@ isWanted everything declared process =
 
 context : Mooi.Program Staging -> Declared -> A.Process -> Result String (Maybe Context)
 context sugar declared process =
-    case
-        Result.map3
-            (\stream desugared params -> { name = process.name, kernel = Mooi.plain desugared.kernel, params = params, stream = stream })
-            (refused (Declared.plainStream declared process.name process.type_))
-            (Process.desugar sugar declared process)
-            (refused (Declared.paramGroups declared process))
-    of
+    Result.map3
+        (\stream desugared params ->
+            { name = process.name
+            , kernel = Mooi.plain desugared.kernel
+            , params = params
+            , stream = stream
+            }
+        )
+        (refused (Declared.plainStream declared process.name process.type_))
+        (Process.desugar sugar declared process)
+        (refused (Declared.paramGroups declared process))
+        |> unlessRefused process.name
+
+
+{-| What was made of a process, or nothing if the program is at fault and
+it is to be left out. A fault of the compiler's stops everything.
+-}
+unlessRefused : String -> Result Error a -> Result String (Maybe a)
+unlessRefused name made =
+    case made of
         Ok found ->
             Ok (Just found)
 
@@ -394,4 +428,4 @@ context sugar declared process =
             Ok Nothing
 
         Err (Broken why) ->
-            Err ("'" ++ process.name ++ "': " ++ why)
+            Err ("'" ++ name ++ "': " ++ why)

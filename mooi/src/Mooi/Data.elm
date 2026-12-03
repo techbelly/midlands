@@ -1,4 +1,8 @@
-module Mooi.Data exposing (field, node, record, text)
+module Mooi.Data exposing
+    ( record, node
+    , field, text
+    , string, number, items, listOf
+    )
 
 {-| mooi's plain data, made and taken apart.
 
@@ -7,6 +11,12 @@ hand back, is mooi's data (`Mooi.Value`): a record, a list, a string, a
 number. These are the few ways of making and reading it that the modules
 around the equations share. Each of those modules turns what it is handed
 into types of its own as soon as it has it.
+
+There are two ways to read. `field` and `text` always answer: a field that
+is not there is the missing value, and anything can be written as text.
+`string`, `number`, `items` and `listOf` answer only if the value is what
+they were asked for, and whoever asked says what the mistake is if it is
+not.
 
 -}
 
@@ -27,6 +37,10 @@ node kind fields =
     record (( "kind", Str kind ) :: fields)
 
 
+
+-- READING, WHATEVER IS THERE
+
+
 {-| A record's field, or the missing value if it has none (or is no record).
 -}
 field : String -> Value s -> Value s
@@ -44,8 +58,51 @@ field name value =
 text : Value s -> String
 text value =
     case value of
-        Str string ->
-            string
+        Str written ->
+            written
 
         _ ->
             Mooi.toStr value
+
+
+
+-- READING, IF IT IS WHAT WAS ASKED FOR
+
+
+string : Value s -> Maybe String
+string value =
+    case value of
+        Str written ->
+            Just written
+
+        _ ->
+            Nothing
+
+
+number : Value s -> Maybe Float
+number value =
+    case value of
+        Num float ->
+            Just float
+
+        _ ->
+            Nothing
+
+
+items : Value s -> Maybe (List (Value s))
+items value =
+    case value of
+        List values ->
+            Just values
+
+        _ ->
+            Nothing
+
+
+{-| A list with each of its items read, or nothing if it is no list or any
+item does not read.
+-}
+listOf : (Value s -> Maybe a) -> Value s -> Maybe (List a)
+listOf item value =
+    items value
+        |> Maybe.andThen (List.foldr (\each rest -> Maybe.map2 (::) (item each) rest) (Just []))

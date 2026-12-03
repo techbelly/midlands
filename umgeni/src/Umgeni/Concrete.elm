@@ -31,8 +31,8 @@ import Mooi exposing (M, Value(..), fn0, fn1, succeed)
 import Mooi.Data as Data
 import Mooi.Prelude
 import Nile.Ast as A
-import Umgeni.Elaborate as Elaborate
-import Umgeni.Meaning as Meaning exposing (Domain, Meaning)
+import Umgeni.Elaborate as Elaborate exposing (Wanted(..))
+import Umgeni.Meaning as Meaning exposing (Cell, Domain, Meaning)
 import Umgeni.Results as Results
 import Umgeni.Scalar as Scalar
 import Umgeni.Shape as Shape exposing (ParamGroup, Shape, Stream)
@@ -69,20 +69,15 @@ reals =
     { num = Num
     , bin = \op a b -> Num ((Scalar.binary op).apply (real a) (real b))
     , un = \op a -> Num ((Scalar.unary op).apply (real a))
-    , truth = \c -> real c /= 0
+    , truth = \condition -> real condition /= 0
     , read = \token -> Ok (List.map Num token)
     , write = List.map real
     }
 
 
 real : Value s -> Float
-real v =
-    case v of
-        Num n ->
-            n
-
-        _ ->
-            0 / 0
+real value =
+    Maybe.withDefault (0 / 0) (Data.number value)
 
 
 
@@ -113,74 +108,84 @@ type alias V =
 
 idle : Mooi.St Running
 idle =
-    { host = Running { state = Array.empty, cells = Array.empty, out = [], fed = [], became = Nothing }, once = Dict.empty }
+    { host = Running { state = Array.empty, cells = Array.empty, out = [], fed = [], became = Nothing }
+    , once = Dict.empty
+    }
 
 
 {-| Each of the domain's questions, answered plainly.
 -}
 domain : Numbers Running -> Domain Running
 domain numbers =
+    let
+        choose condition then_ else_ =
+            if numbers.truth condition then
+                then_
+
+            else
+                else_
+    in
     { num = numbers.num
     , bin = numbers.bin
     , un = numbers.un
-    , select =
-        \condition then_ else_ ->
-            if numbers.truth condition then
-                then_
-
-            else
-                else_
+    , select = choose
     , share = \_ value -> succeed value
-    , cell =
-        \_ initial ->
-            \st ->
-                let
-                    (Running work) =
-                        st.host
+    , cell = \_ initial -> newCell initial
+    , branch = choose
+    , emit = \values -> change (\work -> { work | out = values :: work.out })
+    , feed = \values -> change (\work -> { work | fed = values :: work.fed })
+    , state = stateSlot
+    , forward = \stages -> change (\work -> { work | became = Just stages })
+    }
 
-                    index =
-                        Array.length work.cells
-                in
-                Ok
-                    ( { get = look (\now -> slot index now.cells)
-                      , set = \value -> change (\now -> { now | cells = Array.set index value now.cells })
-                      }
-                    , { st | host = Running { work | cells = Array.push initial work.cells } }
-                    )
-    , branch =
-        \condition then_ else_ ->
-            if numbers.truth condition then
-                then_
 
-            else
-                else_
-    , emit = \values -> change (\now -> { now | out = values :: now.out })
-    , feed = \values -> change (\now -> { now | fed = values :: now.fed })
-    , state =
-        \index ->
-            { get = look (\now -> slot index now.state)
-            , set = \value -> change (\now -> { now | state = Array.set index value now.state })
-            }
-    , forward = \stages -> change (\now -> { now | became = Just stages })
+{-| A local that can be assigned: one more cell of the phase in hand,
+holding its first value.
+-}
+newCell : V -> M Running (Cell Running)
+newCell initial store =
+    let
+        (Running work) =
+            store.host
+    in
+    Ok ( cellAt (Array.length work.cells), mapWork (\now -> { now | cells = Array.push initial now.cells }) store )
+
+
+cellAt : Int -> Cell Running
+cellAt index =
+    { get = look (\work -> slot index work.cells)
+    , set = \value -> change (\work -> { work | cells = Array.set index value work.cells })
+    }
+
+
+stateSlot : Int -> Cell Running
+stateSlot index =
+    { get = look (\work -> slot index work.state)
+    , set = \value -> change (\work -> { work | state = Array.set index value work.state })
     }
 
 
 look : (Work -> a) -> M Running a
-look at st =
+look read store =
     let
         (Running work) =
-            st.host
+            store.host
     in
-    Ok ( at work, st )
+    Ok ( read work, store )
 
 
 change : (Work -> Work) -> M Running ()
-change to st =
+change update store =
+    Ok ( (), mapWork update store )
+
+
+mapWork : (Work -> Work) -> Mooi.St Running -> Mooi.St Running
+mapWork update store =
     let
         (Running work) =
-            st.host
+            store.host
     in
-    Ok ( (), { st | host = Running (to work) } )
+    { store | host = Running (update work) }
 
 
 slot : Int -> Array V -> V
@@ -214,18 +219,22 @@ type alias Kernel =
 
 load : Numbers Running -> Elaborate.Sources -> List A.Module -> Result String Library
 load numbers sources modules =
-    Elaborate.contexts sources True modules
+    Elaborate.contexts sources EveryKernel modules
         |> Result.andThen
             (\found ->
                 Meaning.load { values = sources.values, nile = sources.nile } found.program (domain numbers)
                     |> Result.map
-                        (\meaning ->
-                            { numbers = numbers
-                            , meaning = meaning
-                            , kernels = Dict.fromList (List.map (\context -> ( context.name, { syntax = Mooi.plain context.kernel, params = context.params, stream = context.stream } )) found.kernels)
-                            }
-                        )
+                        (\meaning -> { numbers = numbers, meaning = meaning, kernels = kernelsByName found.kernels })
             )
+
+
+kernelsByName : List Elaborate.Context -> Dict String Kernel
+kernelsByName contexts =
+    let
+        kernel context =
+            { syntax = Mooi.plain context.kernel, params = context.params, stream = context.stream }
+    in
+    Dict.fromList (List.map (\context -> ( context.name, kernel context )) contexts)
 
 
 {-| A kernel by name, with how many numbers its parameters and its tokens
@@ -239,25 +248,21 @@ type alias KernelInfo =
     }
 
 
-{-| A program's kernels, in the order declared. `everything` asks for the
-processes with a `⇒` mid-stream too, and for those that only emit and then
-pass their input on.
+{-| The kernels of a program that are wanted, in the order declared.
 -}
-kernels : Elaborate.Sources -> Bool -> List A.Module -> Result String (List KernelInfo)
-kernels sources everything modules =
-    Elaborate.contexts sources everything modules
-        |> Result.map
-            (\found ->
-                List.map
-                    (\context ->
-                        { name = context.name
-                        , paramWidth = Shape.paramWidth context.params
-                        , inputWidth = Shape.width context.stream.input
-                        , outputWidth = Shape.width context.stream.output
-                        }
-                    )
-                    found.kernels
-            )
+kernels : Elaborate.Sources -> Wanted -> List A.Module -> Result String (List KernelInfo)
+kernels sources wanted modules =
+    Elaborate.contexts sources wanted modules
+        |> Result.map (\found -> List.map kernelInfo found.kernels)
+
+
+kernelInfo : Elaborate.Context -> KernelInfo
+kernelInfo context =
+    { name = context.name
+    , paramWidth = Shape.paramWidth context.params
+    , inputWidth = Shape.width context.stream.input
+    , outputWidth = Shape.width context.stream.output
+    }
 
 
 
@@ -270,15 +275,15 @@ be called for what they do), and everything it has, between phases.
 type alias Machine =
     { kernel : Meaning.Kernel Running
     , input : Shape
-    , st : Mooi.St Running
+    , store : Mooi.St Running
     }
 
 
-{-| What a phase did: the tokens it emitted and those it fed back, in the
-order it said them, and the stages it became, if it met a `⇒`. And the
+{-| How a phase came out: the tokens it emitted and those it fed back, in
+the order it said them, the stages it became, if it met a `⇒`, and the
 kernel as the phase left it.
 -}
-type alias Did =
+type alias Outcome =
     { out : List (List V)
     , fed : List (List V)
     , became : Maybe V
@@ -286,8 +291,7 @@ type alias Did =
     }
 
 
-{-| A kernel with its parameters given. The equations are asked what the
-kernel is; its state starts as they say.
+{-| A kernel with its parameters given, which must be enough of them.
 -}
 start : Library -> String -> List V -> Result String Machine
 start library name params =
@@ -296,42 +300,68 @@ start library name params =
             Err ("there is no kernel '" ++ name ++ "' to run")
 
         Just kernel ->
-            if List.length params < Shape.paramWidth kernel.params then
-                Err ("'" ++ name ++ "' takes " ++ String.fromInt (Shape.paramWidth kernel.params) ++ " numbers as its parameters, and was given " ++ String.fromInt (List.length params))
+            let
+                wanted =
+                    Shape.paramWidth kernel.params
+
+                given =
+                    List.length params
+            in
+            if given < wanted then
+                Err
+                    ("'"
+                        ++ name
+                        ++ "' takes "
+                        ++ String.fromInt wanted
+                        ++ " numbers as its parameters, and was given "
+                        ++ String.fromInt given
+                    )
 
             else
-                let
-                    bound =
-                        Shape.paramEnv kernel.params (\shape at -> Shape.fromScalars shape (List.drop at params))
-                in
-                Meaning.kernel library.meaning { kernel = kernel.syntax, params = bound, stream = kernel.stream } idle
-                    |> Result.mapError (complaint name)
-                    |> Result.map (\( made, st ) -> { kernel = made, input = kernel.stream.input, st = working (\work -> { work | state = Array.fromList made.initial }) st })
+                Result.mapError (complaint name) (newMachine library kernel params)
 
 
-working : (Work -> Work) -> Mooi.St Running -> Mooi.St Running
-working to st =
+{-| The equations are asked what the kernel is, its parameters bound to
+the numbers given; its state starts as they say.
+-}
+newMachine : Library -> Kernel -> List V -> Result Mooi.Error Machine
+newMachine library kernel params =
     let
-        (Running work) =
-            st.host
+        bound =
+            Shape.paramEnv kernel.params (\shape at -> Shape.fromScalars shape (List.drop at params))
     in
-    { st | host = Running (to work) }
+    Meaning.kernel library.meaning { kernel = kernel.syntax, params = bound, stream = kernel.stream } idle
+        |> Result.map
+            (\( made, store ) ->
+                { kernel = made
+                , input = kernel.stream.input
+                , store = mapWork (\work -> { work | state = Array.fromList made.initial }) store
+                }
+            )
 
 
 {-| One of a kernel's three functions, called. What it emitted, fed back
 and became is gathered as it runs and handed over when it is done; the
 state it leaves is the machine's from then on.
 -}
-phase : V -> V -> Machine -> Result Mooi.Error Did
+phase : V -> V -> Machine -> Result Mooi.Error Outcome
 phase function argument machine =
-    Mooi.apply function argument (working (\work -> { work | cells = Array.empty, out = [], fed = [], became = Nothing }) machine.st)
+    let
+        nothingSaid work =
+            { work | cells = Array.empty, out = [], fed = [], became = Nothing }
+    in
+    Mooi.apply function argument (mapWork nothingSaid machine.store)
         |> Result.map
-            (\( _, after ) ->
+            (\( _, store ) ->
                 let
                     (Running work) =
-                        after.host
+                        store.host
                 in
-                { out = List.reverse work.out, fed = List.reverse work.fed, became = work.became, machine = { machine | st = after } }
+                { out = List.reverse work.out
+                , fed = List.reverse work.fed
+                , became = work.became
+                , machine = { machine | store = store }
+                }
             )
 
 
@@ -390,19 +420,19 @@ the stream goes to it as it arrives, and what the prologue fed back goes
 after it. Otherwise the kernel takes the stream's first token ahead of what
 the prologue fed back.
 -}
-afterPrologue : Library -> List Token -> Did -> Result Mooi.Error Ran
-afterPrologue library input did =
+afterPrologue : Library -> List Token -> Outcome -> Result Mooi.Error Ran
+afterPrologue library input outcome =
     let
         emitted =
-            written library did.out
+            written library outcome.out
 
         fedBack =
-            List.reverse did.fed
+            List.reverse outcome.fed
 
         beginning waiting arriving =
-            steps library did.machine { waiting = waiting, arriving = arriving, out = List.reverse emitted, most = 0 }
+            steps library outcome.machine { waiting = waiting, arriving = arriving, out = List.reverse emitted, most = 0 }
     in
-    case ( did.became, input ) of
+    case ( outcome.became, input ) of
         ( Just stages, _ ) ->
             become library stages { emitted = emitted, toCome = input ++ written library fedBack, mostWaiting = 0 }
 
@@ -468,34 +498,40 @@ step library machine passing =
                 |> Result.map Done
 
 
-afterToken : Library -> Passing -> Did -> Result Mooi.Error Step
-afterToken library passing did =
+afterToken : Library -> Passing -> Outcome -> Result Mooi.Error Step
+afterToken library passing outcome =
     let
         out =
-            List.reverse (written library did.out) ++ passing.out
+            List.reverse (written library outcome.out) ++ passing.out
 
         waiting =
-            List.reverse did.fed ++ passing.waiting
+            List.reverse outcome.fed ++ passing.waiting
 
         most =
             max passing.most (List.length passing.waiting)
     in
-    case did.became of
+    case outcome.became of
         Nothing ->
-            Ok (Going did.machine { passing | waiting = waiting, out = out, most = most })
+            Ok (Going outcome.machine { passing | waiting = waiting, out = out, most = most })
 
         Just stages ->
-            become library stages { emitted = List.reverse out, toCome = written library waiting ++ passing.arriving, mostWaiting = most }
-                |> Result.map Done
+            Result.map Done
+                (become library
+                    stages
+                    { emitted = List.reverse out
+                    , toCome = written library waiting ++ passing.arriving
+                    , mostWaiting = most
+                    }
+                )
 
 
-afterFlush : Library -> Passing -> Did -> Result Mooi.Error Ran
-afterFlush library passing did =
+afterFlush : Library -> Passing -> Outcome -> Result Mooi.Error Ran
+afterFlush library passing outcome =
     let
         emitted =
-            List.reverse passing.out ++ written library did.out
+            List.reverse passing.out ++ written library outcome.out
     in
-    case did.became of
+    case outcome.became of
         Nothing ->
             Ok { output = emitted, mostWaiting = passing.most }
 
@@ -508,9 +544,9 @@ pipeline is given everything still to come, and the pipeline's output is
 the rest of this process's.
 -}
 become : Library -> V -> { emitted : List Token, toCome : List Token, mostWaiting : Int } -> Result Mooi.Error Ran
-become library stages so =
-    pipeline library stages so.toCome
-        |> Result.map (\rest -> { output = so.emitted ++ rest, mostWaiting = so.mostWaiting })
+become library stages stream =
+    pipeline library stages stream.toCome
+        |> Result.map (\rest -> { output = stream.emitted ++ rest, mostWaiting = stream.mostWaiting })
 
 
 taken : Library -> Token -> Result Mooi.Error (List V)
@@ -583,8 +619,11 @@ byStreams equations library name params input =
         tokens =
             Results.traverse (\token -> Result.map tokenValue (library.numbers.read token)) input
 
+        root scalars =
+            Data.record [ ( "name", Str name ), ( "args", List (List.map Mooi.plain scalars) ) ]
+
         begin program scalars stream =
-            (startAsValue library (Data.record [ ( "name", Str name ), ( "args", List (List.map Mooi.plain scalars) ) ])
+            (startAsValue library (root scalars)
                 |> Mooi.andThen (\machine -> Mooi.callNamed program "process" [ machine, List stream ])
             )
                 { host = Machines Dict.empty, once = Dict.empty }
@@ -594,15 +633,17 @@ byStreams equations library name params input =
         (library.numbers.read params)
         tokens
         |> Result.andThen (Result.mapError (complaint name))
-        |> Result.andThen
-            (\( made, _ ) ->
-                case made of
-                    List out ->
-                        Ok (List.map (asScalars >> library.numbers.write) out)
+        |> Result.andThen (\( made, _ ) -> streamMade library made)
 
-                    _ ->
-                        Err "streams.mooi gave something that is not a stream"
-            )
+
+streamMade : Library -> Value Machines -> Result String (List Token)
+streamMade library made =
+    case made of
+        List out ->
+            Ok (List.map (\token -> library.numbers.write (asScalars token)) out)
+
+        _ ->
+            Err "streams.mooi gave something that is not a stream"
 
 
 {-| The kernels the equations have started, by number. Each keeps its own
@@ -634,10 +675,10 @@ startAsValue library stage =
 its phases, for the equations to call.
 -}
 started : Machine -> M Machines (Value Machines)
-started machine st =
+started machine store =
     let
         (Machines running) =
-            st.host
+            store.host
 
         id =
             Dict.size running
@@ -651,7 +692,7 @@ started machine st =
             , ( "step", fn1 (\value -> phaseOf id .step (token value)) )
             , ( "flush", fn0 (phaseOf id .flush Null) )
             ]
-        , { st | host = Machines (Dict.insert id machine running) }
+        , { store | host = Machines (Dict.insert id machine running) }
         )
 
 
@@ -659,10 +700,10 @@ started machine st =
 as they read it: {out, fed, became}.
 -}
 phaseOf : Int -> (Meaning.Kernel Running -> V) -> V -> M Machines (Value Machines)
-phaseOf id which argument st =
+phaseOf id which argument store =
     let
         (Machines running) =
-            st.host
+            store.host
     in
     case Dict.get id running of
         Nothing ->
@@ -671,13 +712,13 @@ phaseOf id which argument st =
         Just machine ->
             phase (which machine.kernel) argument machine
                 |> Result.map
-                    (\did ->
+                    (\outcome ->
                         ( Data.record
-                            [ ( "out", List (List.map tokenValue did.out) )
-                            , ( "fed", List (List.map tokenValue did.fed) )
-                            , ( "became", Maybe.withDefault Null (Maybe.map Mooi.plain did.became) )
+                            [ ( "out", List (List.map tokenValue outcome.out) )
+                            , ( "fed", List (List.map tokenValue outcome.fed) )
+                            , ( "became", Maybe.withDefault Null (Maybe.map Mooi.plain outcome.became) )
                             ]
-                        , { st | host = Machines (Dict.insert id did.machine running) }
+                        , { store | host = Machines (Dict.insert id outcome.machine running) }
                         )
                     )
 
@@ -693,9 +734,4 @@ tokenValue scalars =
 -}
 asScalars : Value Machines -> List V
 asScalars token =
-    case token of
-        List scalars ->
-            List.map Mooi.plain scalars
-
-        _ ->
-            []
+    List.map Mooi.plain (Maybe.withDefault [] (Data.items token))
