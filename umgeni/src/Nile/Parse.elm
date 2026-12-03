@@ -3,8 +3,9 @@ module Nile.Parse exposing (parseProgram)
 {-| Nile source to its syntax tree. The grammar is the one in
 umgeni/nile.ohm, read as that reads it: a rule's alternatives
 are tried in order and the first to fit is taken; spaces may come before
-anything a rule of the syntax names, and never inside a word. The rules
-here have the names that grammar gives them.
+anything a rule of the syntax names, and never inside a word. Most rules
+here have the name that grammar gives them (`ident`, `opSeq`, `aType`); a
+few are spelled out where the grammar's name is an abbreviation.
 
 A program's prefix and outfix operators have to be known before its
 expressions can be read (`|x|` and `-x` are otherwise anybody's), so the

@@ -570,7 +570,8 @@ type alias Env s =
 
 
 {-| Patterns against values, one for one. Where the values run out, the
-patterns left are matched against the missing value.
+patterns left are matched against the missing value; where the patterns
+run out, the values left are not looked at.
 -}
 matchAll : List Pat -> List (Value s) -> Env s -> Maybe (Env s)
 matchAll pats values env =

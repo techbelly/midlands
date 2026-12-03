@@ -10,44 +10,39 @@ candidates, then stop and report.
 
 ## Now
 
-Pass 1, iteration 2, interrupted twice by the account's usage limit
-(about 08:00 and again before 16:00 on 2026-12-03) and resumed each time.
+**Stopped, for Ben.** Pass 1 ran two iterations on front, middle and back
+and one on figures; notation had four cuts. Every area is parked: each
+critic judged its area converged or nearly so, with what is left either a
+question of taste (DECISIONS.md) or a short mechanical list that would
+firm up its score without lifting it (kept at the end of this file). The
+second pass the budget allowed was not started: the account's usage limit
+stopped the run twice, and the critics did not expect another iteration
+to move any area a point.
 
-- **middle**: second iteration merged, scored 7. Parked: the critic judged
-  it nearly converged, with one short list of plumbing left and the rest
-  questions for Ben (DECISIONS.md, 7).
-- **back**: second iteration merged, scored a low 7. Parked: the critic
-  judged it nearly converged; one more short iteration would even it out
-  and not lift it (DECISIONS.md, 8).
-- **front**: the worker was stopped part-way with its edits uncommitted in
-  its worktree (`.claude/worktrees/agent-a50b06a66052be452`) and has been
-  asked to get to a building state, check and commit what it has. If it is
-  found unfinished, the worktree holds the work: build it, run the checks,
-  and either commit it or throw it away.
-- **figures**: parked at 7 for Ben (DECISIONS.md, 3).
-- **notation**: parked at 6 for Ben (DECISIONS.md, 1).
+Nothing is pushed. `main` is untouched. All work is on `elm-whole`, one
+commit an iteration.
 
 ## Scores
 
 | area | baseline | now | critic's last verdict |
 |---|---|---|---|
-| front | 5 | 6 | Better: every baseline finding gone. Not 7 because the Nile parser's rule bodies and `Nile/Encode.elm` are untouched (`process` is a 182-column lambda over nested tuples), and mooi's `match` is 45 lines. Not converged. |
+| front | 5 | 7 | After iteration 2, a bare 7: `Nile/Parse.elm` "now reads as flat pipelines over records and would pass beside `Parser/Advanced.elm`"; the encoder, the syntax tree and mooi's `match` and `eval` would pass beside `List.elm`. Not 8 because of `tryClauses` (four deep, on the hot path), `Preprocess.join`, mooi's parser applying pipelines to `tokens` in eleven places, and an untouched `Mooi/Lex.elm`. **Nearly converged.** |
 | middle | 4 | 7 | After iteration 2, narrowly a 7: "every item that held it at 6 is gone", and Dual, Run, Ir/Read, Shape and most of Concrete read at the level of `Pass/Fuse.elm`. Not 8 because of `Concrete.byStreams`, a stream and its parameters fetched as a pair in five places, and argument names such as `which`. **Nearly converged; the rest is mostly Ben's taste.** |
 | back | 5 | 7 | After iteration 2, a low 7: Wasm, Wasm/Binary, Pass/Derivative, CLike and Gpu/Stage "would now sit beside `Fuse.elm` unremarked". Not 8 because Gpu/Texture, Pass/Share, Gpu/Wire and Wasm/InPlace are still at 6 (InPlace has 20 module-level locals for two unrelated functions). **Nearly converged.** |
 | figures | 6 | 7 | Better, thinly a 7: one button, one picture, one pixel; a record of work per machine; named slopes. **Converged: needs Ben's taste call** on `Derivative.beziers`. |
 | notation | 3 | 6 | Third cut, between the anchors: in `nile.mooi` "the reader no longer holds two vocabularies"; the `expr` and `exec` blocks alone would be 7. Not 7 because `pipelines.mooi` was half converted, the legend was a list and not a grammar, and the right-hand sides are now the harder half. A fourth cut takes up what was mechanical. **What is left needs Ben** (DECISIONS.md, 1). |
 
-No area's iteration was judged churn. Every iteration left the generated
-code of every library as recorded; the whole suite (622 tests), the
-typecheck and the site build pass on the merged result, and I looked at
-the pages in Chrome.
+No iteration was judged churn. Every iteration left the generated code of
+every library as recorded. On the final merged branch the whole suite (649
+tests in 37 files), the typecheck and the site build pass, and I looked at
+the site's pages and a notebook page in Chrome.
 
 Measured (`python3 tools/shape.py`):
 
 | area | | functions | longest | over 40 lines | deepest indent | more than 5 parameters |
 |---|---|---|---|---|---|---|
 | front | baseline | 198 | 124 (`eval`) | 7 | 13 | 0 |
-| | now | 284 | 47 (`eval`) | 2 | 9 | 1 |
+| | now | 353 | 38 (`prelude`) | 0 | 9 | 0 |
 | middle | baseline | 190 | 116 (`assembleFamily`) | 12 | 16 | 4 |
 | | now | 337 | 30 (`stage`, in Ir/Read) | 0 | 8 | 0 |
 | back | baseline | 296 | 93 (`sort`) | 14 | 11 | 10 |
@@ -57,9 +52,12 @@ Measured (`python3 tools/shape.py`):
 
 The script counts each word of a record or tuple pattern as a parameter,
 so the "more than 5" that are left are all false: no function now takes
-more than five. The compiler is 14,466 lines of Elm, from 13,200: the
-functions are smaller and there are half as many again, each with its
-type and often a line saying what it is.
+more than five. No function in the compiler or the figures is now over
+40 lines; at the start 33 were, the longest 124.
+
+The cost is length. The compiler is 15,572 lines of Elm, from 13,200 at
+the start of the day: there are 1,262 functions where there were 796, each
+with its type and usually a line saying what it is.
 
 ## Notation: candidate A, the language on the page
 
@@ -138,11 +136,43 @@ the margin is allowed and passed over, for the reader.
   a tail feed's token is always in locals; `wholeStage` in the JavaScript
   writer is `writtenStage`, as "whole" already means a whole-stream stage
   there.
+- Front, iteration 2: 6→7. It conflicted with middle's in one function
+  (`Declared.operator`), resolved by hand. The worker compared the old and
+  new compilers on 16,444 requests, 7,260 of them errors, and none was
+  answered differently.
+- From the front critic, done by me: the Nile parser's header no longer
+  claims every rule has the grammar's name; `opensEither` is
+  `opensPatternOrAtom`; `matchAll` says what happens to values left over.
 - Seen across areas, not done: `Pass/Derivative.elm` (back) writes the rules
   for dual numbers a second time, over expressions, where `Dual.elm`
   (middle) writes them over numbers behind a `Base` that only numbers use.
 - Noticed, not touched: `npm test` reports two obsolete snapshots in
   `runtime/gpu/gpu.test.ts`, left from an older name of a `describe`.
+
+## Left over: mechanical, not taste
+
+What the last critics listed that needs no decision, for whoever takes the
+next iteration. None of it changes behaviour.
+
+- **front**: mooi's parser applies a pipeline to `tokens` in eleven places
+  (`mooi/src/Mooi/Parse.elm`: a token rule and `oneOf` would make them
+  pipelines), and `listPattern` reads again the comma lists `listOf` reads;
+  `Preprocess.join` is 36 lines doing three jobs; `Mooi/Lex.elm` still has
+  `c`, `n`, `x`; in `Nile/Parse.elm`, `withOutfix` nests an `if` in a
+  lambda in an `if`, and `outStmt` and `inStmt` are one rule written twice.
+- **middle**: `Concrete.byStreams` applies a state action inside a
+  `Result.map3`; a process's stream and its parameters are fetched as a
+  pair in five places in `Elaborate.elm` and `Elaborate/Process.elm` (one
+  `Declared` function returning both would remove `kernelsWanted` and
+  `stagesOf`); `Ir.ReduceBy` still carries `List ( Int, ScalarExpr )`.
+- **back**: `Gpu/Texture.elm`'s `kernel` (35 lines, letters for names) has
+  not had the pass `Gpu/Stage.elm` got; `Gpu/Lower.elm`'s `Threads` would
+  be plainer with two binding fields than one field placed by two tests;
+  `Pass/Share.elm` threads its naming by hand through three tuples;
+  `Wasm/Binary.forRange` takes five positional arguments.
+- **figures**: `flat`, `each`, `both`, `addedUp` in `Derivative.elm` are
+  zero, map, map2 and sum under vague names; the A/B/C `case` is written
+  three times beside `Curve.point`; `Streams.tokens` is 30 lines.
 
 ## Note on pushing
 

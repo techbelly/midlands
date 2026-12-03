@@ -179,3 +179,24 @@ did). Its questions for you:
   `Wasm/Reduce.elm` changes no bytes. I lean to splitting. (Question 4
   above, whether the bytes may change, is what would let the sort itself
   read plainly.)
+
+## 9. The two parsers
+
+The critic put the front area at a bare 7 after two iterations. Its
+questions for you:
+
+- **The grammar's names.** The Nile parser's rules are named as
+  `umgeni/nile.ohm` names them (`ident`, `opSeq`, `aType`, `stmt`), so the
+  two files can be read side by side. They are not whole words. Six rules
+  depart from the grammar's names already. Keep the correspondence, or
+  spell everything out? I lean to keeping it, and renaming the grammar's
+  own rules to whole words in both files at once.
+- **`tryClauses`** in `mooi/src/Mooi.elm` nests four deep. It is the
+  hottest function in the compiler and the worker found every flatter form
+  slower. Accept it, or flatten at a measured cost?
+- **Recursive rules.** Six of the Nile parser's rules are still written as
+  functions of the text and the place, because Elm will not let values
+  refer to each other in a ring. elm/parser solves the same thing with
+  `lazy`. I would leave it: there is a note saying why.
+- **`isLetter`** is written in both parsers, comment and all. One copy
+  means Nile's parser importing mooi's lexer. I left two.

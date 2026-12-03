@@ -217,7 +217,7 @@ startsPattern tokens =
             True
 
         first :: _ ->
-            opensEither first
+            opensPatternOrAtom first
 
         [] ->
             False
@@ -226,8 +226,8 @@ startsPattern tokens =
 {-| What a pattern and an expression can both start with, names apart: a
 node, a number, a text, a list, or something in parentheses.
 -}
-opensEither : Token -> Bool
-opensEither token =
+opensPatternOrAtom : Token -> Bool
+opensPatternOrAtom token =
     case token of
         NodeOpen _ ->
             True
@@ -535,7 +535,7 @@ startsAtom tokens =
             True
 
         first :: _ ->
-            opensEither first
+            opensPatternOrAtom first
 
         [] ->
             False
