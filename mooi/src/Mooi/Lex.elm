@@ -1,4 +1,4 @@
-module Mooi.Lex exposing (Token(..), lex, show)
+module Mooi.Lex exposing (Token(..), headings, lex, show)
 
 {-| mooi's text as tokens.
 
@@ -14,6 +14,9 @@ heading: each of them is a clause of `name`, written without the name. A
 heading may have parameters, written as a Nile kernel's are:
 `stage (here : Scope) : Stage → Stream → Stages`. They are the first
 arguments of `name`, left out of the clauses and in scope in each of them.
+The parameters and the arrows say how many arguments `name` takes, and
+`headings` gives that count for whoever loads the definitions to hold them
+to. The kinds themselves are not checked.
 
 -}
 
@@ -31,6 +34,15 @@ type Token
 lex : String -> Result String (List Token)
 lex source =
     tokens (String.toList (layout source)) []
+
+
+{-| Each name a text has a heading for, and how many arguments the heading
+says it takes.
+-}
+headings : String -> List { name : String, takes : Int }
+headings source =
+    List.filterMap headingOn (String.lines source)
+        |> List.map (\heading -> { name = heading.name, takes = heading.takes })
 
 
 show : Token -> String
@@ -81,12 +93,13 @@ layout source =
 
 
 {-| The heading the lines being read are under: the name it gives, its
-parameters, and how far its definitions are indented, once the first of
-them has been seen.
+parameters, how many arguments it says the name takes, and how far its
+definitions are indented, once the first of them has been seen.
 -}
 type alias Heading =
     { name : String
     , parameters : List String
+    , takes : Int
     , indent : Maybe Int
     }
 
@@ -168,7 +181,9 @@ indentOf line =
 
 
 {-| `expr : Expr → Env → Value`: a name at the margin, then its parameters,
-if it has any, each as `(here : Scope)`, then a colon.
+if it has any, each as `(here : Scope)`, then a colon and the kinds of what
+it takes and gives. It takes its parameters and then one thing for each
+arrow.
 -}
 headingOn : String -> Maybe Heading
 headingOn line =
@@ -177,29 +192,66 @@ headingOn line =
             Nothing
 
         ( name_, after ) ->
-            parametersThenColon (String.fromList after)
-                |> Maybe.map (\parameters -> { name = String.fromList name_, parameters = parameters, indent = Nothing })
+            parametersAndKinds (String.fromList after)
+                |> Maybe.map
+                    (\( parameters, kinds ) ->
+                        { name = String.fromList name_
+                        , parameters = parameters
+                        , takes = List.length parameters + arrows kinds
+                        , indent = Nothing
+                        }
+                    )
 
 
-{-| The parameters written before a heading's colon, or nothing if the text
-is not parameters and then a colon. A `::=` is not a colon.
+{-| The parameters written before a heading's colon and the kinds written
+after it, or nothing if the text is not parameters and then a colon. A
+`::=` is not a colon.
 -}
-parametersThenColon : String -> Maybe (List String)
-parametersThenColon written =
+parametersAndKinds : String -> Maybe ( List String, String )
+parametersAndKinds written =
     let
         text_ =
             String.trimLeft written
     in
     if String.startsWith "(" text_ then
-        Maybe.map2 (::)
+        Maybe.map2 (\first ( others, kinds ) -> ( first :: others, kinds ))
             (parameter (String.dropLeft 1 text_))
-            (afterClosing text_ |> Maybe.andThen parametersThenColon)
+            (afterClosing text_ |> Maybe.andThen parametersAndKinds)
 
     else if text_ == ":" || String.startsWith ": " text_ then
-        Just []
+        Just ( [], String.dropLeft 1 text_ )
 
     else
         Nothing
+
+
+{-| How many arrows the kinds of a heading have, not counting those between
+brackets, which belong to an argument that is itself a function, nor any in
+a comment after the kinds.
+-}
+arrows : String -> Int
+arrows kinds =
+    String.split "--" kinds
+        |> List.head
+        |> Maybe.withDefault ""
+        |> String.replace "->" "→"
+        |> String.foldl arrowCounted { depth = 0, found = 0 }
+        |> .found
+
+
+arrowCounted : Char -> { depth : Int, found : Int } -> { depth : Int, found : Int }
+arrowCounted c count =
+    if c == '(' then
+        { count | depth = count.depth + 1 }
+
+    else if c == ')' then
+        { count | depth = count.depth - 1 }
+
+    else if c == '→' && count.depth == 0 then
+        { count | found = count.found + 1 }
+
+    else
+        count
 
 
 {-| `here : Scope)` is the parameter `here`.

@@ -48,7 +48,7 @@ by itself; `npm run demo:build` just builds.
 - **derivative**: a circle looks for a letter. The page compiles its Nile
   ([nl/derivative.nl-lib](nl/derivative.nl-lib), the rasterizers) a second
   time in the browser as its own derivative (umgeni's
-  [passes/derivative.ts](../umgeni/src/passes/derivative.ts)), in two
+  [Pass/Derivative.elm](../umgeni/src/Umgeni/Pass/Derivative.elm)), in two
   directions for each of a closed curve's 32 control points, so every pixel
   of the curve's picture comes back with how it changes as each point
   moves. [src/derivative/fit.ts](src/derivative/fit.ts) follows that

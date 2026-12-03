@@ -105,8 +105,12 @@ stage (here : Scope) : Stage → Stream → Stages and a Stream
 `here` is the first argument of `stage`, and is in scope in every clause.
 Parameters come before what the clauses take. So `exec` has `io` as a
 parameter and still says `ρ` on each line, where it comes after the
-statement. What follows the colon, and a parameter's kind, are for the
-reader: mooi checks nothing of them.
+statement.
+
+mooi counts: a name takes its heading's parameters and then one thing for
+each arrow, and clauses that take more or fewer are refused ("the heading
+of 'expr' says it takes 2, and its clauses take 3"). The kinds themselves
+are for the reader, and mooi checks nothing of them.
 
 What I like: `syntax.mooi` is Nile's syntax on a page, grouped as a kernel,
 statements, expressions and stages, and `nile.mooi` is then equations about

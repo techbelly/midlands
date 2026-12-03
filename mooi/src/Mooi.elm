@@ -20,6 +20,7 @@ state and gives an answer and the state after, or the reason there is none.
 -}
 
 import Dict exposing (Dict)
+import Mooi.Lex
 import Mooi.Parse
 import Mooi.Syntax exposing (Binding, Clause, Expr(..), FieldInit(..), Lit(..), Pat(..))
 
@@ -450,6 +451,7 @@ load source host =
     Mooi.Parse.parse source
         |> Result.map clausesByName
         |> Result.andThen evenArity
+        |> Result.andThen (asHeaded (Mooi.Lex.headings source))
         |> Result.map (\clauses -> { clauses = clauses, host = host })
 
 
@@ -480,6 +482,40 @@ evenArity clauses =
 
         [] ->
             Ok clauses
+
+
+{-| The clauses, if each name that has a heading takes as many arguments as
+its heading says.
+-}
+asHeaded : List { name : String, takes : Int } -> Dict String (List Clause) -> Result String (Dict String (List Clause))
+asHeaded headings clauses =
+    case List.filterMap (brokenPromise clauses) headings of
+        why :: _ ->
+            Err why
+
+        [] ->
+            Ok clauses
+
+
+brokenPromise : Dict String (List Clause) -> { name : String, takes : Int } -> Maybe String
+brokenPromise clauses heading =
+    case Dict.get heading.name clauses of
+        Just ofTheName ->
+            if arityOf ofTheName == heading.takes then
+                Nothing
+
+            else
+                Just
+                    ("mooi: the heading of '"
+                        ++ heading.name
+                        ++ "' says it takes "
+                        ++ String.fromInt heading.takes
+                        ++ ", and its clauses take "
+                        ++ String.fromInt (arityOf ofTheName)
+                    )
+
+        Nothing ->
+            Nothing
 
 
 uneven : List Clause -> Bool

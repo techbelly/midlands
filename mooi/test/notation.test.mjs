@@ -89,6 +89,17 @@ between (low : Number) (high : Number) : Sum → Text
     expect(answers(source, [['between', [1, 5, num(7)]], ['between', [1, 5, num(3)]], ['between', [1, 5, x]]])).toEqual(['over', 'within', 'not a number']);
   });
 
+  it('refuses clauses that take more or fewer arguments than their heading says', () => {
+    expect(refusal('double : Number → Number → Number\n  n = n * 2\n')).toThrow(/the heading of 'double' says it takes 2, and its clauses take 1/);
+    expect(refusal('double : Number → Number\ndouble n m = n * 2\n')).toThrow(/the heading of 'double' says it takes 1, and its clauses take 2/);
+    expect(refusal('scaled (by : Number) : Number\n  n = n * by\n')).toThrow(/the heading of 'scaled' says it takes 1, and its clauses take 2/);
+  });
+
+  it('counts an argument that is itself a function as one', () => {
+    const source = 'twice : (Number → Number) → Number -> Number  -- f, then f again → done\n  f n = f (f n)\nsix = twice (\\n -> n + 2) 2\n';
+    expect(answers(source, [['six', []]])).toEqual([6]);
+  });
+
   it('a heading with its clauses at the margin below it is passed over, as before', () => {
     const source = `${LEGEND}
 size : Sum → Number

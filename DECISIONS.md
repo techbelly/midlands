@@ -76,7 +76,9 @@ checks nothing of what follows the colon. It helps a reader, and it can lie.
 Options: keep as is; check at least that the number of arrows matches the
 definition; drop the types and keep a bare heading.
 
-My recommendation: keep, and check the count.
+My recommendation: keep, and check the count. **Ben, 2026-12-03: "I like
+the idea of a count check." Built: a name takes its heading's parameters
+and one thing for each arrow, and clauses that differ are refused.**
 
 ## 3. The derivative page: a trick, or a table?
 
