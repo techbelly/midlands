@@ -1,4 +1,4 @@
-module Nile.Encode exposing (expr, module_, param, pattern, pipelineElem, process, stmt, type_)
+module Nile.Encode exposing (expr, module_, param, pattern, pipelineElem, process, statement, type_)
 
 {-| The syntax tree as plain data: each node a record with its `kind`, as
 the equations that say what Nile means (and anything else that reads the
@@ -119,9 +119,9 @@ process definition =
         [ ( "name", Str definition.name )
         , ( "params", maybe (list param) definition.params )
         , ( "type", processType definition.type_ )
-        , ( "prologue", list stmt definition.prologue )
+        , ( "prologue", list statement definition.prologue )
         , ( "forAlls", list forAll definition.forAlls )
-        , ( "flush", list stmt definition.flush )
+        , ( "flush", list statement definition.flush )
         ]
 
 
@@ -132,7 +132,7 @@ forAll arm =
         , ( "cons", cons arm.cons )
         , ( "consKey", consKey arm.cons )
         , ( "scan", maybe scan arm.scan )
-        , ( "body", list stmt arm.body )
+        , ( "body", list statement arm.body )
         ]
 
 
@@ -178,9 +178,9 @@ scan running =
 -- STATEMENTS
 
 
-stmt : A.Stmt -> Value s
-stmt statement =
-    case statement of
+statement : A.Statement -> Value s
+statement aStatement =
+    case aStatement of
         A.Out values ->
             node "out" [ ( "exprs", list expr values ) ]
 
@@ -190,8 +190,8 @@ stmt statement =
         A.If condition whenTrue whenFalse ->
             node "if"
                 [ ( "cond", expr condition )
-                , ( "then", list stmt whenTrue )
-                , ( "else", maybe (list stmt) whenFalse )
+                , ( "then", list statement whenTrue )
+                , ( "else", maybe (list statement) whenFalse )
                 ]
 
         A.Forward pipeline ->

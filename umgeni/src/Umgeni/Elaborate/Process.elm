@@ -267,7 +267,7 @@ reach loaded root name reached =
             Just process ->
                 let
                     targets =
-                        Declared.forwardTargets (Declared.processStmts process)
+                        Declared.forwardTargets (Declared.processStatements process)
 
                     seen =
                         { reached | seen = Set.insert name reached.seen }
@@ -326,7 +326,7 @@ generator : Loaded -> A.Process -> Result Error Substitute.Generator
 generator loaded process =
     Result.map2
         (\params stream ->
-            { prologue = List (List.map Nile.Encode.stmt process.prologue)
+            { prologue = List (List.map Nile.Encode.statement process.prologue)
             , name = process.name
             , params = params
             , stream = stream

@@ -14,7 +14,7 @@ operator definitions' headers are found first, a line at a time.
 -}
 
 import Array exposing (Array)
-import Nile.Ast as A exposing (Expr(..), Pattern(..), PipelineElem(..), Stmt(..), Type(..))
+import Nile.Ast as A exposing (Expr(..), Pattern(..), PipelineElem(..), Statement(..), Type(..))
 import Nile.Preprocess as Preprocess
 
 
@@ -61,7 +61,7 @@ inputFrom operators prepared =
 
 Elm will not have a value defined by way of itself. So in each ring of
 rules that lead back to one another, one is written as a function of the
-text and the place: `aType`, `pattern`, `ifStmt`, `stageArg`, `unExpr`.
+text and the place: `aType`, `pattern`, `ifStatement`, `stageArg`, `unExpr`.
 (`primExpr` is written so too, to read the declared operators.)
 
 -}
@@ -626,15 +626,15 @@ processLine =
 stream, and when the stream has ended.
 -}
 type alias ProcessBody =
-    { prologue : List Stmt
+    { prologue : List Statement
     , forAlls : List A.ForAll
-    , flush : List Stmt
+    , flush : List Statement
     }
 
 
 processBody : Rule ProcessBody
 processBody =
-    succeed ProcessBody |> skip indent |> keep (many stmt) |> keep (many forAll) |> keep (many stmt) |> skip dedent
+    succeed ProcessBody |> skip indent |> keep (many statement) |> keep (many forAll) |> keep (many statement) |> skip dedent
 
 
 forAll : Rule A.ForAll
@@ -685,43 +685,43 @@ withClause =
         |> keep keyRef
 
 
-block : Rule (List Stmt)
+block : Rule (List Statement)
 block =
-    succeed identity |> skip indent |> keep (many stmt) |> skip dedent
+    succeed identity |> skip indent |> keep (many statement) |> skip dedent
 
 
 
 -- STATEMENTS
 
 
-stmt : Rule Stmt
-stmt =
-    oneOf (ifStmt :: oneLineStmts)
+statement : Rule Statement
+statement =
+    oneOf (ifStatement :: oneLineStatements)
 
 
 {-| The statements that are a line each (an `if` has a block under it).
 -}
-oneLineStmts : List (Rule Stmt)
-oneLineStmts =
-    [ outStmt, inStmt, forwarding, typedDecl, decl, patAssign ]
+oneLineStatements : List (Rule Statement)
+oneLineStatements =
+    [ outStatement, inStatement, forwarding, typedDecl, decl, patAssign ]
 
 
-outStmt : Rule Stmt
-outStmt =
+outStatement : Rule Statement
+outStatement =
     succeed Out |> keep (some (succeed identity |> skip (symbol ">>") |> keep expr)) |> skip eol
 
 
-inStmt : Rule Stmt
-inStmt =
+inStatement : Rule Statement
+inStatement =
     succeed In |> keep (some (succeed identity |> skip (symbol "<<") |> keep expr)) |> skip eol
 
 
-forwarding : Rule Stmt
+forwarding : Rule Statement
 forwarding =
     succeed Forward |> skip (symbol "⇒") |> keep (separatedBy "→" stage) |> skip eol
 
 
-typedDecl : Rule Stmt
+typedDecl : Rule Statement
 typedDecl =
     succeed (\name declared value -> Decl name (Just declared) value)
         |> keep ident
@@ -732,14 +732,14 @@ typedDecl =
         |> skip eol
 
 
-decl : Rule Stmt
+decl : Rule Statement
 decl =
     succeed declOrAssign |> keep ident |> skip (symbol "=") |> keep expr |> skip eol
 
 
 {-| `x = e` declares x. `x' = e` gives the x there already its next value.
 -}
-declOrAssign : String -> Expr -> Stmt
+declOrAssign : String -> Expr -> Statement
 declOrAssign name value =
     if String.endsWith "'" name then
         Assign (String.dropRight 1 name) value
@@ -748,13 +748,13 @@ declOrAssign name value =
         Decl name Nothing value
 
 
-patAssign : Rule Stmt
+patAssign : Rule Statement
 patAssign =
     succeed PatAssign |> keep pattern |> skip (symbol "=") |> keep expr |> skip eol
 
 
-ifStmt : Rule Stmt
-ifStmt input at =
+ifStatement : Rule Statement
+ifStatement input at =
     (succeed If
         |> skip (keyword "if")
         |> keep expr
@@ -768,10 +768,10 @@ ifStmt input at =
 
 {-| `else if …`, which is an `if` alone in the else; or `else` and a block.
 -}
-elsePart : Rule (List Stmt)
+elsePart : Rule (List Statement)
 elsePart =
     oneOf
-        [ succeed List.singleton |> skip (keyword "else") |> keep ifStmt
+        [ succeed List.singleton |> skip (keyword "else") |> keep ifStatement
         , succeed identity |> skip (keyword "else") |> skip eol |> keep block
         ]
 
@@ -1281,5 +1281,5 @@ aLine =
     , ignored (keyword "else" |> skip (keyword "if") |> skip expr |> skip eol)
     , ignored (keyword "else" |> skip eol)
     ]
-        ++ List.map ignored oneLineStmts
+        ++ List.map ignored oneLineStatements
         ++ [ ignored (expr |> skip eol) ]

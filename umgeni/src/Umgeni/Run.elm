@@ -12,7 +12,7 @@ gives NaN: IR that elaboration made does not.
 
 import Array exposing (Array)
 import Dict exposing (Dict)
-import Umgeni.Ir as Ir exposing (Kernel, Process(..), ScalarExpr(..), Stage(..), Stmt(..))
+import Umgeni.Ir as Ir exposing (Kernel, Process(..), ScalarExpr(..), Stage(..), Statement(..))
 import Umgeni.Results as Results
 import Umgeni.Scalar as Scalar
 
@@ -228,12 +228,12 @@ kernel definition params input =
 
 {-| A token of the stream taken, and after it all that it feeds back.
 -}
-take : List Stmt -> Token -> Running -> Running
+take : List Statement -> Token -> Running -> Running
 take body token running =
     drain body { running | waiting = token :: running.waiting }
 
 
-drain : List Stmt -> Running -> Running
+drain : List Statement -> Running -> Running
 drain body running =
     case running.waiting of
         [] ->
@@ -245,18 +245,18 @@ drain body running =
 
 {-| Statements in order, their locals their own.
 -}
-block : List Stmt -> Running -> Running
-block stmts running =
-    List.foldl exec (mapSlots (\slots -> { slots | locals = Dict.empty }) running) stmts
+block : List Statement -> Running -> Running
+block statements running =
+    List.foldl exec (mapSlots (\slots -> { slots | locals = Dict.empty }) running) statements
 
 
-exec : Stmt -> Running -> Running
-exec stmt running =
+exec : Statement -> Running -> Running
+exec statement running =
     let
         valueOf =
             expr running.slots
     in
-    case stmt of
+    case statement of
         Let name expression ->
             setLocal name (valueOf expression) running
 

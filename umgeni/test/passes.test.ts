@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { gezira } from './sources.js';
 import { compileLibrary, makeStreamer } from '../../runtime/compile.js';
 import { run } from '../../runtime/cpu/runtime.js';
-import { allStmts, kernelOf, kernelOpCount, localReads, type KernelIR, type Stmt } from '../../runtime/ir.js';
+import { allStatements, kernelOf, kernelOpCount, localReads, type KernelIR, type Statement } from '../../runtime/ir.js';
 
 const staticOps = (library: ReturnType<typeof compileLibrary>, name: string): number => kernelOpCount(kernelOf(library.ir, name));
 
@@ -59,7 +59,7 @@ describe('CSE pass', () => {
 
 describe('simplify passes', () => {
   const single = (body: string[]) => compileLibrary([gezira('types.nl'), ['K : Point >> Real', '    ∀ p', ...body].join('\n')]);
-  const localsOf = (library: ReturnType<typeof compileLibrary>, name: string): string[] => [...allStmts(kernelOf(library.ir, name).body)].flatMap((s) => (s.k === 'let' ? [s.name] : []));
+  const localsOf = (library: ReturnType<typeof compileLibrary>, name: string): string[] => [...allStatements(kernelOf(library.ir, name).body)].flatMap((s) => (s.k === 'let' ? [s.name] : []));
 
   it('folds an operation on constants, but not to infinity', () => {
     const lib = single(['        >> p.x × (1 / 2) + p.y / (1 / 0)']);
@@ -83,7 +83,7 @@ describe('simplify passes', () => {
       if (p.k !== 'kernel') continue;
       for (const region of [p.prologue, p.body, p.flush]) {
         const reads = localReads(region);
-        for (const s of allStmts(region)) if (s.k === 'let' && s.name.startsWith('#cse')) expect(reads.get(s.name), `${p.name}: ${s.name}`).toBeGreaterThan(1);
+        for (const s of allStatements(region)) if (s.k === 'let' && s.name.startsWith('#cse')) expect(reads.get(s.name), `${p.name}: ${s.name}`).toBeGreaterThan(1);
       }
     }
   });
@@ -104,10 +104,10 @@ describe('sort fusion', () => {
 describe('tail pass', () => {
   const kernel = (library: ReturnType<typeof compileLibrary>, name: string): KernelIR => kernelOf(library.ir, name);
   // A body needs a list of waiting tokens if some feed of it is not a tail feed.
-  const needsWorklist = (body: Stmt[]): boolean => [...allStmts(body)].some((s) => s.k === 'feed' && !s.tail);
+  const needsWorklist = (body: Statement[]): boolean => [...allStatements(body)].some((s) => s.k === 'feed' && !s.tail);
   it('marks a feed nothing follows, and only that one', () => {
     const library = compileLibrary([gezira('types.nl'), gezira('rasterize.nl')]);
-    const feeds = [...allStmts(kernel(library, 'DecomposeBeziers').body)].filter((s) => s.k === 'feed');
+    const feeds = [...allStatements(kernel(library, 'DecomposeBeziers').body)].filter((s) => s.k === 'feed');
     expect(feeds.map((f) => f.k === 'feed' && f.tail === true)).toEqual([false, true]);
     expect(needsWorklist(kernel(library, 'DecomposeBeziers').body)).toBe(true);
     // RectangleSpans: `>> …; << …` — its one feed is a tail feed, so no worklist.
@@ -116,7 +116,7 @@ describe('tail pass', () => {
   it('leaves prologue feeds alone and changes no output', () => {
     const on = compileLibrary([gezira('types.nl'), gezira('rasterize.nl')]);
     const off = compileLibrary([gezira('types.nl'), gezira('rasterize.nl')], { tail: false });
-    expect([...allStmts(kernel(on, 'RectangleSpans').prologue)].some((s) => s.k === 'feed' && s.tail)).toBe(false);
+    expect([...allStatements(kernel(on, 'RectangleSpans').prologue)].some((s) => s.k === 'feed' && s.tail)).toBe(false);
     const spans = (lib: typeof on) => run(lib.api.RectangleSpans([1.5, 2.5, 4.5, 5.5]), []);
     expect(spans(on)).toEqual(spans(off));
     const path = [[0.2, 0.3, 5.1, 3.7, 9.8, 1.1], [9.8, 1.1, 4.4, 8.9, 0.2, 0.3]];

@@ -59,7 +59,7 @@ process the host supplies (nobody knows its derivative).
 import Dict exposing (Dict)
 import Set exposing (Set)
 import Umgeni.Dual as Dual
-import Umgeni.Ir as Ir exposing (Kernel, Module, Process(..), Refusal, ScalarExpr(..), Stage(..), Stmt(..))
+import Umgeni.Ir as Ir exposing (Kernel, Module, Process(..), Refusal, ScalarExpr(..), Stage(..), Statement(..))
 import Umgeni.Results as Results
 
 
@@ -281,7 +281,7 @@ kernel : Int -> Kernel -> Result String Kernel
 kernel directions original =
     let
         everyStatement =
-            Ir.allStmts (original.prologue ++ original.body ++ original.flush)
+            Ir.allStatements (original.prologue ++ original.body ++ original.flush)
 
         taking =
             { directions = directions
@@ -308,9 +308,9 @@ kernel directions original =
         (block taking Dict.empty original.flush)
 
 
-assigned : Stmt -> Maybe String
-assigned stmt =
-    case stmt of
+assigned : Statement -> Maybe String
+assigned aStatement =
+    case aStatement of
         Assign name _ ->
             Just name
 
@@ -327,30 +327,30 @@ type alias Bound =
 {-| A block of statements. What a block binds is its own: a `let` inside a
 branch of an `if` is not known after it.
 -}
-block : Taking -> Bound -> List Stmt -> Result String (List Stmt)
-block taking outer stmts =
-    Results.fold (next taking) { latestFirst = [], bound = outer } stmts
+block : Taking -> Bound -> List Statement -> Result String (List Statement)
+block taking outer statements =
+    Results.fold (next taking) { latestFirst = [], bound = outer } statements
         |> Result.map (\written -> List.reverse written.latestFirst)
 
 
 {-| A block as far as it is written, and what is bound by then.
 -}
 type alias Written =
-    { latestFirst : List Stmt
+    { latestFirst : List Statement
     , bound : Bound
     }
 
 
-next : Taking -> Stmt -> Written -> Result String Written
-next taking stmt soFar =
-    statement taking soFar.bound stmt
+next : Taking -> Statement -> Written -> Result String Written
+next taking original soFar =
+    statement taking soFar.bound original
         |> Result.map (\( new, bound ) -> { latestFirst = List.reverse new ++ soFar.latestFirst, bound = bound })
 
 
 {-| What a statement becomes, and what is bound after it.
 -}
-statement : Taking -> Bound -> Stmt -> Result String ( List Stmt, Bound )
-statement taking bound stmt =
+statement : Taking -> Bound -> Statement -> Result String ( List Statement, Bound )
+statement taking bound original =
     let
         unchanged new =
             ( new, bound )
@@ -360,7 +360,7 @@ statement taking bound stmt =
             dual taking bound value
                 |> Result.map (\x -> unchanged (List.indexedMap assignAlong x.derivatives ++ [ assign x.value ]))
     in
-    case stmt of
+    case original of
         Let name value ->
             Result.map (bind taking bound name) (dual taking bound value)
 
@@ -386,13 +386,13 @@ statement taking bound stmt =
 
         Forward _ ->
             -- a mid-stream ⇒ is compiled away before a kernel is done
-            Ok (unchanged [ stmt ])
+            Ok (unchanged [ original ])
 
 
 {-| `let x = e`: the value, then a `let` for each of its derivatives. One
 that does not move, and never will, needs no local to say so.
 -}
-bind : Taking -> Bound -> String -> Dual -> ( List Stmt, Bound )
+bind : Taking -> Bound -> String -> Dual -> ( List Statement, Bound )
 bind taking bound name x =
     let
         stands dx =

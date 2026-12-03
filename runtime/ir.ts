@@ -13,11 +13,12 @@
 //     FusedIR       a pipeline after Umgeni.Pass.Fuse: nested pipelines inlined,
 //                   runs of kernels grouped into FusedRuns. A PipelineIR
 //                   survives fusion only when fusion bailed.
-//   Stmt, ScalarExpr   inside a kernel, where everything is flattened to
-//                 scalars. Records and tuples are gone: a Bezier is six Reals,
-//                 state is a vector of Reals, a token is a flat array of
-//                 Reals. Broadcasting, operator inlining and componentwise
-//                 lifting all happen during elaboration.
+//   Statement, ScalarExpr
+//                   inside a kernel, where everything is flattened to
+//                   scalars. Records and tuples are gone: a Bezier is six
+//                   Reals, state is a vector of Reals, a token is a flat
+//                   array of Reals. Broadcasting, operator inlining and
+//                   componentwise lifting all happen during elaboration.
 //
 // Like the AST, the IR is plain serializable data. There is no SSA form and
 // no CFG: expressions are trees, control flow is structured if/else, and the
@@ -41,10 +42,10 @@ export type BinOpName =
   | 'and' | 'or';
 export type UnOpName = 'neg' | 'not' | 'sqrt' | 'floor' | 'ceil';
 
-export type Stmt =
+export type Statement =
   | { k: 'let'; name: string; expr: ScalarExpr }     // first binding of a local
   | { k: 'assign'; name: string; expr: ScalarExpr }  // mutation (primed state locals)
-  | { k: 'if'; cond: ScalarExpr; then: Stmt[]; else: Stmt[] }
+  | { k: 'if'; cond: ScalarExpr; then: Statement[]; else: Statement[] }
   | { k: 'emit'; values: ScalarExpr[] }   // exactly outputWidth values
   // exactly inputWidth values (`<<`). `tail`: nothing runs after it, so it
   // is simply the stage's next token (marked by Umgeni.Pass.Tail).
@@ -63,11 +64,11 @@ export interface KernelIR {
   // Non-declaration prologue statements, run once at process start (before
   // any input): seed feeds (RectangleSpans), or even emits (MiterJoin has no
   // ∀ and produces all its output here). Sees params and state, not input.
-  prologue: Stmt[];
+  prologue: Statement[];
   // Per-token body. Input pattern names are pre-resolved to 'input' slots.
-  body: Stmt[];
+  body: Statement[];
   // Flush body, run at end of stream. May emit; must not feed.
-  flush: Stmt[];
+  flush: Statement[];
   // Declared access patterns this kernel was written with. The bodies above
   // are the (already-lowered) sequential semantics; this records the
   // structure so a parallel backend can lower differently.
@@ -195,7 +196,7 @@ function* allNodes(e: ScalarExpr): Generator<ScalarExpr> {
 // The expressions a statement holds itself: an if's condition (its
 // branches are statements of their own), an emit's or feed's values, the
 // one expression of a let, an assign or a setState.
-function stmtExprs(s: Stmt): ScalarExpr[] {
+function statementExprs(s: Statement): ScalarExpr[] {
   switch (s.k) {
     case 'if': return [s.cond];
     case 'emit': case 'feed': return s.values;
@@ -204,20 +205,20 @@ function stmtExprs(s: Stmt): ScalarExpr[] {
 }
 
 // Every statement, including those nested in if branches.
-export function* allStmts(list: Stmt[]): Generator<Stmt> {
+export function* allStatements(list: Statement[]): Generator<Statement> {
   for (const s of list) {
     yield s;
     if (s.k === 'if') {
-      yield* allStmts(s.then);
-      yield* allStmts(s.else);
+      yield* allStatements(s.then);
+      yield* allStatements(s.else);
     }
   }
 }
 
 // How many times each local is read in these statements.
-export function localReads(stmts: Stmt[]): Map<string, number> {
+export function localReads(statements: Statement[]): Map<string, number> {
   const reads = new Map<string, number>();
-  for (const s of allStmts(stmts)) for (const e of stmtExprs(s)) for (const x of allNodes(e)) if (x.k === 'local') reads.set(x.name, (reads.get(x.name) ?? 0) + 1);
+  for (const s of allStatements(statements)) for (const e of statementExprs(s)) for (const x of allNodes(e)) if (x.k === 'local') reads.set(x.name, (reads.get(x.name) ?? 0) + 1);
   return reads;
 }
 
@@ -226,6 +227,6 @@ export function localReads(stmts: Stmt[]): Map<string, number> {
 export function kernelOpCount(k: KernelIR): number {
   const ops = (e: ScalarExpr): number => [...allNodes(e)].filter((x) => operands(x).length > 0).length;
   let n = k.stateInit.reduce((m, e) => m + ops(e), 0);
-  for (const s of allStmts([...k.prologue, ...k.body, ...k.flush])) for (const e of stmtExprs(s)) n += ops(e);
+  for (const s of allStatements([...k.prologue, ...k.body, ...k.flush])) for (const e of statementExprs(s)) n += ops(e);
   return n;
 }

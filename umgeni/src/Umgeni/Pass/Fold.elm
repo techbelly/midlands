@@ -19,7 +19,7 @@ fold : Module -> Module
 fold =
     Ir.mapKernels
         (\kernel ->
-            Ir.mapRegions (Ir.mapStmts foldExpr) { kernel | stateInit = List.map foldExpr kernel.stateInit }
+            Ir.mapRegions (Ir.mapStatements foldExpr) { kernel | stateInit = List.map foldExpr kernel.stateInit }
         )
 
 

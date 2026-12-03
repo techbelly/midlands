@@ -16,9 +16,9 @@ module Umgeni.Ir exposing
     , ScalarExpr(..)
     , Signature
     , Stage(..)
-    , Stmt(..)
+    , Statement(..)
     , allNodes
-    , allStmts
+    , allStatements
     , calls
     , inputWidthOf
     , localReads
@@ -27,12 +27,12 @@ module Umgeni.Ir exposing
     , mapLeaves
     , mapOperands
     , mapRegions
-    , mapStmts
+    , mapStatements
     , opCount
     , operands
     , paramReads
     , processName
-    , stmtExprs
+    , statementExprs
     )
 
 {-| The IR: a library's processes, each a kernel (state, a prologue, a body
@@ -72,10 +72,10 @@ type ScalarExpr
     | Select ScalarExpr ScalarExpr ScalarExpr
 
 
-type Stmt
+type Statement
     = Let String ScalarExpr
     | Assign String ScalarExpr
-    | If ScalarExpr (List Stmt) (List Stmt)
+    | If ScalarExpr (List Statement) (List Statement)
     | Emit (List ScalarExpr)
     | Feed (List ScalarExpr)
     | TailFeed (List ScalarExpr) -- a feed that nothing follows: simply the stage's next token (Umgeni.Pass.Tail)
@@ -103,9 +103,9 @@ type alias Kernel =
     , inputWidth : Int
     , outputWidth : Int
     , stateInit : List ScalarExpr
-    , prologue : List Stmt
-    , body : List Stmt
-    , flush : List Stmt
+    , prologue : List Statement
+    , body : List Statement
+    , flush : List Statement
     , access : Maybe Access
     }
 
@@ -271,7 +271,7 @@ mapKernels rewrite module_ =
 separate scopes: a prologue runs once, a body for each token, a flush at
 the end.
 -}
-mapRegions : (List Stmt -> List Stmt) -> Kernel -> Kernel
+mapRegions : (List Statement -> List Statement) -> Kernel -> Kernel
 mapRegions rewrite kernel =
     { kernel | prologue = rewrite kernel.prologue, body = rewrite kernel.body, flush = rewrite kernel.flush }
 
@@ -358,26 +358,26 @@ paramsIn expr =
 
 {-| Every statement, those inside an `if` after it.
 -}
-allStmts : List Stmt -> List Stmt
-allStmts stmts =
+allStatements : List Statement -> List Statement
+allStatements statements =
     List.concatMap
-        (\stmt ->
-            case stmt of
+        (\statement ->
+            case statement of
                 If _ then_ else_ ->
-                    stmt :: allStmts then_ ++ allStmts else_
+                    statement :: allStatements then_ ++ allStatements else_
 
                 _ ->
-                    [ stmt ]
+                    [ statement ]
         )
-        stmts
+        statements
 
 
 {-| The expressions a statement holds itself (an `if` holds its condition;
 its branches are statements of their own).
 -}
-stmtExprs : Stmt -> List ScalarExpr
-stmtExprs stmt =
-    case stmt of
+statementExprs : Statement -> List ScalarExpr
+statementExprs statement =
+    case statement of
         Let _ value ->
             [ value ]
 
@@ -406,14 +406,14 @@ stmtExprs stmt =
 {-| The same statements with every expression rewritten, in the branches of
 an `if` too.
 -}
-mapStmts : (ScalarExpr -> ScalarExpr) -> List Stmt -> List Stmt
-mapStmts rewrite stmts =
-    List.map (mapStmt rewrite) stmts
+mapStatements : (ScalarExpr -> ScalarExpr) -> List Statement -> List Statement
+mapStatements rewrite statements =
+    List.map (mapStatement rewrite) statements
 
 
-mapStmt : (ScalarExpr -> ScalarExpr) -> Stmt -> Stmt
-mapStmt rewrite stmt =
-    case stmt of
+mapStatement : (ScalarExpr -> ScalarExpr) -> Statement -> Statement
+mapStatement rewrite statement =
+    case statement of
         Let name value ->
             Let name (rewrite value)
 
@@ -421,7 +421,7 @@ mapStmt rewrite stmt =
             Assign name (rewrite value)
 
         If condition then_ else_ ->
-            If (rewrite condition) (mapStmts rewrite then_) (mapStmts rewrite else_)
+            If (rewrite condition) (mapStatements rewrite then_) (mapStatements rewrite else_)
 
         Emit values ->
             Emit (List.map rewrite values)
@@ -468,8 +468,8 @@ mapArguments rewrite stage =
 {-| How many times each local is read: what tells a pass that a `let` is
 dead, or shared, or read just once.
 -}
-localReads : List Stmt -> Dict String Int
-localReads stmts =
+localReads : List Statement -> Dict String Int
+localReads statements =
     List.foldl
         (\node reads ->
             case node of
@@ -480,7 +480,7 @@ localReads stmts =
                     reads
         )
         Dict.empty
-        (List.concatMap allNodes (List.concatMap stmtExprs (allStmts stmts)))
+        (List.concatMap allNodes (List.concatMap statementExprs (allStatements statements)))
 
 
 

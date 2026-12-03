@@ -21,7 +21,7 @@ Not every kernel can run this way, and `admit` says which cannot and why.
 import Umgeni.CLike.Statements exposing (Slots)
 import Umgeni.Gpu.Sink exposing (Sink)
 import Umgeni.Gpu.Wgsl as Wgsl
-import Umgeni.Ir as Ir exposing (Access(..), FusedStage, Kernel, ScalarExpr(..), Stmt(..))
+import Umgeni.Ir as Ir exposing (Access(..), FusedStage, Kernel, ScalarExpr(..), Statement(..))
 import Umgeni.Lists exposing (Position, when)
 import Umgeni.Pass.Tail as Tail exposing (Looping(..))
 import Umgeni.Results as Results
@@ -209,15 +209,15 @@ withASegment majorKey kernel =
 keepsState : Kernel -> Bool
 keepsState kernel =
     let
-        isSetState stmt =
-            case stmt of
+        isSetState statement =
+            case statement of
                 SetState _ _ ->
                     True
 
                 _ ->
                     False
     in
-    List.any isSetState (Ir.allStmts (kernel.body ++ kernel.flush))
+    List.any isSetState (Ir.allStatements (kernel.body ++ kernel.flush))
 
 
 {-| The output slot that is the input slot `key`, untouched, in every `>>`
@@ -227,8 +227,8 @@ slot is.
 carried : Kernel -> Int -> Maybe Int
 carried kernel key =
     let
-        emitted stmt =
-            case stmt of
+        emitted statement =
+            case statement of
                 Emit values ->
                     Just values
 
@@ -236,7 +236,7 @@ carried kernel key =
                     Nothing
 
         emits =
-            List.filterMap emitted (Ir.allStmts kernel.body)
+            List.filterMap emitted (Ir.allStatements kernel.body)
 
         isKey slot values =
             List.head (List.drop slot values) == Just (Input key)
@@ -377,7 +377,7 @@ flushable : Kernel -> Result String Bool
 flushable kernel =
     let
         readsToken =
-            List.concatMap Ir.stmtExprs (Ir.allStmts kernel.flush)
+            List.concatMap Ir.statementExprs (Ir.allStatements kernel.flush)
                 |> List.concatMap Ir.allNodes
                 |> List.any isInput
     in

@@ -13,7 +13,7 @@ Only the body is marked. A prologue's feeds come before there is a loop.
 
 -}
 
-import Umgeni.Ir as Ir exposing (Module, Stmt(..))
+import Umgeni.Ir as Ir exposing (Module, Statement(..))
 
 
 tail : Module -> Module
@@ -24,9 +24,9 @@ tail =
 {-| The last statement of a block is in tail position, and so is the last
 of each branch of an `if` that is.
 -}
-mark : List Stmt -> List Stmt
-mark stmts =
-    case List.reverse stmts of
+mark : List Statement -> List Statement
+mark statements =
+    case List.reverse statements of
         (Feed values) :: before ->
             List.reverse (TailFeed values :: before)
 
@@ -34,7 +34,7 @@ mark stmts =
             List.reverse (If cond (mark then_) (mark else_) :: before)
 
         _ ->
-            stmts
+            statements
 
 
 {-| How a back end runs a body: straight through if it never feeds; as a
@@ -47,22 +47,22 @@ type Looping
     | Worklist
 
 
-looping : List Stmt -> Looping
+looping : List Statement -> Looping
 looping body =
     let
         all =
-            Ir.allStmts body
+            Ir.allStatements body
 
-        waits stmt =
-            case stmt of
+        waits statement =
+            case statement of
                 Feed _ ->
                     True
 
                 _ ->
                     False
 
-        turns stmt =
-            case stmt of
+        turns statement =
+            case statement of
                 TailFeed _ ->
                     True
 

@@ -34,7 +34,7 @@ in JavaScript (`inWasm` says which; Umgeni.Js does the choosing).
 
 -}
 
-import Umgeni.Ir exposing (FusedStage, Run(..), Stage(..), Stmt(..))
+import Umgeni.Ir exposing (FusedStage, Run(..), Stage(..), Statement(..))
 import Umgeni.Lists as Lists exposing (mapThrough)
 import Umgeni.Pass.Tail as Tail exposing (Looping(..))
 import Umgeni.Wasm.Binary as Binary exposing (..)
@@ -1014,13 +1014,13 @@ type alias Surroundings =
     }
 
 
-statements : Surroundings -> List Stmt -> List Code
-statements surroundings stmts =
-    List.indexedMap (\i -> statement { surroundings | path = surroundings.path ++ "." ++ String.fromInt i }) stmts
+statements : Surroundings -> List Statement -> List Code
+statements surroundings =
+    List.indexedMap (\i -> statement { surroundings | path = surroundings.path ++ "." ++ String.fromInt i })
 
 
-statement : Surroundings -> Stmt -> Code
-statement surroundings stmt =
+statement : Surroundings -> Statement -> Code
+statement surroundings aStatement =
     let
         slot =
             surroundings.slot
@@ -1028,7 +1028,7 @@ statement surroundings stmt =
         number =
             Expression.number surroundings.reads
     in
-    case stmt of
+    case aStatement of
         Let name value ->
             Seq [ number value, set (surroundings.reads.local name) ]
 
@@ -1091,7 +1091,7 @@ tailFeed surroundings values =
 {-| An `if`. Its branches are one block further from the loop round the
 body.
 -}
-branches : Surroundings -> Code -> List Stmt -> List Stmt -> Code
+branches : Surroundings -> Code -> List Statement -> List Statement -> Code
 branches surroundings holds then_ else_ =
     let
         inside branch =

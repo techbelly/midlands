@@ -19,7 +19,7 @@ bit for bit.
 import Set exposing (Set)
 import Umgeni.CLike as CLike exposing (Dialect)
 import Umgeni.CLike.Statements as Statements exposing (Slots)
-import Umgeni.Ir as Ir exposing (ScalarExpr(..), Stmt(..))
+import Umgeni.Ir as Ir exposing (ScalarExpr(..), Statement(..))
 
 
 {-| How many threads the GPU runs in a group: every shader says so, and a
@@ -33,11 +33,11 @@ workgroupSize =
 {-| The statements at an indent. A local that is assigned again later (a
 primed state local) is a `var`; every other is a `let`.
 -}
-statements : Slots -> String -> List Stmt -> String
-statements slots indent stmts =
+statements : Slots -> String -> List Statement -> String
+statements slots indent block =
     let
         assignedAgain =
-            assigned stmts
+            assigned block
 
         bind name =
             if Set.member name assignedAgain then
@@ -49,21 +49,21 @@ statements slots indent stmts =
     Statements.statements
         { dialect = dialect (Statements.leaf slots), slots = slots, bind = bind, before = \_ -> [] }
         indent
-        stmts
+        block
 
 
-assigned : List Stmt -> Set String
-assigned stmts =
+assigned : List Statement -> Set String
+assigned block =
     List.filterMap
-        (\stmt ->
-            case stmt of
+        (\statement ->
+            case statement of
                 Assign name _ ->
                     Just name
 
                 _ ->
                     Nothing
         )
-        (Ir.allStmts stmts)
+        (Ir.allStatements block)
         |> Set.fromList
 
 

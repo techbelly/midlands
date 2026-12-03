@@ -42,22 +42,22 @@ Nile {
   Process = ident ProcessSig eol ProcessBody
   ProcessSig = ParamProcType        -- params
             | ":" ProcType     -- plain
-  ProcessBody = indent Stmt* ForAll* Stmt* dedent
+  ProcessBody = indent Statement* ForAll* Statement* dedent
   ForAll = "∀" Pat ConsPart? WithClause? eol Block?
   ConsPart = "∷" Pat SegBy?   -- pat
            | "∷" "∅"          -- end
   SegBy = byKw "@" ident
   WithClause = withKw ident "=" redOp "[" Expr "]" byKw "@" ident
-  Block = indent Stmt* dedent
+  Block = indent Statement* dedent
 
   // --- statements ---
-  Stmt = OutStmt | InStmt | IfStmt | Forwarding | TypedDecl | Decl | PatAssign
-  OutStmt = OutPart+ eol
+  Statement = OutStatement | InStatement | IfStatement | Forwarding | TypedDecl | Decl | PatAssign
+  OutStatement = OutPart+ eol
   OutPart = ">>" Expr
-  InStmt = InPart+ eol
+  InStatement = InPart+ eol
   InPart = "<<" Expr
-  IfStmt = ifKw Expr eol Block ElsePart?
-  ElsePart = elseKw IfStmt        -- elseif
+  IfStatement = ifKw Expr eol Block ElsePart?
+  ElsePart = elseKw IfStatement        -- elseif
            | elseKw eol Block     -- else
   Forwarding = "⇒" Pipeline eol
   TypedDecl = ident ":" AType "=" Expr eol

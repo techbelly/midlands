@@ -24,7 +24,7 @@ paints them on the CPU.
 
 import Dict exposing (Dict)
 import Umgeni.Gpu.Wgsl as Wgsl
-import Umgeni.Ir as Ir exposing (FusedStage, Kernel, Module, Process(..), Run(..), ScalarExpr, Stage(..), Stmt(..))
+import Umgeni.Ir as Ir exposing (FusedStage, Kernel, Module, Process(..), Run(..), ScalarExpr, Stage(..), Statement(..))
 import Umgeni.Lists exposing (lines)
 import Umgeni.Results as Results
 
@@ -247,16 +247,16 @@ and exactly one `>>`, which is the last thing it does.
 isMap : Kernel -> Bool
 isMap k =
     let
-        isEmit stmt =
-            case stmt of
+        isEmit statement =
+            case statement of
                 Emit _ ->
                     True
 
                 _ ->
                     False
 
-        keepsOrFeeds stmt =
-            case stmt of
+        keepsOrFeeds statement =
+            case statement of
                 Feed _ ->
                     True
 
@@ -277,7 +277,7 @@ isMap k =
             List.isEmpty k.prologue
                 && List.isEmpty k.flush
                 && isEmit last
-                && not (List.any (\stmt -> isEmit stmt || keepsOrFeeds stmt) (Ir.allStmts before))
+                && not (List.any (\statement -> isEmit statement || keepsOrFeeds statement) (Ir.allStatements before))
 
         [] ->
             False

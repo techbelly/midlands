@@ -10,7 +10,7 @@ module Umgeni.Elaborate.Declared exposing
     , paramGroups
     , pipelineBody
     , plainStream
-    , processStmts
+    , processStatements
     , processesInOrder
     , refused
     , shapeOf
@@ -143,7 +143,7 @@ callingOnlyOneAnother processes candidates =
         staysWithin name =
             case Dict.get name processes of
                 Just process ->
-                    List.all (\target -> Set.member target candidates) (forwardTargets (processStmts process))
+                    List.all (\target -> Set.member target candidates) (forwardTargets (processStatements process))
 
                 Nothing ->
                     False
@@ -291,7 +291,7 @@ kindOf declared process =
                 PipelineDefinition body
 
             Nothing ->
-                if hasForward (processStmts process) then
+                if hasForward (processStatements process) then
                     Family
 
                 else
@@ -315,51 +315,51 @@ pipelineBody process =
             Nothing
 
 
-processStmts : A.Process -> List A.Stmt
-processStmts process =
+processStatements : A.Process -> List A.Statement
+processStatements process =
     process.prologue ++ List.concatMap .body process.forAlls ++ process.flush
 
 
 {-| Every statement, with those nested in the branches of an if.
 -}
-allStmts : List A.Stmt -> List A.Stmt
-allStmts stmts =
+allStatements : List A.Statement -> List A.Statement
+allStatements statements =
     List.concatMap
-        (\stmt ->
-            case stmt of
+        (\statement ->
+            case statement of
                 A.If _ then_ else_ ->
-                    stmt :: allStmts then_ ++ allStmts (Maybe.withDefault [] else_)
+                    statement :: allStatements then_ ++ allStatements (Maybe.withDefault [] else_)
 
                 _ ->
-                    [ stmt ]
+                    [ statement ]
         )
-        stmts
+        statements
 
 
-forwards : List A.Stmt -> List (List A.PipelineElem)
-forwards stmts =
+forwards : List A.Statement -> List (List A.PipelineElem)
+forwards statements =
     List.filterMap
-        (\stmt ->
-            case stmt of
+        (\statement ->
+            case statement of
                 A.Forward pipeline ->
                     Just pipeline
 
                 _ ->
                     Nothing
         )
-        (allStmts stmts)
+        (allStatements statements)
 
 
-hasForward : List A.Stmt -> Bool
-hasForward stmts =
-    not (List.isEmpty (forwards stmts))
+hasForward : List A.Statement -> Bool
+hasForward statements =
+    not (List.isEmpty (forwards statements))
 
 
 {-| The processes a statement list substitutes into.
 -}
-forwardTargets : List A.Stmt -> List String
-forwardTargets stmts =
-    List.concat (forwards stmts)
+forwardTargets : List A.Statement -> List String
+forwardTargets statements =
+    List.concat (forwards statements)
         |> List.filterMap
             (\element ->
                 case element of

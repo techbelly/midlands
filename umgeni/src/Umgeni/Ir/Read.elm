@@ -1,4 +1,4 @@
-module Umgeni.Ir.Read exposing (expr, stages, stmts)
+module Umgeni.Ir.Read exposing (expr, stages, statements)
 
 {-| The IR, read from what the equations leave behind.
 
@@ -14,7 +14,7 @@ mistake in the equations or in the host, not in the Nile).
 
 import Mooi exposing (Value(..))
 import Mooi.Data as Data exposing (field)
-import Umgeni.Ir exposing (ForwardStage(..), ScalarExpr(..), Stage(..), Stmt(..))
+import Umgeni.Ir exposing (ForwardStage(..), ScalarExpr(..), Stage(..), Statement(..))
 import Umgeni.Results as Results
 
 
@@ -67,13 +67,13 @@ constant value =
 -- STATEMENTS
 
 
-stmts : List (Value s) -> Result String (List Stmt)
-stmts values =
-    Results.traverse stmt values
+statements : List (Value s) -> Result String (List Statement)
+statements values =
+    Results.traverse statement values
 
 
-stmt : Value s -> Result String Stmt
-stmt value =
+statement : Value s -> Result String Statement
+statement value =
     case value of
         Rec _ ->
             case field "kind" value of
@@ -86,8 +86,8 @@ stmt value =
                 Str "if" ->
                     Result.map3 If
                         (expr (field "cond" value))
-                        (listOf stmt (field "then" value))
-                        (listOf stmt (field "else" value))
+                        (listOf statement (field "then" value))
+                        (listOf statement (field "else" value))
 
                 Str "emit" ->
                     Result.map Emit (listOf expr (field "values" value))
@@ -111,7 +111,7 @@ stmt value =
 {-| A feed marked `tail` is one that nothing follows, which the IR keeps as
 a statement of its own.
 -}
-feed : Value s -> List ScalarExpr -> Stmt
+feed : Value s -> List ScalarExpr -> Statement
 feed tail =
     if Mooi.truthy tail then
         TailFeed

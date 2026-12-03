@@ -8,7 +8,7 @@ slots and its `>>` and `<<` are written where it stands.
 -}
 
 import Umgeni.CLike as CLike exposing (Dialect)
-import Umgeni.Ir exposing (ScalarExpr(..), Stmt(..))
+import Umgeni.Ir exposing (ScalarExpr(..), Statement(..))
 import Umgeni.Lists as Lists
 
 
@@ -37,7 +37,7 @@ type alias Writer =
         String
         -> String -- a local where it is first given a value: `let _x`, or WGSL's `var vx`
     , before :
-        Stmt
+        Statement
         -> List String -- lines of the language's own to go before a statement, if it has any
     }
 
@@ -84,22 +84,22 @@ leafOverParams spelled scalar =
 {-| The statements, each on its own lines at the indent, an `if`'s
 branches two spaces further in.
 -}
-statements : Writer -> String -> List Stmt -> String
-statements writer indent stmts =
+statements : Writer -> String -> List Statement -> String
+statements writer indent block =
     let
-        withItsLinesBefore stmt =
-            List.map (\line -> indent ++ line) (writer.before stmt) ++ statement writer indent stmt
+        withItsLinesBefore aStatement =
+            List.map (\line -> indent ++ line) (writer.before aStatement) ++ statement writer indent aStatement
     in
-    Lists.lines (List.concatMap withItsLinesBefore stmts)
+    Lists.lines (List.concatMap withItsLinesBefore block)
 
 
-statement : Writer -> String -> Stmt -> List String
-statement writer indent stmt =
+statement : Writer -> String -> Statement -> List String
+statement writer indent aStatement =
     let
         text =
             CLike.expression writer.dialect
     in
-    case stmt of
+    case aStatement of
         Let name value ->
             [ indent ++ writer.bind name ++ " = " ++ text value ++ ";" ]
 

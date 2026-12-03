@@ -15,7 +15,7 @@ module Nile.Ast exposing
     , Reduction
     , Scan
     , StageArg(..)
-    , Stmt(..)
+    , Statement(..)
     , TopLevel(..)
     , Type(..)
     )
@@ -91,9 +91,9 @@ type alias Process =
     { name : String
     , params : Maybe (List Param)
     , type_ : ProcessType
-    , prologue : List Stmt
+    , prologue : List Statement
     , forAlls : List ForAll
-    , flush : List Stmt
+    , flush : List Statement
     }
 
 
@@ -101,7 +101,7 @@ type alias ForAll =
     { pattern : Pattern
     , cons : Cons
     , scan : Maybe Scan
-    , body : List Stmt
+    , body : List Statement
     }
 
 
@@ -127,10 +127,10 @@ type alias Scan =
 -- STATEMENTS
 
 
-type Stmt
+type Statement
     = Out (List Expr)
     | In (List Expr)
-    | If Expr (List Stmt) (Maybe (List Stmt))
+    | If Expr (List Statement) (Maybe (List Statement))
     | Forward (List PipelineElem)
     | Decl String (Maybe Type) Expr
     | Assign String Expr -- x' = e, the name without its prime

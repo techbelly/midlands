@@ -83,7 +83,7 @@ import Json.Encode as E
 import Set
 import Umgeni.CLike as CLike exposing (Dialect)
 import Umgeni.CLike.Statements as Statements exposing (Slots)
-import Umgeni.Ir as Ir exposing (Fused, FusedStage, Kernel, Module, Process(..), Run(..), ScalarExpr(..), Stage(..), Stmt(..))
+import Umgeni.Ir as Ir exposing (Fused, FusedStage, Kernel, Module, Process(..), Run(..), ScalarExpr(..), Stage(..), Statement(..))
 import Umgeni.Ir.Wire as Wire
 import Umgeni.Lists as Lists exposing (Position, lines, mapThrough, when)
 import Umgeni.Pass.Tail as Tail exposing (Looping(..))
@@ -789,7 +789,7 @@ goRound tokenLocalOf values =
         ++ " continue; }"
 
 
-statements : Options -> Slots -> String -> List Stmt -> String
+statements : Options -> Slots -> String -> List Statement -> String
 statements options slots =
     Statements.statements
         { dialect = dialect options (Statements.leaf slots)
@@ -802,11 +802,11 @@ statements options slots =
 {-| With operations counted, a statement that does any adds them to `OPS`
 before it does them.
 -}
-operationsCounted : Options -> Stmt -> List String
-operationsCounted options stmt =
+operationsCounted : Options -> Statement -> List String
+operationsCounted options statement =
     let
         operations =
-            List.sum (List.map Ir.opCount (Ir.stmtExprs stmt))
+            List.sum (List.map Ir.opCount (Ir.statementExprs statement))
     in
     when (options.countOps && operations > 0) [ "OPS += " ++ String.fromInt operations ++ ";" ]
 

@@ -84,12 +84,12 @@ run action =
 
 
 push : V -> M Staging ()
-push stmt store =
+push statement store =
     let
         (Staging staging) =
             store.host
     in
-    Ok ( (), { store | host = Staging { staging | block = stmt :: staging.block } } )
+    Ok ( (), { store | host = Staging { staging | block = statement :: staging.block } } )
 
 
 {-| A name no local of this kernel has yet: a pattern's temporary or a name
@@ -277,9 +277,9 @@ kernelRecorded unstaged phases =
     in
     Result.map4 kernel
         (Results.traverse Read.expr phases.initial)
-        (Read.stmts phases.prologue)
-        (Read.stmts phases.body)
-        (Read.stmts phases.flush)
+        (Read.statements phases.prologue)
+        (Read.statements phases.body)
+        (Read.statements phases.flush)
 
 
 {-| What each phase of a kernel wrote down, still as the equations left
@@ -307,7 +307,7 @@ its parameters are the frame's slots after the tag.
 stageGenerator :
     Semantics
     -> { prologue : V, name : String, params : List ParamGroup, stream : Stream }
-    -> Result Error { name : String, paramWidth : Int, body : List Ir.Stmt }
+    -> Result Error { name : String, paramWidth : Int, body : List Ir.Statement }
 stageGenerator semantics generator =
     let
         params =
@@ -317,7 +317,7 @@ stageGenerator semantics generator =
             Meaning.streamTypes generator.stream { flush = True }
     in
     run (recording (Meaning.call semantics "execs" [ streamTypes, generator.prologue, record params ]))
-        |> Result.andThen (\stmts -> decoded (Read.stmts stmts))
+        |> Result.andThen (\statements -> decoded (Read.statements statements))
         |> Result.map (\body -> { name = generator.name, paramWidth = Shape.paramWidth generator.params, body = body })
 
 

@@ -12,7 +12,7 @@ is written
 -}
 
 import Json.Encode as E
-import Umgeni.Ir as Ir exposing (Access(..), ForwardStage(..), Process(..), Run(..), ScalarExpr(..), Stage(..), Stmt(..))
+import Umgeni.Ir as Ir exposing (Access(..), ForwardStage(..), Process(..), Run(..), ScalarExpr(..), Stage(..), Statement(..))
 
 
 module_ : Ir.Module -> E.Value
@@ -112,9 +112,9 @@ kernel definition =
          , ( "inputWidth", E.int definition.inputWidth )
          , ( "outputWidth", E.int definition.outputWidth )
          , ( "stateInit", exprs definition.stateInit )
-         , ( "prologue", E.list stmt definition.prologue )
-         , ( "body", E.list stmt definition.body )
-         , ( "flush", E.list stmt definition.flush )
+         , ( "prologue", E.list statement definition.prologue )
+         , ( "body", E.list statement definition.body )
+         , ( "flush", E.list statement definition.flush )
          ]
             ++ access definition.access
         )
@@ -181,8 +181,8 @@ reducedField ( index, operator ) =
     E.object [ ( "index", E.int index ), ( "op", expr operator ) ]
 
 
-stmt : Stmt -> E.Value
-stmt which =
+statement : Statement -> E.Value
+statement which =
     case which of
         Let name value ->
             node "let" [ ( "name", E.string name ), ( "expr", expr value ) ]
@@ -191,7 +191,7 @@ stmt which =
             node "assign" [ ( "name", E.string name ), ( "expr", expr value ) ]
 
         If condition then_ else_ ->
-            node "if" [ ( "cond", expr condition ), ( "then", E.list stmt then_ ), ( "else", E.list stmt else_ ) ]
+            node "if" [ ( "cond", expr condition ), ( "then", E.list statement then_ ), ( "else", E.list statement else_ ) ]
 
         Emit values ->
             node "emit" [ ( "values", exprs values ) ]

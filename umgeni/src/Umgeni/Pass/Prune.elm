@@ -11,7 +11,7 @@ have been the last reader of another.
 
 import Dict
 import Set exposing (Set)
-import Umgeni.Ir as Ir exposing (Module, Stmt(..))
+import Umgeni.Ir as Ir exposing (Module, Statement(..))
 
 
 prune : Module -> Module
@@ -22,42 +22,42 @@ prune =
 {-| A region is one scope and binds a name once, so what is read or
 assigned is counted over the whole of it.
 -}
-pruneRegion : List Stmt -> List Stmt
-pruneRegion stmts =
+pruneRegion : List Statement -> List Statement
+pruneRegion statements =
     let
         assigned =
             List.filterMap
-                (\stmt ->
-                    case stmt of
+                (\statement ->
+                    case statement of
                         Assign name _ ->
                             Just name
 
                         _ ->
                             Nothing
                 )
-                (Ir.allStmts stmts)
+                (Ir.allStatements statements)
 
         live =
-            Set.union (Set.fromList (Dict.keys (Ir.localReads stmts))) (Set.fromList assigned)
+            Set.union (Set.fromList (Dict.keys (Ir.localReads statements))) (Set.fromList assigned)
 
         kept =
-            keep live stmts
+            keep live statements
     in
-    if List.length (Ir.allStmts kept) == List.length (Ir.allStmts stmts) then
-        stmts
+    if List.length (Ir.allStatements kept) == List.length (Ir.allStatements statements) then
+        statements
 
     else
         pruneRegion kept
 
 
-keep : Set String -> List Stmt -> List Stmt
-keep live stmts =
+keep : Set String -> List Statement -> List Statement
+keep live statements =
     List.filterMap
-        (\stmt ->
-            case stmt of
+        (\statement ->
+            case statement of
                 Let name _ ->
                     if Set.member name live then
-                        Just stmt
+                        Just statement
 
                     else
                         Nothing
@@ -66,6 +66,6 @@ keep live stmts =
                     Just (If cond (keep live then_) (keep live else_))
 
                 _ ->
-                    Just stmt
+                    Just statement
         )
-        stmts
+        statements

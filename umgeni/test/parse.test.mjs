@@ -140,14 +140,14 @@ describe.skipIf(!hasElm)('the syntax tree', () => {
     ].join('\n');
     const module = parsed(src);
     const kernel = module.decls[0];
-    const ifStmt = kernel.forAlls[0].body[0];
-    expect(ifStmt.kind).toBe('if');
-    expect(ifStmt.then[0].kind).toBe('forward');
-    expect(ifStmt.then[0].pipeline).toEqual([
+    const ifStatement = kernel.forAlls[0].body[0];
+    expect(ifStatement.kind).toBe('if');
+    expect(ifStatement.then[0].kind).toBe('forward');
+    expect(ifStatement.then[0].pipeline).toEqual([
       { kind: 'stageApp', name: 'K', args: [{ kind: 'var', name: 'o' }] },
       { kind: 'identityPipeline' },
     ]);
-    expect(ifStmt.else[0].kind).toBe('in');
+    expect(ifStatement.else[0].kind).toBe('in');
   });
 
   it('parses higher-order pipeline arguments', () => {
