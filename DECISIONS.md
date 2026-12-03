@@ -16,8 +16,9 @@ ways. In short:
   `syntax.mooi` is Nile's syntax on one page, and `nile.mooi` and
   `pipelines.mooi` are the equations. A test holds them to the recorded
   output of every library and holds `syntax.mooi` to the real parser.
-- **A in a table**: the same without repeating `expr … ρ` on each line.
-  Sketch only.
+- **A under headings** (Ben's suggestion, built the same evening): a line
+  `expr : Expression → Environment → Value` with the clauses indented under
+  it, written without `expr`. The candidate files now use it.
 - **B**: the grammar and the meaning in one file, the parser made from it.
   Sketch only; a few days' work and a change of direction.
 
@@ -39,10 +40,12 @@ If A, the second critic left five smaller questions, all of them yours:
 1. **Letters or words for places?** `⟦ if c yes else no ⟧` now, or
    `⟦ if c ss1 else ss2 ⟧` so that a place looks like a letter. I lean to
    words: `prologue` and `epilogue` say more than `ss1` and `ss2`.
-2. **Say the function and ρ once?** The table form in the README takes
-   `exec io … ρ` off about 45 lines. It needs the piece of syntax to come
+2. **Say ρ once too?** The function's name is now said once, in a heading.
+   The clauses of `exec` still each say `io … ρ`. Saying those once as well
+   (`exec io ρ : Statement → Environment`) needs the piece of syntax to come
    last in every function, so every equation's arguments are reordered. I
-   lean yes, after adopting A, as its own step.
+   lean no for now: the name was the noise, and `ρ` on the left is what
+   tells a reader where the `ρ` on the right came from.
 3. **Which end first?** `nile.mooi` starts with the kernel and its state
    and reaches expressions at line 150. A textbook starts with expressions.
    The critic would put expressions and statements first, or move the state
@@ -57,9 +60,11 @@ If A, the second critic left five smaller questions, all of them yours:
 ## 2. Should mooi have signature lines?
 
 The prototype lets a file say `expr : Expression → Environment → Value`
-above a definition. mooi passes over the line and checks nothing. It helps
-a reader, and it can lie. Options: keep as is; check at least that the
-number of arrows matches the definition; drop it.
+above a definition, and since the evening of 2026-12-03 the line can be a
+heading with the definition's clauses indented under it. mooi still checks
+nothing of what follows the colon. It helps a reader, and it can lie.
+Options: keep as is; check at least that the number of arrows matches the
+definition; drop the types and keep a bare heading.
 
 My recommendation: keep, and check the count.
 

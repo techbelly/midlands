@@ -9,7 +9,8 @@ of the language being defined, written in that language's own way, and
 Mooi.Notation says what it stands for, and reads the lines `a, b ∈ Kind`
 that declare the letters used between them. A line at the margin of the form
 `name : …` says what kind of thing a definition takes and gives; it is for
-the reader, and is passed over.
+the reader, and is passed over. With indented lines below it, it is a
+heading: each of them is a clause of `name`, written without the name.
 
 -}
 
@@ -60,31 +61,86 @@ show token =
 
 {-| The text with a ¶ before each line that starts a definition, and
 without the lines that say what kind of thing a definition is.
+
+A definition starts at the margin. Under a heading, which is a line
+`name : …` with indented lines below it, each line indented as the first is
+starts a definition too, with the heading's name put before it.
+
 -}
 layout : String -> String
 layout source =
     String.lines source
-        |> List.indexedMap layoutLine
+        |> List.foldl laidOut { heading = Nothing, lines = [] }
+        |> .lines
+        |> List.reverse
         |> String.join "\n"
 
 
-layoutLine : Int -> String -> String
-layoutLine index line =
-    if isSignature line then
-        ""
+{-| The heading the lines being read are under: the name it gives, and how
+far its definitions are indented, once the first of them has been seen.
+-}
+type alias Heading =
+    { name : String
+    , indent : Maybe Int
+    }
 
-    else if index > 0 && startsDefinition line then
-        "¶ " ++ line
+
+type alias Layout =
+    { heading : Maybe Heading
+    , lines : List String -- the last first
+    }
+
+
+laidOut : String -> Layout -> Layout
+laidOut line layout_ =
+    case headingOn line of
+        Just heading ->
+            { heading = Just heading, lines = "" :: layout_.lines }
+
+        Nothing ->
+            if startsAtMargin line then
+                { heading = Nothing, lines = ("¶ " ++ line) :: layout_.lines }
+
+            else
+                indented line layout_
+
+
+{-| A line that does not start at the margin. It is more of the definition
+before it, unless there is a heading over it.
+-}
+indented : String -> Layout -> Layout
+indented line layout_ =
+    case layout_.heading of
+        Just heading ->
+            if isBlank line then
+                { layout_ | lines = line :: layout_.lines }
+
+            else
+                under heading line layout_
+
+        Nothing ->
+            { layout_ | lines = line :: layout_.lines }
+
+
+{-| An indented line under a heading: one of its definitions, or more of
+the one before, if it is indented further than they are.
+-}
+under : Heading -> String -> Layout -> Layout
+under heading line layout_ =
+    if indentOf line <= Maybe.withDefault (indentOf line) heading.indent then
+        { heading = Just { heading | indent = Just (indentOf line) }
+        , lines = ("¶ " ++ heading.name ++ " " ++ line) :: layout_.lines
+        }
 
     else
-        line
+        { layout_ | lines = line :: layout_.lines }
 
 
 {-| A line starts a definition if it starts at the margin and is not a
 comment.
 -}
-startsDefinition : String -> Bool
-startsDefinition line =
+startsAtMargin : String -> Bool
+startsAtMargin line =
     case String.uncons line of
         Just ( first, _ ) ->
             not (isSpace first || first == '-')
@@ -93,16 +149,32 @@ startsDefinition line =
             False
 
 
+{-| A line with nothing on it but, perhaps, a comment.
+-}
+isBlank : String -> Bool
+isBlank line =
+    String.isEmpty (String.trim line) || String.startsWith "--" (String.trim line)
+
+
+indentOf : String -> Int
+indentOf line =
+    String.length line - String.length (String.trimLeft line)
+
+
 {-| `expr : Expr → Env → Value`: a name at the margin, then a colon.
 -}
-isSignature : String -> Bool
-isSignature line =
+headingOn : String -> Maybe Heading
+headingOn line =
     case String.words line of
         word :: ":" :: _ ->
-            String.left 1 line /= " " && String.all nameChar word
+            if String.left 1 line /= " " && String.all nameChar word then
+                Just { name = word, indent = Nothing }
+
+            else
+                Nothing
 
         _ ->
-            False
+            Nothing
 
 
 

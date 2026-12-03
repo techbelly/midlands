@@ -31,8 +31,8 @@
 -- bound). It has state, which its prologue declares; a prologue; a step
 -- for each token; and a flush, which runs its epilogue.
 kernel : Kernel → Environment → Streams → Machine
-kernel ⟦ K : T prologue arms epilogue ⟧ ρ0 io            = machine prologue arms epilogue ρ0 io
-kernel ⟦ K ( params ) : T prologue arms epilogue ⟧ ρ0 io = machine prologue arms epilogue ρ0 io
+  ⟦ K : T prologue arms epilogue ⟧ ρ0 io            = machine prologue arms epilogue ρ0 io
+  ⟦ K ( params ) : T prologue arms epilogue ⟧ ρ0 io = machine prologue arms epilogue ρ0 io
 
 machine prologue arms epilogue ρ0 io =
   let layout = stateLayout prologue ρ0
@@ -50,9 +50,10 @@ scanState ρ base [declaration, ...rest]  =
   in layoutOf variables base ++ scanState (bindPairs ρ variables) (base + sumWidths variables) rest
 
 -- The names a declaration declares, each with its first value.
-declares ⟦ x = e ⟧ ρ     = [[x, expr e ρ]]
-declares ⟦ x : T = e ⟧ ρ = [[x, ascribe (expr e ρ) T]]
-declares ⟦ p = e ⟧ ρ     = destructure p (expr e ρ)
+declares : Statement → Environment → Names and Values
+  ⟦ x = e ⟧ ρ     = [[x, expr e ρ]]
+  ⟦ x : T = e ⟧ ρ = [[x, ascribe (expr e ρ) T]]
+  ⟦ p = e ⟧ ρ     = destructure p (expr e ρ)
 
 layoutOf [] base                         = []
 layoutOf [[name, value], ...rest] base   =
@@ -108,18 +109,18 @@ prime x = x ++ "'"
 
 -- A statement does something, and gives the environment that follows it.
 exec : Streams → Statement → Environment → Environment
-exec io ⟦ x = e ⟧ ρ       = bind ρ x (share x (expr e ρ))
-exec io ⟦ x : T = e ⟧ ρ   = bind ρ x (share x (ascribe (expr e ρ) T))
-exec io ⟦ p = e ⟧ ρ       = foldl assignOrBind ρ (destructure p (share "#pat" (expr e ρ)))
-exec io ⟦ x' = e ⟧ ρ      = assignTo ρ (prime x) (expr e ρ)
-exec io ⟦ >> es ⟧ ρ       = send D.emit io.output misfit.out es ρ
-exec io ⟦ << es ⟧ ρ
-  | io.flush  = fail mistake.feedInFlush
-  | otherwise = send D.feed io.input misfit.in es ρ
-exec io ⟦ if c yes ⟧ ρ    = D.branch (scalarOf (expr c ρ)) (\_ -> execs io yes ρ) (\_ -> ρ); ρ
-exec io ⟦ if c yes else no ⟧ ρ =
-  D.branch (scalarOf (expr c ρ)) (\_ -> execs io yes ρ) (\_ -> execs io no ρ); ρ
-exec io ⟦ ⇒ pipeline ⟧ ρ  = D.forward (map (stage ρ) pipeline); ρ
+  io ⟦ x = e ⟧ ρ       = bind ρ x (share x (expr e ρ))
+  io ⟦ x : T = e ⟧ ρ   = bind ρ x (share x (ascribe (expr e ρ) T))
+  io ⟦ p = e ⟧ ρ       = foldl assignOrBind ρ (destructure p (share "#pat" (expr e ρ)))
+  io ⟦ x' = e ⟧ ρ      = assignTo ρ (prime x) (expr e ρ)
+  io ⟦ >> es ⟧ ρ       = send D.emit io.output misfit.out es ρ
+  io ⟦ << es ⟧ ρ
+    | io.flush  = fail mistake.feedInFlush
+    | otherwise = send D.feed io.input misfit.in es ρ
+  io ⟦ if c yes ⟧ ρ    = D.branch (scalarOf (expr c ρ)) (\_ -> execs io yes ρ) (\_ -> ρ); ρ
+  io ⟦ if c yes else no ⟧ ρ =
+    D.branch (scalarOf (expr c ρ)) (\_ -> execs io yes ρ) (\_ -> execs io no ρ); ρ
+  io ⟦ ⇒ pipeline ⟧ ρ  = D.forward (map (stage ρ) pipeline); ρ
 
 -- Each value in turn, fitted to the stream's type and handed on.
 send hand type complaint es ρ = each (\e -> hand (fitLeaves (expr e ρ) type complaint)) es; ρ
@@ -140,23 +141,23 @@ assignTo ρ name value
 
 -- A stage of a mid-stream ⇒: its process and its arguments, fitted.
 stage : Environment → Stage → Becoming
-stage ρ ⟦ (→) ⟧ = null
-stage ρ ⟦ S ⟧   = {name: S, args: []}
-stage ρ ⟦ S ( args ) ⟧
-  | P.params S == null = fail (fmt mistake.noProcess [S])
-  | otherwise          = {name: S, args: concat (zipWith (argument ρ) args (P.params S))}
+  ρ ⟦ (→) ⟧ = null
+  ρ ⟦ S ⟧   = {name: S, args: []}
+  ρ ⟦ S ( args ) ⟧
+    | P.params S == null = fail (fmt mistake.noProcess [S])
+    | otherwise          = {name: S, args: concat (zipWith (argument ρ) args (P.params S))}
 argument ρ arg shape = fitLeaves (expr arg ρ) shape misfit.argument
 
 -- An expression has a value: a tree with scalars at its leaves.
 expr : Expression → Environment → Value
-expr ⟦ n ⟧ ρ            = scalar (D.num n)
-expr ⟦ x ⟧ ρ            = lookup ρ x
-expr ⟦ a op b ⟧ ρ       = apply op [expr a ρ, expr b ρ]
-expr ⟦ op a ⟧ ρ         = apply op [expr a ρ]
-expr ⟦ { cases, e } ⟧ ρ = foldr (guard ρ) (expr e ρ) cases
-expr ⟦ ( es ) ⟧ ρ       = tuple (map (\e -> expr e ρ) es)
-expr ⟦ e . f ⟧ ρ        = part (expr e ρ) f
-expr ⟦ e : T ⟧ ρ        = fitted (expr e ρ) (P.type T) misfit.typed
+  ⟦ n ⟧ ρ            = scalar (D.num n)
+  ⟦ x ⟧ ρ            = lookup ρ x
+  ⟦ a op b ⟧ ρ       = apply op [expr a ρ, expr b ρ]
+  ⟦ op a ⟧ ρ         = apply op [expr a ρ]
+  ⟦ { cases, e } ⟧ ρ = foldr (guard ρ) (expr e ρ) cases
+  ⟦ ( es ) ⟧ ρ       = tuple (map (\e -> expr e ρ) es)
+  ⟦ e . f ⟧ ρ        = part (expr e ρ) f
+  ⟦ e : T ⟧ ρ        = fitted (expr e ρ) (P.type T) misfit.typed
 
 -- { a if c, rest } is a choice between a and rest by c, lifted like any
 -- operator (R is the shape of one Real, from values.mooi).
@@ -203,16 +204,18 @@ patternNames tuplePat{elements} = concatMap patternNames elements
 patternNames _                  = []
 
 primedNames statements = concatMap primedIn statements
-primedIn ⟦ x' = e ⟧             = [prime x]
-primedIn ⟦ p = e ⟧              = filter primed (patternNames p)
-primedIn ⟦ if c yes ⟧           = primedNames yes
-primedIn ⟦ if c yes else no ⟧   = primedNames yes ++ primedNames no
-primedIn _                      = []
+primedIn : Statement → Names
+  ⟦ x' = e ⟧           = [prime x]
+  ⟦ p = e ⟧            = filter primed (patternNames p)
+  ⟦ if c yes ⟧         = primedNames yes
+  ⟦ if c yes else no ⟧ = primedNames yes ++ primedNames no
+  _                    = []
 
-isDecl ⟦ x = e ⟧     = true
-isDecl ⟦ x : T = e ⟧ = true
-isDecl ⟦ p = e ⟧     = true
-isDecl _             = false
+isDecl : Statement → Bool
+  ⟦ x = e ⟧     = true
+  ⟦ x : T = e ⟧ = true
+  ⟦ p = e ⟧     = true
+  _             = false
 
 -- What is said when a value does not fit where it is put.
 misfit =

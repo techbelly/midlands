@@ -47,6 +47,35 @@ three _             = ⟦ 3 ⟧
     expect(answers(read('mooi/examples/notation/arithmetic.mooi'), calls)).toEqual(answers(read('mooi/examples/arithmetic.mooi'), calls));
   });
 
+  it('under a heading, each indented line is a clause of the name the heading gives', () => {
+    const source = `${LEGEND}
+size : Sum → Number
+  ⟦ n ⟧     = 1
+  ⟦ x ⟧     = 1
+
+  -- a sum is as big as its two sides
+  ⟦ a + b ⟧ =
+    size a + size b
+
+sign : Number → Text
+  n
+    | n < 0     = "less"
+    | otherwise = "not less"
+twice n = n * 2
+`;
+    const calls = [['size', [add(num(2), add(x, x))]], ['sign', [-1]], ['sign', [1]], ['twice', [4]]];
+    expect(answers(source, calls)).toEqual([3, 'less', 'not less', 8]);
+  });
+
+  it('a heading with its clauses at the margin below it is passed over, as before', () => {
+    const source = `${LEGEND}
+size : Sum → Number
+size ⟦ n ⟧ = 1
+size _     = 2
+`;
+    expect(answers(source, [['size', [num(2)]], ['size', [x]]])).toEqual([1, 2]);
+  });
+
   it('refuses a letter of the wrong kind', () => {
     expect(refusal(`${LEGEND}size ⟦ a + n ⟧ = 1\n`)).toThrow(/nothing has said what ⟦ a \+ n ⟧ stands for/);
   });

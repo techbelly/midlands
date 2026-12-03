@@ -61,14 +61,14 @@ Expression ::=
   ⟦ e : T ⟧        = typed{expr: e, type: T}
 
 expr : Expression → Environment → Value
-expr ⟦ n ⟧ ρ            = scalar (D.num n)
-expr ⟦ x ⟧ ρ            = lookup ρ x
-expr ⟦ a op b ⟧ ρ       = apply op [expr a ρ, expr b ρ]
-expr ⟦ op a ⟧ ρ         = apply op [expr a ρ]
-expr ⟦ { cases, e } ⟧ ρ = foldr (guard ρ) (expr e ρ) cases
-expr ⟦ ( es ) ⟧ ρ       = tuple (map (\e -> expr e ρ) es)
-expr ⟦ e . f ⟧ ρ        = part (expr e ρ) f
-expr ⟦ e : T ⟧ ρ        = fitted (expr e ρ) (P.type T) misfit.typed
+  ⟦ n ⟧ ρ            = scalar (D.num n)
+  ⟦ x ⟧ ρ            = lookup ρ x
+  ⟦ a op b ⟧ ρ       = apply op [expr a ρ, expr b ρ]
+  ⟦ op a ⟧ ρ         = apply op [expr a ρ]
+  ⟦ { cases, e } ⟧ ρ = foldr (guard ρ) (expr e ρ) cases
+  ⟦ ( es ) ⟧ ρ       = tuple (map (\e -> expr e ρ) es)
+  ⟦ e . f ⟧ ρ        = part (expr e ρ) f
+  ⟦ e : T ⟧ ρ        = fitted (expr e ρ) (P.type T) misfit.typed
 ```
 
 How it works: a line `a, b ∈ Kind` at the margin declares letters, and
@@ -83,8 +83,15 @@ spelled out before the equations are read, so the evaluator knows nothing
 about it. `mooi/src/Mooi/Notation.elm`, about 500 lines with its comments, with its own tests
 in `mooi/test/notation.test.mjs`.
 
-The line `expr : Expression → Environment → Value` is for the reader. mooi
-passes over it and checks nothing.
+The line `expr : Expression → Environment → Value` is a heading (Ben's
+suggestion, 2026-12-03). The indented lines under it are the clauses of
+`expr`, written without the name, as the lines under `Expression ::=` are
+the ways of writing an expression. A line indented further than the first
+clause is more of the clause above it, so guards and long right-hand sides
+go below their clause. The heading ends at the next line that starts at the
+margin. What comes after the colon is for the reader: mooi checks nothing
+of it. With its clauses at the margin below it, written in full, the line
+is passed over as it was before.
 
 What I like: `syntax.mooi` is Nile's syntax on a page, grouped as a kernel,
 statements, expressions and stages, and `nile.mooi` is then equations about
@@ -161,10 +168,10 @@ Where it falls short:
   which reads oddly. The legend shows it as Nile lays it out.
 - The node names are still there, once each, in the legend.
 
-## A, in a table (sketch)
+## A, with ρ said once too (sketch)
 
-The same, without repeating the function's name and `ρ` on every line. This
-is how a textbook sets it: `E⟦ a + b ⟧ρ`.
+The headings above say the function's name once. This goes a step further
+and says `ρ` once as well. It is how a textbook sets it: `E⟦ a + b ⟧ρ`.
 
 ```
 expr ρ : Expression → Value
@@ -179,8 +186,7 @@ expr ρ : Expression → Value
 ```
 
 It needs the piece of syntax to be the last argument everywhere, which
-changes the order of arguments throughout the equations. It would be
-perhaps eighty lines more in mooi's parser. Not built.
+changes the order of arguments throughout the equations. Not built.
 
 ## B. The grammar and the meaning in one place (sketch)
 

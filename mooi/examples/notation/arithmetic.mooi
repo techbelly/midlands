@@ -16,10 +16,10 @@ Sum ::=
 -- What a sum comes to, for whoever reads it (d).
 
 eval : Sum → Reader → Answer
-eval ⟦ n ⟧ d     = d.num n
-eval ⟦ x ⟧ d     = d.x
-eval ⟦ a + b ⟧ d = d.add (eval a d) (eval b d)
-eval ⟦ a * b ⟧ d = d.mul (eval a d) (eval b d)
+  ⟦ n ⟧ d     = d.num n
+  ⟦ x ⟧ d     = d.x
+  ⟦ a + b ⟧ d = d.add (eval a d) (eval b d)
+  ⟦ a * b ⟧ d = d.mul (eval a d) (eval b d)
 
 -- Read with numbers, the equations are an interpreter.
 
@@ -57,18 +57,18 @@ trees =
   , mul: times }
 
 plus : Sum → Sum → Sum
-plus ⟦ m ⟧ ⟦ n ⟧ = num{value: m + n}
-plus ⟦ 0 ⟧ b     = b
-plus a ⟦ 0 ⟧     = a
-plus a b         = ⟦ a + b ⟧
+  ⟦ m ⟧ ⟦ n ⟧ = num{value: m + n}
+  ⟦ 0 ⟧ b     = b
+  a ⟦ 0 ⟧     = a
+  a b         = ⟦ a + b ⟧
 
 times : Sum → Sum → Sum
-times ⟦ m ⟧ ⟦ n ⟧ = num{value: m * n}
-times ⟦ 0 ⟧ b     = ⟦ 0 ⟧
-times a ⟦ 0 ⟧     = ⟦ 0 ⟧
-times ⟦ 1 ⟧ b     = b
-times a ⟦ 1 ⟧     = a
-times a b         = ⟦ a * b ⟧
+  ⟦ m ⟧ ⟦ n ⟧ = num{value: m * n}
+  ⟦ 0 ⟧ b     = ⟦ 0 ⟧
+  a ⟦ 0 ⟧     = ⟦ 0 ⟧
+  ⟦ 1 ⟧ b     = b
+  a ⟦ 1 ⟧     = a
+  a b         = ⟦ a * b ⟧
 
 value e x = eval e (numbers x)
 program e = eval e text
