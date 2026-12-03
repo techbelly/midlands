@@ -67,15 +67,34 @@ respond asked =
 
 
 type Request
-    = RunMooi String (List Mooi.Trial.Call) -- a mooi program, and calls of its definitions
+    = RunMooi { source : String, calls : List Mooi.Trial.Call } -- a mooi program, and calls of its definitions
     | Parse (List String) -- Nile sources
-    | Elaborate (List String) Umgeni.Elaborate.Sources -- Nile sources, and the equations that say what Nile means
-    | Run (List String) Umgeni.Elaborate.Sources String (List Float) (List Umgeni.Run.Token) -- those, and one of the processes, its parameters and a stream for it
-    | Compile (List String) Umgeni.Elaborate.Sources Umgeni.Compile.Options -- Nile sources, the equations, and how to compile
-    | Lower (List String) Umgeni.Elaborate.Sources Umgeni.Compile.Options (List Lowering) -- those, and pipelines of the library to lower for the GPU
-    | Textures (List String) Umgeni.Elaborate.Sources Umgeni.Compile.Options (List String) -- those, and processes of the library wanted as GPU textures
-    | Interpret (List String) Umgeni.Elaborate.Sources Reading (List Interpreting) -- Nile sources, the equations, how to read them, and kernels to run by them
-    | Kernels (List String) Umgeni.Elaborate.Sources Bool -- Nile sources, the equations, and whether processes with a ⇒ mid-stream are wanted too
+    | Elaborate Texts
+    | Run Texts Running
+    | Compile Texts Umgeni.Compile.Options
+    | Lower Texts Umgeni.Compile.Options (List Lowering) -- the pipelines of the library to lower for the GPU
+    | Textures Texts Umgeni.Compile.Options (List String) -- the processes of the library wanted as GPU textures
+    | Interpret Texts Reading (List Interpreting) -- the kernels to run by the equations
+    | Kernels Texts { midStreamToo : Bool } -- whether processes with a ⇒ mid-stream are wanted too
+
+
+{-| What most requests start from: Nile sources, and the equations that say
+what Nile means.
+-}
+type alias Texts =
+    { nile : List String
+    , equations : Umgeni.Elaborate.Sources
+    }
+
+
+{-| One of a library's processes to run as its IR stands, with its
+parameters and a stream for it.
+-}
+type alias Running =
+    { process : String
+    , params : List Float
+    , input : List Umgeni.Run.Token
+    }
 
 
 {-| How the equations are to be read: with numbers, or with numbers and
@@ -132,7 +151,7 @@ type Answer
 run : Request -> Result String Answer
 run asked =
     case asked of
-        RunMooi source calls ->
+        RunMooi { source, calls } ->
             Mooi.Trial.run source calls
                 |> Result.map Called
 
@@ -140,37 +159,37 @@ run asked =
             Nile.Parse.parseProgram nile
                 |> Result.map Parsed
 
-        Elaborate nile mooi ->
+        Elaborate { nile, equations } ->
             Nile.Parse.parseProgram nile
-                |> Result.andThen (Umgeni.Elaborate.elaborate mooi)
+                |> Result.andThen (Umgeni.Elaborate.elaborate equations)
                 |> Result.map Elaborated
 
-        Run nile mooi process params input ->
+        Run { nile, equations } { process, params, input } ->
             Nile.Parse.parseProgram nile
-                |> Result.andThen (Umgeni.Elaborate.elaborate mooi)
+                |> Result.andThen (Umgeni.Elaborate.elaborate equations)
                 |> Result.andThen (\outcome -> Umgeni.Run.run outcome.ir process params input)
                 |> Result.map Ran
 
-        Compile nile mooi how ->
-            Umgeni.Compile.compile how mooi nile
+        Compile { nile, equations } how ->
+            Umgeni.Compile.compile how equations nile
                 |> Result.map Compiled
 
-        Lower nile mooi how wanted ->
-            Umgeni.Compile.library how mooi nile
+        Lower { nile, equations } how wanted ->
+            Umgeni.Compile.library how equations nile
                 |> Result.map (\library -> Lowered (List.map (\w -> Umgeni.Gpu.Lower.lower w.options library.ir w.process) wanted))
 
-        Textures nile mooi how wanted ->
-            Umgeni.Compile.library how mooi nile
+        Textures { nile, equations } how wanted ->
+            Umgeni.Compile.library how equations nile
                 |> Result.map (\library -> Textured (List.map (Umgeni.Gpu.Texture.texture library.ir) wanted))
 
-        Interpret nile mooi how wanted ->
+        Interpret { nile, equations } how wanted ->
             Nile.Parse.parseProgram nile
-                |> Result.andThen (Umgeni.Concrete.load (numbers how.directions) mooi)
+                |> Result.andThen (Umgeni.Concrete.load (numbers how.directions) equations)
                 |> Result.map (\library -> Interpreted (List.map (interpret library how.streams) wanted))
 
-        Kernels nile mooi everything ->
+        Kernels { nile, equations } { midStreamToo } ->
             Nile.Parse.parseProgram nile
-                |> Result.andThen (Umgeni.Concrete.kernels mooi everything)
+                |> Result.andThen (Umgeni.Concrete.kernels equations midStreamToo)
                 |> Result.map KernelsFound
 
 
@@ -209,40 +228,60 @@ request =
             (\task ->
                 case task of
                     "mooi" ->
-                        D.map2 RunMooi (D.field "source" D.string) (D.field "calls" (D.list call))
+                        D.map2 (\source calls -> RunMooi { source = source, calls = calls })
+                            (D.field "source" D.string)
+                            (D.field "calls" (D.list call))
 
                     "parse" ->
                         D.map Parse sources
 
                     "elaborate" ->
-                        D.map2 Elaborate sources (D.field "mooi" equations)
+                        D.map Elaborate texts
 
                     "run" ->
-                        D.map5 Run
-                            sources
-                            (D.field "mooi" equations)
-                            (D.field "process" D.string)
-                            (D.field "params" (D.list D.float))
-                            (D.field "input" (D.list (D.list D.float)))
+                        D.map2 Run texts running
 
                     "compile" ->
-                        D.map3 Compile sources (D.field "mooi" equations) options
+                        D.map2 Compile texts options
 
                     "lower" ->
-                        D.map4 Lower sources (D.field "mooi" equations) options (D.field "pipelines" (D.list lowering))
+                        D.map3 Lower texts options (D.field "pipelines" (D.list lowering))
 
                     "textures" ->
-                        D.map4 Textures sources (D.field "mooi" equations) options (D.field "processes" (D.list D.string))
+                        D.map3 Textures texts options (D.field "processes" (D.list D.string))
 
                     "interpret" ->
-                        D.map4 Interpret sources (D.field "mooi" equations) reading (D.field "runs" (D.list interpreting))
+                        D.map3 Interpret texts reading (D.field "runs" (D.list interpreting))
 
                     "kernels" ->
-                        D.map3 Kernels sources (D.field "mooi" equations) (D.oneOf [ D.field "all" D.bool, D.succeed False ])
+                        D.map2 Kernels texts whichKernels
 
                     _ ->
                         D.fail ("no task '" ++ task ++ "'")
             )
+
+
+{-| "sources", the Nile, and "mooi", the equations.
+-}
+texts : D.Decoder Texts
+texts =
+    D.map2 Texts sources (D.field "mooi" meaning)
+
+
+running : D.Decoder Running
+running =
+    D.map3 Running
+        (D.field "process" D.string)
+        (D.field "params" (D.list D.float))
+        (D.field "input" (D.list (D.list D.float)))
+
+
+{-| "all", if every kernel is wanted; without it, not.
+-}
+whichKernels : D.Decoder { midStreamToo : Bool }
+whichKernels =
+    D.oneOf [ D.field "all" D.bool, D.succeed False ]
+        |> D.map (\all -> { midStreamToo = all })
 
 
 {-| How to read the equations: "directions" if derivatives are wanted, and
@@ -263,50 +302,28 @@ interpreting =
     let
         token =
             D.list D.float
-
-        by =
-            D.string
-                |> D.andThen
-                    (\name ->
-                        if name == "streams" then
-                            D.succeed ByTheEquations
-
-                        else
-                            D.fail ("nothing runs a kernel by '" ++ name ++ "'")
-                    )
     in
     D.map4 Interpreting
         (D.field "process" D.string)
         (D.oneOf [ D.field "params" token, D.succeed [] ])
         (D.field "input" (D.list token))
-        (D.oneOf [ D.field "by" by, D.succeed ByTheInterpreter ])
+        (D.oneOf [ D.field "by" (D.andThen byNamed D.string), D.succeed ByTheInterpreter ])
+
+
+byNamed : String -> D.Decoder By
+byNamed name =
+    if name == "streams" then
+        D.succeed ByTheEquations
+
+    else
+        D.fail ("nothing runs a kernel by '" ++ name ++ "'")
 
 
 {-| A pipeline to lower: its name, how many values each key of its grid
-has, and where its output goes: "coverage", "spans", or { "appended": n }
-for tokens n wide put in a buffer.
+has, and where its output goes.
 -}
 lowering : D.Decoder Lowering
 lowering =
-    let
-        sink =
-            D.oneOf
-                [ D.string
-                    |> D.andThen
-                        (\name ->
-                            case name of
-                                "coverage" ->
-                                    D.succeed Umgeni.Gpu.Sink.coverage
-
-                                "spans" ->
-                                    D.succeed Umgeni.Gpu.Sink.spans
-
-                                _ ->
-                                    D.fail ("no sink '" ++ name ++ "'")
-                        )
-                , D.map Umgeni.Gpu.Sink.appended (D.field "appended" D.int)
-                ]
-    in
     D.map2 Lowering
         (D.field "process" D.string)
         (D.map3 Umgeni.Gpu.Lower.Options
@@ -314,6 +331,30 @@ lowering =
             (D.field "sink" sink)
             (D.oneOf [ D.field "stackCap" D.int, D.succeed Umgeni.Gpu.Lower.defaultStackCap ])
         )
+
+
+{-| "coverage", "spans", or { "appended": n } for tokens n wide put in a
+buffer.
+-}
+sink : D.Decoder Umgeni.Gpu.Sink.Sink
+sink =
+    D.oneOf
+        [ D.andThen sinkNamed D.string
+        , D.map Umgeni.Gpu.Sink.appended (D.field "appended" D.int)
+        ]
+
+
+sinkNamed : String -> D.Decoder Umgeni.Gpu.Sink.Sink
+sinkNamed name =
+    case name of
+        "coverage" ->
+            D.succeed Umgeni.Gpu.Sink.coverage
+
+        "spans" ->
+            D.succeed Umgeni.Gpu.Sink.spans
+
+        _ ->
+            D.fail ("no sink '" ++ name ++ "'")
 
 
 {-| How to compile: each thing as the host says, or as `defaults` has it.
@@ -326,30 +367,28 @@ options =
 
         to =
             Umgeni.Compile.defaults
-
-        target =
-            D.string
-                |> D.andThen
-                    (\name ->
-                        case name of
-                            "js" ->
-                                D.succeed JavaScript
-
-                            "wasm" ->
-                                D.succeed WebAssembly
-
-                            _ ->
-                                D.fail ("no target '" ++ name ++ "'")
-                    )
     in
     D.map7 Umgeni.Compile.Options
-        (or to.target "target" target)
+        (or to.target "target" (D.andThen targetNamed D.string))
         (or to.directions "directions" D.int)
         (or to.fuse "fuse" D.bool)
         (or to.share "cse" D.bool)
         (or to.tail "tail" D.bool)
         (or to.boolCond "boolCond" D.bool)
         (or to.countOps "countOps" D.bool)
+
+
+targetNamed : String -> D.Decoder Target
+targetNamed name =
+    case name of
+        "js" ->
+            D.succeed JavaScript
+
+        "wasm" ->
+            D.succeed WebAssembly
+
+        _ ->
+            D.fail ("no target '" ++ name ++ "'")
 
 
 sources : D.Decoder (List String)
@@ -364,10 +403,10 @@ call =
     D.map2 Mooi.Trial.Call (D.index 0 D.string) (D.index 1 (D.list Mooi.Json.decoder))
 
 
-{-| The equations, as text.
+{-| The equations that say what Nile means, as text.
 -}
-equations : D.Decoder Umgeni.Elaborate.Sources
-equations =
+meaning : D.Decoder Umgeni.Elaborate.Sources
+meaning =
     D.map4 Umgeni.Elaborate.Sources
         (D.field "values" D.string)
         (D.field "nile" D.string)
@@ -390,7 +429,7 @@ encode said =
         Elaborated { ir, unsupported, templates } ->
             E.object
                 [ ( "ir", Umgeni.Ir.Wire.module_ ir )
-                , ( "unsupported", E.list refusal unsupported )
+                , ( "unsupported", E.list (\( name, reason ) -> refusal { name = name, reason = reason }) unsupported )
                 , ( "templates", E.list E.string templates )
                 ]
 
@@ -467,8 +506,8 @@ texture r =
 
 {-| A process that did not compile, and why.
 -}
-refusal : ( String, String ) -> E.Value
-refusal ( name, reason ) =
+refusal : { name : String, reason : String } -> E.Value
+refusal { name, reason } =
     E.object [ ( "name", E.string name ), ( "reason", E.string reason ) ]
 
 

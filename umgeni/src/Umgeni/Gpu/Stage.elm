@@ -18,9 +18,11 @@ Not every kernel can run this way, and `admit` says which cannot and why.
 
 -}
 
+import Umgeni.CLike.Statements exposing (Slots)
 import Umgeni.Gpu.Sink exposing (Sink)
 import Umgeni.Gpu.Wgsl as Wgsl
 import Umgeni.Ir as Ir exposing (Access(..), FusedStage, Kernel, ScalarExpr(..), Stmt(..))
+import Umgeni.Lists exposing (each, when)
 import Umgeni.Pass.Tail as Tail exposing (Looping(..))
 
 
@@ -50,52 +52,67 @@ must keep it by that key.
 stages : Settings -> Int -> Maybe Int -> List FusedStage -> Result String Stages
 stages settings width majorKey list =
     if List.isEmpty list then
-        -- nothing stands between the tokens and the sink
-        let
-            arguments =
-                List.map (\i -> "a" ++ String.fromInt i) (List.range 0 (width - 1))
-        in
-        Ok
-            { declarations = []
-            , functions = [ "fn st0(" ++ floats arguments ++ ") {\n" ++ settings.sink.emit "  " arguments ++ "\n}" ]
-            , atStart = []
-            , atEnd = []
-            , overflows = False
-            }
+        Ok (straightToSink settings width)
 
     else
-        let
-            last =
-                List.length list - 1
-        in
-        List.foldl
-            (\( j, st ) so ->
-                so
-                    |> Result.andThen
-                        (\( key, made ) ->
-                            admit settings.pipeline key st.kernel
-                                |> Result.andThen
-                                    (\keyAfter ->
-                                        stage settings j (j < last) st
-                                            |> Result.map (\one -> ( keyAfter, made ++ [ one ] ))
-                                    )
-                        )
-            )
-            (Ok ( majorKey, [] ))
-            (List.indexedMap Tuple.pair list)
-            |> Result.map (\( _, made ) -> together made)
+        List.foldl (\st so -> Result.andThen (admitNext settings (List.length list) st) so) (Ok { majorKey = majorKey, stages = [] }) list
+            |> Result.map (\admitted -> together admitted.stages)
+
+
+{-| With no kernels, nothing stands between the tokens and the sink.
+-}
+straightToSink : Settings -> Int -> Stages
+straightToSink settings width =
+    { declarations = []
+    , functions = [ "fn st0(" ++ floats (arguments width) ++ ") {\n" ++ settings.sink.emit "  " (arguments width) ++ "\n}" ]
+    , atStart = []
+    , atEnd = []
+    , overflows = False
+    }
+
+
+{-| The stages written so far, and the slot the major key leaves the last
+of them by.
+-}
+type alias Admitted =
+    { majorKey : Maybe Int
+    , stages : List Written
+    }
+
+
+{-| The next stage of so many: admitted, with the major key where it has
+got to, and written.
+-}
+admitNext : Settings -> Int -> FusedStage -> Admitted -> Result String Admitted
+admitNext settings count st so =
+    let
+        number =
+            List.length so.stages
+
+        next =
+            inPass settings { number = number, isLast = number + 1 == count } st
+                |> Result.map (written settings)
+    in
+    Result.map2
+        (\keyAfter one -> { majorKey = keyAfter, stages = so.stages ++ [ one ] })
+        (admit settings.pipeline so.majorKey st.kernel)
+        next
 
 
 {-| WGSL wants a function written before any that calls it. A stage calls
 the next, so the stages go last first; a flush calls the stage after its
 own, so the flushes go after them all.
 -}
-together : List Stage -> Stages
+together : List Written -> Stages
 together made =
+    let
+        flushes =
+            List.filterMap .flush made
+    in
     { declarations = List.concatMap .declarations made
-    , functions = List.reverse (List.map .function made) ++ List.filterMap (\one -> Maybe.map Tuple.second one.flush) made
+    , functions = List.reverse (List.map .function made) ++ List.map .function flushes
     , atStart = List.concatMap .atStart made
-    , atEnd = List.filterMap (\one -> Maybe.map (\( call, _ ) -> "  " ++ call) one.flush) made
+    , atEnd = List.map (\one -> "  " ++ one.call) flushes
     , overflows = List.any .overflows made
     }
 
@@ -213,57 +230,101 @@ carried k key =
 -- ONE STAGE
 
 
-type alias Stage =
+{-| A stage with what writing it needs worked out once: its number as its
+names carry it (`S0`, `st0`, `F0`), how its body loops, and its slots.
+-}
+type alias PassStage =
+    { kernel : Kernel
+    , number : String
+    , looping : Looping
+    , slots : Slots
+    , hasFlush : Bool
+    }
+
+
+inPass : Settings -> { number : Int, isLast : Bool } -> FusedStage -> Result String PassStage
+inPass settings position st =
+    Result.map2
+        (\given hasFlush ->
+            { kernel = st.kernel
+            , number = String.fromInt position.number
+            , looping = Tail.looping st.kernel.body
+            , slots = stageSlots settings position st given
+            , hasFlush = hasFlush
+            }
+        )
+        (parameters st)
+        (flushable st.kernel)
+
+
+{-| A stage as the pieces of a shader.
+-}
+type alias Written =
     { declarations : List String
     , atStart : List String
     , function : String
-    , flush : Maybe ( String, String ) -- the call of its flush, and the flush's function
+    , flush : Maybe { call : String, function : String }
     , overflows : Bool
     }
 
 
-stage : Settings -> Int -> Bool -> FusedStage -> Result String Stage
-stage settings j hasNext st =
-    let
-        k =
-            st.kernel
+written : Settings -> PassStage -> Written
+written settings stage =
+    { declarations = declarations settings stage
+    , atStart = atStart stage
+    , function = function settings stage
+    , flush = flush stage
+    , overflows = stage.looping == Worklist
+    }
 
-        n =
-            String.fromInt j
 
-        shape =
-            Tail.looping k.body
+{-| A stage's state, and its list if it has tokens waiting:
 
-        waits =
-            shape == Worklist
-    in
-    Result.map2
-        (\arguments flushable ->
-            let
-                env =
-                    slots settings st j shape hasNext arguments
-            in
-            { declarations =
-                ("var<private> S" ++ n ++ " : array<f32, " ++ String.fromInt (max 1 (List.length k.stateInit)) ++ ">;")
-                    :: when waits
-                        [ "var<private> F" ++ n ++ " : array<f32, " ++ String.fromInt (settings.cap * k.inputWidth) ++ ">;"
-                        , "var<private> sp" ++ n ++ " : u32;"
-                        ]
-            , atStart =
-                List.indexedMap (\i e -> "  S" ++ n ++ "[" ++ String.fromInt i ++ "] = " ++ Wgsl.expression env e ++ ";") k.stateInit
-                    ++ when waits [ "  sp" ++ n ++ " = 0u;" ]
-            , function = function settings j shape env k
-            , flush =
-                if flushable then
-                    Just ( "fl" ++ n ++ "();", "fn fl" ++ n ++ "() {\n" ++ Wgsl.statements env "  " k.flush ++ "\n}" )
+    var<private> S0 : array<f32, 2>;
+    var<private> F0 : array<f32, 512>;
+    var<private> sp0 : u32;
 
-                else
-                    Nothing
-            , overflows = waits
+-}
+declarations : Settings -> PassStage -> List String
+declarations settings stage =
+    ("var<private> S" ++ stage.number ++ " : array<f32, " ++ String.fromInt (max 1 (List.length stage.kernel.stateInit)) ++ ">;")
+        :: when (stage.looping == Worklist)
+            [ "var<private> F" ++ stage.number ++ " : array<f32, " ++ String.fromInt (settings.cap * stage.kernel.inputWidth) ++ ">;"
+            , "var<private> sp" ++ stage.number ++ " : u32;"
+            ]
+
+
+{-| What a thread does for a stage before anything else: its state as it
+starts, and its list empty.
+
+    S0[0] = P[1u];
+    S0[1] = 0.0;
+    sp0 = 0u;
+
+-}
+atStart : PassStage -> List String
+atStart stage =
+    List.indexedMap (\i e -> "  " ++ stage.slots.state i ++ " = " ++ Wgsl.expression stage.slots e ++ ";") stage.kernel.stateInit
+        ++ when (stage.looping == Worklist) [ "  sp" ++ stage.number ++ " = 0u;" ]
+
+
+{-| A stage's flush, if it has one, and the call of it:
+
+    fn fl0() {
+      …the flush
+    }
+
+-}
+flush : PassStage -> Maybe { call : String, function : String }
+flush stage =
+    if stage.hasFlush then
+        Just
+            { call = "fl" ++ stage.number ++ "();"
+            , function = "fn fl" ++ stage.number ++ "() {\n" ++ Wgsl.statements stage.slots "  " stage.kernel.flush ++ "\n}"
             }
-        )
-        (parameters st)
-        (flushes k)
+
+    else
+        Nothing
 
 
 {-| What the pipeline gives the stage for its parameters, each as WGSL
@@ -272,34 +333,19 @@ they may read nothing else.
 -}
 parameters : FusedStage -> Result String (List String)
 parameters st =
-    List.foldr
-        (\e rest ->
-            Result.map2 (::)
-                (Wgsl.overParams (\i -> "P[" ++ String.fromInt i ++ "u]") e |> Result.mapError noMeaning)
-                rest
-        )
-        (Ok [])
-        (List.concat st.args)
+    each (\e -> Wgsl.overParams (\i -> "P[" ++ String.fromInt i ++ "u]") e |> Result.mapError noMeaning) (List.concat st.args)
 
 
 {-| Whether the kernel has a flush; one that reads the token is refused,
 since at the end of a segment there is none.
 -}
-flushes : Kernel -> Result String Bool
-flushes k =
+flushable : Kernel -> Result String Bool
+flushable k =
     let
         readsToken =
             List.concatMap Ir.stmtExprs (Ir.allStmts k.flush)
                 |> List.concatMap Ir.allNodes
-                |> List.any
-                    (\node ->
-                        case node of
-                            Input _ ->
-                                True
-
-                            _ ->
-                                False
-                    )
+                |> List.any isInput
     in
     if readsToken then
         Err (noMeaning "input in a flush body")
@@ -308,106 +354,186 @@ flushes k =
         Ok (not (List.isEmpty k.flush))
 
 
+isInput : ScalarExpr -> Bool
+isInput e =
+    case e of
+        Input _ ->
+            True
+
+        _ ->
+            False
+
+
 noMeaning : String -> String
 noMeaning what =
     what ++ " has no meaning here"
 
 
-{-| How stage j's slots are spelled, and what its `>>` and `<<` come to. A
+{-| How a stage's slots are spelled, and what its `>>` and `<<` come to. A
 stage that feeds reads its token from `Tj`, which a tail feed overwrites;
 one that does not reads its arguments. `>>` calls the next stage, or is
 the sink's from the last.
 -}
-slots : Settings -> FusedStage -> Int -> Looping -> Bool -> List String -> Wgsl.Env
-slots settings st j shape hasNext arguments =
+stageSlots : Settings -> { number : Int, isLast : Bool } -> FusedStage -> List String -> Slots
+stageSlots settings position st given =
     let
-        n =
-            String.fromInt j
-    in
-    { param = Wgsl.nth arguments
-    , state = \i -> "S" ++ n ++ "[" ++ String.fromInt i ++ "]"
-    , input =
-        \i ->
-            if shape == Straight then
+        number =
+            String.fromInt position.number
+
+        feeds =
+            Tail.looping st.kernel.body /= Straight
+
+        input i =
+            if feeds then
+                "T" ++ number ++ "[" ++ String.fromInt i ++ "u]"
+
+            else
                 "a" ++ String.fromInt i
 
-            else
-                "T" ++ n ++ "[" ++ String.fromInt i ++ "u]"
-    , local = Wgsl.local
-    , emit =
-        \indent values ->
-            if hasNext then
-                indent ++ "st" ++ String.fromInt (j + 1) ++ "(" ++ String.join ", " values ++ ");"
+        emit indent values =
+            if position.isLast then
+                settings.sink.emit indent values
 
             else
-                settings.sink.emit indent values
-    , feed = wait n st.kernel.inputWidth settings.cap
-    , tailFeed = goRound n
+                indent ++ "st" ++ String.fromInt (position.number + 1) ++ "(" ++ String.join ", " values ++ ");"
+    in
+    { param = Wgsl.nth given
+    , state = \i -> "S" ++ number ++ "[" ++ String.fromInt i ++ "]"
+    , input = input
+    , local = Wgsl.local
+    , emit = emit
+    , feed = wait { number = number, width = st.kernel.inputWidth, cap = settings.cap }
+    , tailFeed = goRound number
     }
 
 
-{-| The stage's function, in its shape (Umgeni.Pass.Tail says what the
-shapes are).
+{-| The stage's function for a token, as its body loops (Umgeni.Pass.Tail
+says what the ways are).
 -}
-function : Settings -> Int -> Looping -> Wgsl.Env -> Kernel -> String
-function settings j shape env k =
-    let
-        n =
-            String.fromInt j
-
-        arguments =
-            List.map (\i -> "a" ++ String.fromInt i) (List.range 0 (k.inputWidth - 1))
-
-        width =
-            String.fromInt k.inputWidth
-
-        token =
-            "  var T" ++ n ++ " : array<f32, " ++ width ++ ">;"
-
-        body indent =
-            Wgsl.statements env indent k.body
-    in
-    case shape of
+function : Settings -> PassStage -> String
+function settings stage =
+    case stage.looping of
         Straight ->
-            "fn st" ++ n ++ "(" ++ floats arguments ++ ") {\n" ++ body "  " ++ "\n}"
+            straight stage
 
         Loop ->
-            -- the token into T, then the body: round again on a tail feed, and otherwise done
-            looping n
-                arguments
-                { before = token :: List.indexedMap (\i a -> "  T" ++ n ++ "[" ++ String.fromInt i ++ "] = " ++ a ++ ";") arguments
-                , eachTurn = []
-                , body = body "    "
-                , after = [ "    break;" ]
-                }
+            loop stage
 
         Worklist ->
-            -- the token onto the list; each turn takes the next off into T,
-            -- unless the turn before ended in a tail feed, which left it there
-            looping n
-                arguments
-                { before = [ wait n k.inputWidth settings.cap "  " arguments, token ]
-                , eachTurn =
-                    [ "    if (!again) {"
-                    , "      if (sp" ++ n ++ " == 0u) { break; }"
-                    , "      sp" ++ n ++ " -= 1u;"
-                    , "      for (var k = 0u; k < " ++ width ++ "u; k += 1u) { T" ++ n ++ "[k] = F" ++ n ++ "[sp" ++ n ++ " * " ++ width ++ "u + k]; }"
-                    , "    }"
-                    , "    again = false;"
-                    ]
-                , body = body "    "
-                , after = []
-                }
+            worklist settings stage
+
+
+{-| A body that never feeds reads the token from its arguments:
+
+    fn st1(a0 : f32, a1 : f32) {
+      …the body
+    }
+
+-}
+straight : PassStage -> String
+straight stage =
+    ("fn st" ++ stage.number ++ "(" ++ floats (arguments stage.kernel.inputWidth) ++ ") {\n")
+        ++ Wgsl.statements stage.slots "  " stage.kernel.body
+        ++ "\n}"
+
+
+{-| A body whose every feed is a tail feed. The token goes into `T0`; a
+tail feed writes the next token over it and goes round, and without one
+the body is done.
+
+    fn st0(a0 : f32, a1 : f32) {
+      var T0 : array<f32, 2>;
+      T0[0] = a0;
+      T0[1] = a1;
+      …the loop, with the body and then
+        break;
+    }
+
+-}
+loop : PassStage -> String
+loop stage =
+    let
+        intoToken i argument =
+            "  T" ++ stage.number ++ "[" ++ String.fromInt i ++ "] = " ++ argument ++ ";"
+    in
+    turning stage
+        { before = tokenDeclared stage :: List.indexedMap intoToken (arguments stage.kernel.inputWidth)
+        , eachTurn = []
+        , after = [ "    break;" ]
+        }
+
+
+{-| A body with a feed that something follows. The token goes onto the
+list; each turn takes the next off into `T0`, unless the turn before ended
+in a tail feed, which left it there.
+
+    fn st0(a0 : f32, a1 : f32) {
+      …a0 and a1 onto the list F0
+      var T0 : array<f32, 2>;
+      …the loop, each turn starting
+        if (!again) {
+          if (sp0 == 0u) { break; }
+          sp0 -= 1u;
+          for (var k = 0u; k < 2u; k += 1u) { T0[k] = F0[sp0 * 2u + k]; }
+        }
+        again = false;
+      and then the body
+    }
+
+-}
+worklist : Settings -> PassStage -> String
+worklist settings stage =
+    let
+        number =
+            stage.number
+
+        width =
+            String.fromInt stage.kernel.inputWidth
+    in
+    turning stage
+        { before =
+            [ wait { number = number, width = stage.kernel.inputWidth, cap = settings.cap } "  " (arguments stage.kernel.inputWidth)
+            , tokenDeclared stage
+            ]
+        , eachTurn =
+            [ "    if (!again) {"
+            , "      if (sp" ++ number ++ " == 0u) { break; }"
+            , "      sp" ++ number ++ " -= 1u;"
+            , "      for (var k = 0u; k < " ++ width ++ "u; k += 1u) { T" ++ number ++ "[k] = F" ++ number ++ "[sp" ++ number ++ " * " ++ width ++ "u + k]; }"
+            , "    }"
+            , "    again = false;"
+            ]
+        , after = []
+        }
+
+
+tokenDeclared : PassStage -> String
+tokenDeclared stage =
+    "  var T" ++ stage.number ++ " : array<f32, " ++ String.fromInt stage.kernel.inputWidth ++ ">;"
 
 
 {-| A stage whose body runs in a loop. The loop counts its turns and gives
 up past a million: a kernel that feeds without end must not hang the GPU.
+
+    fn st0(a0 : f32, a1 : f32) {
+      …what comes before the loop
+      var again = false;
+      var guard = 0u;
+      loop {
+        if (guard > 1000000u) { break; }
+        guard += 1u;
+        …what starts each turn
+        …the body
+        …what comes after it
+      }
+    }
+
 -}
-looping : String -> List String -> { before : List String, eachTurn : List String, body : String, after : List String } -> String
-looping n arguments parts =
+turning : PassStage -> { before : List String, eachTurn : List String, after : List String } -> String
+turning stage parts =
     String.join "\n"
         (List.concat
-            [ [ "fn st" ++ n ++ "(" ++ floats arguments ++ ") {" ]
+            [ [ "fn st" ++ stage.number ++ "(" ++ floats (arguments stage.kernel.inputWidth) ++ ") {" ]
             , parts.before
             , [ "  var again = false;"
               , "  var guard = 0u;"
@@ -416,7 +542,7 @@ looping n arguments parts =
               , "    guard += 1u;"
               ]
             , parts.eachTurn
-            , [ parts.body ]
+            , [ Wgsl.statements stage.slots "    " stage.kernel.body ]
             , parts.after
             , [ "  }"
               , "}"
@@ -425,16 +551,16 @@ looping n arguments parts =
         )
 
 
-{-| `<<`: the token onto stage n's list of `cap` tokens, each `width` wide.
+{-| `<<`: the token onto a stage's list of `cap` tokens, each `width` wide.
 A full list sets OVERFLOW and the token is lost.
 -}
-wait : String -> Int -> Int -> String -> List String -> String
-wait n width cap indent values =
+wait : { number : String, width : Int, cap : Int } -> String -> List String -> String
+wait { number, width, cap } indent values =
     String.join "\n"
         (List.concat
-            [ [ indent ++ "if (sp" ++ n ++ " < " ++ String.fromInt cap ++ "u) {" ]
-            , List.indexedMap (\i v -> indent ++ "  F" ++ n ++ "[sp" ++ n ++ " * " ++ String.fromInt width ++ "u + " ++ String.fromInt i ++ "u] = " ++ v ++ ";") values
-            , [ indent ++ "  sp" ++ n ++ " += 1u;"
+            [ [ indent ++ "if (sp" ++ number ++ " < " ++ String.fromInt cap ++ "u) {" ]
+            , List.indexedMap (\i v -> indent ++ "  F" ++ number ++ "[sp" ++ number ++ " * " ++ String.fromInt width ++ "u + " ++ String.fromInt i ++ "u] = " ++ v ++ ";") values
+            , [ indent ++ "  sp" ++ number ++ " += 1u;"
               , indent ++ "} else {"
               , indent ++ "  atomicStore(&OVERFLOW, 1u);"
               , indent ++ "}"
@@ -452,12 +578,12 @@ The values wait in `next0`, `next1`, … and not `f0`, `f1`, …: `f16` and
 
 -}
 goRound : String -> String -> List String -> String
-goRound n indent values =
+goRound number indent values =
     String.join "\n"
         (List.concat
             [ [ indent ++ "{" ]
             , List.indexedMap (\i v -> indent ++ "  let next" ++ String.fromInt i ++ " = " ++ v ++ ";") values
-            , List.indexedMap (\i _ -> indent ++ "  T" ++ n ++ "[" ++ String.fromInt i ++ "] = next" ++ String.fromInt i ++ ";") values
+            , List.indexedMap (\i _ -> indent ++ "  T" ++ number ++ "[" ++ String.fromInt i ++ "] = next" ++ String.fromInt i ++ ";") values
             , [ indent ++ "  again = true;"
               , indent ++ "  continue;"
               , indent ++ "}"
@@ -470,17 +596,15 @@ goRound n indent values =
 -- HELPERS
 
 
+{-| A token's numbers as a function takes them: a0, a1, …
+-}
+arguments : Int -> List String
+arguments width =
+    List.map (\i -> "a" ++ String.fromInt i) (List.range 0 (width - 1))
+
+
 {-| Names as a function's parameters, each a float.
 -}
 floats : List String -> String
 floats names =
     String.join ", " (List.map (\name -> name ++ " : f32") names)
-
-
-when : Bool -> List a -> List a
-when condition items =
-    if condition then
-        items
-
-    else
-        []

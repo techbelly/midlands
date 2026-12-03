@@ -57,10 +57,12 @@ can add into from many threads at once is an integer.
 
 -}
 
+import Set
 import Umgeni.Gpu.Sink exposing (Access(..), Binding, Role(..), Sink)
 import Umgeni.Gpu.Stage as Stage exposing (Stages)
 import Umgeni.Gpu.Wgsl as Wgsl
 import Umgeni.Ir as Ir exposing (Fused, FusedStage, Module, Process(..), Run(..), ScalarExpr, Stage(..))
+import Umgeni.Lists exposing (lines, when)
 
 
 type alias Options =
@@ -127,36 +129,42 @@ lower options m name =
 lowerFused : Options -> Fused -> Result String Plan
 lowerFused options fused =
     let
-        refuse why =
-            Err ("'" ++ fused.name ++ "': " ++ why)
-
         keys =
             List.length options.extent
     in
     if keys < 1 || keys > 2 then
-        refuse ("grids have one or two keys, given " ++ String.fromInt keys ++ " extents")
+        refuse fused.name ("grids have one or two keys, given " ++ String.fromInt keys ++ " extents")
 
     else
         case Ir.inputWidthOf fused of
             Nothing ->
-                refuse "cannot tell its input width"
+                refuse fused.name "cannot tell its input width"
 
             Just inputWidth ->
                 walk options fused fused.runs { passes = [], grids = [], grid = Nothing, width = inputWidth, kernels = [] }
                     |> Result.andThen (close options fused options.sink)
-                    |> Result.map
-                        (\done ->
-                            { name = fused.name
-                            , passes = done.passes
-                            , inputWidth = inputWidth
-                            , paramWidth = fused.paramWidth
-                            , extent = options.extent
-                            , cells = List.product options.extent
-                            , grids = done.grids
-                            , metaBytes = metaBytes
-                            , workgroupSize = Wgsl.workgroupSize
-                            }
-                        )
+                    |> Result.map (plan options fused inputWidth)
+
+
+plan : Options -> Fused -> Int -> Walk -> Plan
+plan options fused inputWidth walked =
+    { name = fused.name
+    , passes = walked.passes
+    , inputWidth = inputWidth
+    , paramWidth = fused.paramWidth
+    , extent = options.extent
+    , cells = List.product options.extent
+    , grids = walked.grids
+    , metaBytes = metaBytes
+    , workgroupSize = Wgsl.workgroupSize
+    }
+
+
+{-| Why a pipeline has no plan.
+-}
+refuse : String -> String -> Result String a
+refuse pipeline why =
+    Err ("'" ++ pipeline ++ "': " ++ why)
 
 
 
@@ -178,11 +186,8 @@ type alias Walk =
 walk : Options -> Fused -> List Run -> Walk -> Result String Walk
 walk options fused runs so =
     let
-        refuse why =
-            Err ("'" ++ fused.name ++ "': " ++ why)
-
         inOrder written =
-            refuse (written ++ " needs the whole stream in order, which has no parallel lowering")
+            refuse fused.name (written ++ " needs the whole stream in order, which has no parallel lowering")
     in
     case runs of
         [] ->
@@ -195,26 +200,14 @@ walk options fused runs so =
             walk options fused rest so
 
         (Whole (GroupBy keys stable)) :: (Whole (ReduceBy width reducedBy fields)) :: rest ->
-            -- the pass before ends in a grid, and the stream stands as that grid from here
-            (if reducedBy /= keys then
-                -- a cell of the grid is a group only if both name the same keys
-                refuse "ReduceBy reduces by other keys than the GroupBy before it groups by"
-
-             else
-                gridOf fused.name options.extent (List.length so.grids) keys stable width fields
-            )
-                |> Result.andThen
-                    (\grid ->
-                        close options fused (gridSink grid) so
-                            |> Result.map (\closed -> { closed | grids = closed.grids ++ List.map Tuple.second grid.fields, grid = Just grid, width = grid.width })
-                    )
+            group options fused { keys = keys, stable = stable, width = width, reducedBy = reducedBy, fields = fields } so
                 |> Result.andThen (walk options fused rest)
 
         (Whole (GroupBy _ _)) :: _ ->
-            refuse "GroupBy without a ReduceBy after it needs a sort, which has no parallel lowering"
+            refuse fused.name "GroupBy without a ReduceBy after it needs a sort, which has no parallel lowering"
 
         (Whole (ReduceBy _ _ _)) :: _ ->
-            refuse "ReduceBy without a GroupBy before it"
+            refuse fused.name "ReduceBy without a GroupBy before it"
 
         (Whole (SortBy _)) :: _ ->
             inOrder "SortBy"
@@ -229,7 +222,20 @@ walk options fused runs so =
             inOrder "DupZip"
 
         (Whole (Named name _)) :: _ ->
-            refuse ("'" ++ name ++ "' was not fused into the pipeline")
+            refuse fused.name ("'" ++ name ++ "' was not fused into the pipeline")
+
+
+{-| A `GroupBy → ReduceBy`: the pass before it ends in a grid, and the
+stream stands as that grid from here.
+-}
+group : Options -> Fused -> Grouping -> Walk -> Result String Walk
+group options fused grouping so =
+    let
+        standingAs grid closed =
+            { closed | grids = closed.grids ++ List.map .buffer grid.fields, grid = Just grid, width = grid.width }
+    in
+    gridOf fused.name options.extent (List.length so.grids) grouping
+        |> Result.andThen (\grid -> Result.map (standingAs grid) (close options fused (gridSink grid) so))
 
 
 {-| The kernels met so far made a pass, whose last `>>` goes to `sink`.
@@ -260,12 +266,23 @@ close options fused sink so =
 -- GRIDS
 
 
+{-| A `GroupBy` and the `ReduceBy` after it, as the Nile has them.
+-}
+type alias Grouping =
+    { keys : List Int -- what the GroupBy groups by
+    , stable : Bool
+    , width : Int -- the token's
+    , reducedBy : List Int -- what the ReduceBy takes for one group
+    , fields : List ( Int, ScalarExpr ) -- each slot the ReduceBy reduces, and the operator
+    }
+
+
 {-| What `GroupBy → ReduceBy` leaves: a buffer for each reduced field, a
 cell in it for each tuple of keys.
 -}
 type alias Grid =
     { keys : List Int -- the token's key slots, the major first
-    , fields : List ( Int, String ) -- each reduced slot, and the buffer that holds its sums
+    , fields : List { slot : Int, buffer : String } -- each reduced slot, and the buffer that holds its sums
     , width : Int -- the token's
     }
 
@@ -273,12 +290,9 @@ type alias Grid =
 {-| The grid a `GroupBy → ReduceBy` makes, if the two say enough for one.
 Its buffers are named G0, G1, … from `first`.
 -}
-gridOf : String -> List Int -> Int -> List Int -> Bool -> Int -> List ( Int, ScalarExpr ) -> Result String Grid
-gridOf name extent first keys stable width fields =
+gridOf : String -> List Int -> Int -> Grouping -> Result String Grid
+gridOf pipeline extent first { keys, stable, width, reducedBy, fields } =
     let
-        refuse why =
-            Err ("'" ++ name ++ "': " ++ why)
-
         adds ( _, op ) =
             case op of
                 Ir.Bin "add" _ _ ->
@@ -288,25 +302,29 @@ gridOf name extent first keys stable width fields =
                     False
 
         slots =
-            unique (keys ++ List.map Tuple.first fields)
+            Set.fromList (keys ++ List.map Tuple.first fields)
     in
-    if stable then
-        refuse "GroupBy stable cannot lower to atomic grids (order would matter)"
+    if reducedBy /= keys then
+        -- a cell of the grid is a group only if both name the same keys
+        refuse pipeline "ReduceBy reduces by other keys than the GroupBy before it groups by"
+
+    else if stable then
+        refuse pipeline "GroupBy stable cannot lower to atomic grids (order would matter)"
 
     else if List.length keys /= List.length extent then
-        refuse ("GroupBy has " ++ String.fromInt (List.length keys) ++ " keys, but the host gave " ++ String.fromInt (List.length extent) ++ " extents")
+        refuse pipeline ("GroupBy has " ++ String.fromInt (List.length keys) ++ " keys, but the host gave " ++ String.fromInt (List.length extent) ++ " extents")
 
     else if not (List.all adds fields) then
-        refuse "ReduceBy combines a field with an operator that has no atomic (only '+' so far)"
+        refuse pipeline "ReduceBy combines a field with an operator that has no atomic (only '+' so far)"
 
-    else if List.length slots /= width then
-        refuse "a grid holds keys and reduced fields only; the token has other fields too"
+    else if Set.size slots /= width then
+        refuse pipeline "a grid holds keys and reduced fields only; the token has other fields too"
 
     else
         Ok
             { keys = keys
             , width = width
-            , fields = List.indexedMap (\i ( slot, _ ) -> ( slot, "G" ++ String.fromInt (first + i) )) fields
+            , fields = List.indexedMap (\i ( slot, _ ) -> { slot = slot, buffer = "G" ++ String.fromInt (first + i) }) fields
             }
 
 
@@ -323,63 +341,105 @@ the band being worked on, or whose column is not in the grid, is dropped.
 -}
 gridSink : Grid -> Sink
 gridSink grid =
-    { bindings = List.map (\( _, buffer ) -> Binding buffer ForGrid ReadWrite "array<atomic<i32>>") grid.fields
-    , emit =
-        \indent values ->
-            let
-                key i =
-                    Wgsl.nth values (Maybe.withDefault -1 (List.head (List.drop i grid.keys)))
-            in
-            String.join "\n"
-                (List.map (\line -> indent ++ line)
-                    (List.concat
-                        [ [ "{"
-                          , "  let k0 = i32(floor(" ++ key 0 ++ "));"
-                          , if List.length grid.keys == 2 then
-                                "  let k1 = i32(floor(" ++ key 1 ++ "));"
-
-                            else
-                                "  let k1 = 0;"
-                          , "  if (k0 >= i32(META.segBase) && k0 < i32(META.segEnd) && k1 >= 0 && k1 < i32(META.minor)) {"
-                          , "    let gi = u32(k0) * META.minor + u32(k1);"
-                          ]
-                        , List.map (\( slot, buffer ) -> "    atomicAdd(&" ++ buffer ++ "[gi], i32(round(" ++ Wgsl.nth values slot ++ " * " ++ fixedScale ++ ")));") grid.fields
-                        , [ "  }"
-                          , "}"
-                          ]
-                        ]
-                    )
-                )
+    { bindings = List.map (\field -> Binding field.buffer ForGrid ReadWrite "array<atomic<i32>>") grid.fields
+    , emit = addIntoGrid grid
     }
+
+
+{-| A token's reduced fields, each added into its cell:
+
+    {
+      let k0 = i32(floor(a1));
+      let k1 = i32(floor(a0));
+      if (k0 >= i32(META.segBase) && k0 < i32(META.segEnd) && k1 >= 0 && k1 < i32(META.minor)) {
+        let gi = u32(k0) * META.minor + u32(k1);
+        atomicAdd(&G0[gi], i32(round(a2 * 65536.0)));
+      }
+    }
+
+-}
+addIntoGrid : Grid -> String -> List String -> String
+addIntoGrid grid indent values =
+    let
+        key i =
+            Wgsl.nth values (Maybe.withDefault -1 (List.head (List.drop i grid.keys)))
+
+        minorKey =
+            if List.length grid.keys == 2 then
+                "  let k1 = i32(floor(" ++ key 1 ++ "));"
+
+            else
+                "  let k1 = 0;"
+
+        added field =
+            "    atomicAdd(&" ++ field.buffer ++ "[gi], i32(round(" ++ Wgsl.nth values field.slot ++ " * " ++ fixedScale ++ ")));"
+    in
+    String.join "\n"
+        (List.map (\line -> indent ++ line)
+            (List.concat
+                [ [ "{"
+                  , "  let k0 = i32(floor(" ++ key 0 ++ "));"
+                  , minorKey
+                  , "  if (k0 >= i32(META.segBase) && k0 < i32(META.segEnd) && k1 >= 0 && k1 < i32(META.minor)) {"
+                  , "    let gi = u32(k0) * META.minor + u32(k1);"
+                  ]
+                , List.map added grid.fields
+                , [ "  }"
+                  , "}"
+                  ]
+                ]
+            )
+        )
 
 
 
 -- THE TWO KINDS OF PASS
 
 
+{-| What a pass is made of.
+-}
+type alias Parts =
+    { over : Over
+    , how : String -- in words, for the shader's first line
+    , stages : List FusedStage
+    , written : Stages
+    , paramWidth : Int
+    , sink : Sink
+    , input : List Binding -- the tokens, in a pass over tokens
+    , grids : List Binding -- the grids it reads, in a pass over segments
+    , main : List String -- what each thread does
+    }
+
+
 {-| A thread to each input token.
 -}
 tokensPass : Stage.Settings -> Int -> Int -> List FusedStage -> Result String Pass
 tokensPass settings paramWidth width stages =
-    Stage.stages settings width Nothing stages
-        |> Result.map
-            (\made ->
-                pass Tokens
-                    "one thread per token"
-                    settings
-                    paramWidth
-                    stages
-                    made
-                    { input = [ Binding "INBUF" ForInput Read "array<f32>" ], grids = [] }
-                    (List.concat
+    let
+        token =
+            slotsOf width (\k -> "INBUF[i * " ++ String.fromInt width ++ "u + " ++ String.fromInt k ++ "u]")
+
+        made written =
+            pass
+                { over = Tokens
+                , how = "one thread per token"
+                , stages = stages
+                , written = written
+                , paramWidth = paramWidth
+                , sink = settings.sink
+                , input = [ Binding "INBUF" ForInput Read "array<f32>" ]
+                , grids = []
+                , main =
+                    List.concat
                         [ [ "  let i = gid.x;"
                           , "  if (i >= META.n) { return; }"
                           ]
-                        , made.atStart
-                        , [ "  st0(" ++ slotsOf width (\k -> "INBUF[i * " ++ String.fromInt width ++ "u + " ++ String.fromInt k ++ "u]") ++ ");" ]
+                        , written.atStart
+                        , [ "  st0(" ++ token ++ ");" ]
                         ]
-                    )
-            )
+                }
+    in
+    Result.map made (Stage.stages settings width Nothing stages)
 
 
 {-| A thread to each value of the grid's major key, walking the minor key.
@@ -393,9 +453,9 @@ segmentsPass settings paramWidth grid stages =
             List.head grid.keys
 
         slot i =
-            case List.filter (\( reduced, _ ) -> reduced == i) grid.fields of
-                ( _, buffer ) :: _ ->
-                    "f32(" ++ buffer ++ "[gi]) / " ++ fixedScale
+            case List.filter (\field -> field.slot == i) grid.fields of
+                field :: _ ->
+                    "f32(" ++ field.buffer ++ "[gi]) / " ++ fixedScale
 
                 [] ->
                     if majorKey == Just i then
@@ -403,105 +463,103 @@ segmentsPass settings paramWidth grid stages =
 
                     else
                         "f32(m) + 0.5"
-    in
-    Stage.stages settings grid.width majorKey stages
-        |> Result.map
-            (\made ->
-                pass Segments
-                    "one thread per segment of the grid"
-                    settings
-                    paramWidth
-                    stages
-                    made
-                    { input = [], grids = List.map (\( _, buffer ) -> Binding buffer ForGrid Read "array<i32>") grid.fields }
-                    (List.concat
+
+        made written =
+            pass
+                { over = Segments
+                , how = "one thread per segment of the grid"
+                , stages = stages
+                , written = written
+                , paramWidth = paramWidth
+                , sink = settings.sink
+                , input = []
+                , grids = List.map (\field -> Binding field.buffer ForGrid Read "array<i32>") grid.fields
+                , main =
+                    List.concat
                         [ [ "  let seg = gid.x + META.segBase;"
                           , "  if (seg >= META.segEnd) { return; }"
                           ]
-                        , made.atStart
+                        , written.atStart
                         , [ "  for (var m = META.minBase; m < META.minEnd; m += 1u) {"
                           , "    let gi = seg * META.minor + m;"
                           , "    st0(" ++ slotsOf grid.width slot ++ ");"
                           , "  }"
                           ]
-                        , made.atEnd
+                        , written.atEnd
                         ]
-                    )
-            )
+                }
+    in
+    Result.map made (Stage.stages settings grid.width majorKey stages)
 
 
-{-| A pass from its stages. Its bindings are in the order a host fills
+{-| A pass from its parts. Its bindings are in the order a host fills
 them: META, the input, the parameters if the pipeline has any, the grids
 it reads, the overflow word if a stage has a list, and the sink's.
 -}
-pass : Over -> String -> Stage.Settings -> Int -> List FusedStage -> Stages -> { input : List Binding, grids : List Binding } -> List String -> Pass
-pass over how settings paramWidth stages made own main =
+pass : Parts -> Pass
+pass parts =
     let
         bindings =
             List.concat
                 [ [ meta ]
-                , own.input
-                , when (paramWidth > 0) [ Binding "P" ForParams Read "array<f32>" ]
-                , own.grids
-                , when made.overflows [ Binding "OVERFLOW" ForOverflow ReadWrite "atomic<u32>" ]
-                , settings.sink.bindings
+                , parts.input
+                , when (parts.paramWidth > 0) [ Binding "P" ForParams Read "array<f32>" ]
+                , parts.grids
+                , when parts.written.overflows [ Binding "OVERFLOW" ForOverflow ReadWrite "atomic<u32>" ]
+                , parts.sink.bindings
                 ]
 
         names =
-            if List.isEmpty stages then
+            if List.isEmpty parts.stages then
                 "(→)"
 
             else
-                String.join " → " (List.map .name stages)
+                String.join " → " (List.map .name parts.stages)
     in
     { name = names
-    , over = over
+    , over = parts.over
     , bindings = bindings
-    , wgsl = shader (names ++ ", " ++ how ++ " (generated from Nile IR)") bindings made main
+    , wgsl = shader (names ++ ", " ++ parts.how ++ " (generated from Nile IR)") bindings parts.written parts.main
     }
 
 
 shader : String -> List Binding -> Stages -> List String -> String
-shader title bindings made main =
+shader title bindings written main =
     let
         declared i binding =
-            "@group(0) @binding("
-                ++ String.fromInt i
-                ++ ") var<"
-                ++ (case binding.access of
-                        Uniform ->
-                            "uniform"
-
-                        Read ->
-                            "storage, read"
-
-                        ReadWrite ->
-                            "storage, read_write"
-                   )
-                ++ "> "
-                ++ binding.name
-                ++ " : "
-                ++ binding.wgslType
-                ++ ";"
+            "@group(0) @binding(" ++ String.fromInt i ++ ") var<" ++ storage binding.access ++ "> " ++ binding.name ++ " : " ++ binding.wgslType ++ ";"
     in
-    String.join "\n"
-        (List.filter (\line -> line /= "")
-            (List.concat
-                [ [ "// " ++ title
-                  , metaStruct
-                  ]
-                , List.indexedMap declared bindings
-                , made.declarations
-                , made.functions
-                , [ "@compute @workgroup_size(" ++ String.fromInt Wgsl.workgroupSize ++ ")"
-                  , "fn main(@builtin(global_invocation_id) gid : vec3<u32>) {"
-                  ]
-                , main
-                , [ "}" ]
-                ]
-            )
+    lines
+        (List.concat
+            [ [ "// " ++ title
+              , metaStruct
+              ]
+            , List.indexedMap declared bindings
+            , written.declarations
+            , written.functions
+            , [ "@compute @workgroup_size(" ++ String.fromInt Wgsl.workgroupSize ++ ")"
+              , "fn main(@builtin(global_invocation_id) gid : vec3<u32>) {"
+              ]
+            , main
+            , [ "}" ]
+            ]
         )
         ++ "\n"
+
+
+{-| How a buffer is declared, by what the shader does with it.
+-}
+storage : Access -> String
+storage access =
+    case access of
+        Uniform ->
+            "uniform"
+
+        Read ->
+            "storage, read"
+
+        ReadWrite ->
+            "storage, read_write"
 
 
 
@@ -537,26 +595,3 @@ meta =
 slotsOf : Int -> (Int -> String) -> String
 slotsOf width each =
     String.join ", " (List.map each (List.range 0 (width - 1)))
-
-
-when : Bool -> List a -> List a
-when condition items =
-    if condition then
-        items
-
-    else
-        []
-
-
-unique : List Int -> List Int
-unique items =
-    List.foldl
-        (\item seen ->
-            if List.member item seen then
-                seen
-
-            else
-                item :: seen
-        )
-        []
-        items

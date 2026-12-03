@@ -28,7 +28,7 @@ const parts: [string, string[]][] = [
   ['umgeni: syntax tree to IR', elm('umgeni/src/Umgeni/Elaborate.elm', 'umgeni/src/Umgeni/Elaborate', 'umgeni/src/Umgeni/Meaning.elm', 'umgeni/src/Umgeni/Staged.elm', 'umgeni/src/Umgeni/Substitute.elm', 'umgeni/src/Umgeni/Substitute', 'umgeni/src/Umgeni/Shape.elm', 'umgeni/src/Umgeni/Data.elm', 'umgeni/src/Umgeni/Results.elm', 'umgeni/src/Umgeni/Ir.elm', 'umgeni/src/Umgeni/Ir')],
   ['umgeni: the interpreter, on numbers and on duals', elm('umgeni/src/Umgeni/Concrete.elm', 'umgeni/src/Umgeni/Dual.elm', 'umgeni/src/Umgeni/Run.elm')],
   ['umgeni: the passes', elm('umgeni/src/Umgeni/Pass')],
-  ['umgeni: IR to JavaScript', elm('umgeni/src/Umgeni/Js.elm', 'umgeni/src/Umgeni/CLike.elm', 'umgeni/src/Umgeni/Scalar.elm')],
+  ['umgeni: IR to JavaScript', elm('umgeni/src/Umgeni/Js.elm', 'umgeni/src/Umgeni/CLike.elm', 'umgeni/src/Umgeni/CLike', 'umgeni/src/Umgeni/Scalar.elm', 'umgeni/src/Umgeni/Lists.elm')],
   ['umgeni: IR to WebAssembly', elm('umgeni/src/Umgeni/Wasm.elm', 'umgeni/src/Umgeni/Wasm')],
   ['umgeni: IR to WGSL', elm('umgeni/src/Umgeni/Gpu')],
   ['umgeni: end to end, and the door', elm('umgeni/src/Umgeni/Compile.elm', 'umgeni/src/Main.elm')],

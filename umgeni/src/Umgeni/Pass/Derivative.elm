@@ -1,4 +1,4 @@
-module Umgeni.Pass.Derivative exposing (derivative)
+module Umgeni.Pass.Derivative exposing (Refusal, derivative)
 
 {-| A library as its own derivative.
 
@@ -57,42 +57,25 @@ process the host supplies (nobody knows its derivative).
 import Dict exposing (Dict)
 import Set exposing (Set)
 import Umgeni.Ir as Ir exposing (Kernel, Module, Process(..), ScalarExpr(..), Stage(..), Stmt(..))
+import Umgeni.Lists exposing (each)
+
+
+{-| A process left out, and why.
+-}
+type alias Refusal =
+    { name : String
+    , reason : String
+    }
 
 
 {-| The module in n directions, and the processes left out of it. An error
 is a mistake in the compiler: IR that reads a local before binding it.
 -}
-derivative : Int -> Module -> Result String { ir : Module, unsupported : List ( String, String ) }
+derivative : Int -> Module -> Result String { ir : Module, unsupported : List Refusal }
 derivative n m =
-    let
-        host =
-            Set.fromList (List.map .name m.host)
-
-        ofProcess process =
-            case process of
-                KernelProcess k ->
-                    Result.map (\derived -> Has (KernelProcess derived)) (kernel n k)
-
-                PipelineProcess p ->
-                    case stages n host p.stages of
-                        Ok derived ->
-                            Ok (Has (PipelineProcess { p | stages = derived }))
-
-                        Err reason ->
-                            Ok (HasNone (Ir.processName process) reason)
-
-                FusedProcess _ ->
-                    Ok (HasNone (Ir.processName process) "the derivative is taken before fusion")
-    in
-    each ofProcess m.processes
-        |> Result.map
-            (\taken ->
-                let
-                    ( processes, unsupported ) =
-                        dropUnmade (List.filterMap made taken) (List.filterMap refused taken)
-                in
-                { ir = { m | processes = processes, host = [] }, unsupported = unsupported }
-            )
+    each (process n (Set.fromList (List.map .name m.host))) m.processes
+        |> Result.map (\taken -> dropUnmade { processes = List.filterMap made taken, unsupported = List.filterMap refused taken })
+        |> Result.map (\derived -> { ir = { m | processes = derived.processes, host = [] }, unsupported = derived.unsupported })
 
 
 {-| A process's derivative, or the name of one that has none and why.
@@ -102,42 +85,68 @@ type Taken
     | HasNone String String
 
 
+process : Int -> Set String -> Process -> Result String Taken
+process n host p =
+    case p of
+        KernelProcess k ->
+            Result.map (\derived -> Has (KernelProcess derived)) (kernel n k)
+
+        PipelineProcess pipeline ->
+            case stages n host pipeline.stages of
+                Ok derived ->
+                    Ok (Has (PipelineProcess { pipeline | stages = derived }))
+
+                Err reason ->
+                    Ok (HasNone pipeline.name reason)
+
+        FusedProcess fused ->
+            Ok (HasNone fused.name "the derivative is taken before fusion")
+
+
 made : Taken -> Maybe Process
 made taken =
     case taken of
-        Has process ->
-            Just process
+        Has p ->
+            Just p
 
         HasNone _ _ ->
             Nothing
 
 
-refused : Taken -> Maybe ( String, String )
+refused : Taken -> Maybe Refusal
 refused taken =
     case taken of
         Has _ ->
             Nothing
 
         HasNone name reason ->
-            Just ( name, "no derivative: " ++ reason )
+            Just { name = name, reason = "no derivative: " ++ reason }
+
+
+{-| The processes that have derivatives, and those that have none.
+-}
+type alias Derived =
+    { processes : List Process
+    , unsupported : List Refusal
+    }
 
 
 {-| A pipeline is only as good as its stages: one that names a process
 with no derivative has none either, and so on outward until nothing more
 goes.
 -}
-dropUnmade : List Process -> List ( String, String ) -> ( List Process, List ( String, String ) )
-dropUnmade processes unsupported =
+dropUnmade : Derived -> Derived
+dropUnmade { processes, unsupported } =
     let
         have =
             Set.fromList (List.map Ir.processName processes)
 
-        missing process =
-            case process of
-                PipelineProcess p ->
-                    List.filter (\name -> not (Set.member name have)) (stageNames p.stages)
+        missing p =
+            case p of
+                PipelineProcess pipeline ->
+                    List.filter (\name -> not (Set.member name have)) (stageNames pipeline.stages)
                         |> List.head
-                        |> Maybe.map (\name -> ( p.name, "no derivative: it uses '" ++ name ++ "', which has none" ))
+                        |> Maybe.map (\name -> { name = pipeline.name, reason = "no derivative: it uses '" ++ name ++ "', which has none" })
 
                 _ ->
                     Nothing
@@ -146,10 +155,13 @@ dropUnmade processes unsupported =
             List.filterMap missing processes
     in
     if List.isEmpty gone then
-        ( processes, unsupported )
+        { processes = processes, unsupported = unsupported }
 
     else
-        dropUnmade (List.filter (\p -> missing p == Nothing) processes) (unsupported ++ gone)
+        dropUnmade
+            { processes = List.filter (\p -> missing p == Nothing) processes
+            , unsupported = unsupported ++ gone
+            }
 
 
 stageNames : List Stage -> List String
@@ -290,11 +302,22 @@ branch of an `if` is not known after it.
 -}
 block : Taking -> Bound -> List Stmt -> Result String (List Stmt)
 block taking outer stmts =
-    List.foldl
-        (\st so -> Result.andThen (\( done, bound ) -> statement taking bound st |> Result.map (\( new, next ) -> ( List.reverse new ++ done, next ))) so)
-        (Ok ( [], outer ))
-        stmts
-        |> Result.map (Tuple.first >> List.reverse)
+    List.foldl (\st so -> Result.andThen (next taking st) so) (Ok { latestFirst = [], bound = outer }) stmts
+        |> Result.map (\written -> List.reverse written.latestFirst)
+
+
+{-| A block as far as it is written, and what is bound by then.
+-}
+type alias Written =
+    { latestFirst : List Stmt
+    , bound : Bound
+    }
+
+
+next : Taking -> Stmt -> Written -> Result String Written
+next taking st so =
+    statement taking so.bound st
+        |> Result.map (\( new, bound ) -> { latestFirst = List.reverse new ++ so.latestFirst, bound = bound })
 
 
 {-| What a statement becomes, and what is bound after it.
@@ -307,34 +330,7 @@ statement taking bound st =
     in
     case st of
         Let name e ->
-            dual taking bound e
-                |> Result.map
-                    (\x ->
-                        let
-                            -- what does not move, and never will, needs no local to say so
-                            still dx =
-                                isZero dx && not (Set.member name taking.written)
-
-                            moves =
-                                List.indexedMap Tuple.pair x.d
-                        in
-                        ( Let name x.v :: List.filterMap (\( j, dx ) -> when (not (still dx)) (Let (moving name j) dx)) moves
-                        , Dict.insert name
-                            { v = Local name
-                            , d =
-                                List.map
-                                    (\( j, dx ) ->
-                                        if still dx then
-                                            zero
-
-                                        else
-                                            Local (moving name j)
-                                    )
-                                    moves
-                            }
-                            bound
-                        )
-                    )
+            Result.map (bind taking bound name) (dual taking bound e)
 
         Assign name e ->
             -- the derivatives first: they read the value as it was
@@ -360,6 +356,30 @@ statement taking bound st =
         Forward _ ->
             -- a mid-stream ⇒ is compiled away before a kernel is done
             Ok (unchanged [ st ])
+
+
+{-| `let x = e`: the value, then a `let` for each of its derivatives. One
+that does not move, and never will, needs no local to say so.
+-}
+bind : Taking -> Bound -> String -> Dual -> ( List Stmt, Bound )
+bind taking bound name x =
+    let
+        still dx =
+            isZero dx && not (Set.member name taking.written)
+
+        directions =
+            List.indexedMap (\j dx -> { local = moving name j, moves = not (still dx), by = dx }) x.d
+
+        derivativeOf direction =
+            if direction.moves then
+                Local direction.local
+
+            else
+                zero
+    in
+    ( Let name x.v :: List.map (\direction -> Let direction.local direction.by) (List.filter .moves directions)
+    , Dict.insert name { v = Local name, d = List.map derivativeOf directions } bound
+    )
 
 
 {-| The local that holds how `name` moves along direction j.
@@ -565,24 +585,3 @@ div x y =
 
     else
         Bin "div" x y
-
-
-
--- HELPERS
-
-
-{-| Each item's result in order, or the first reason there is none.
--}
-each : (a -> Result e b) -> List a -> Result e (List b)
-each f items =
-    List.foldl (\item so -> Result.andThen (\done -> Result.map (\result -> result :: done) (f item)) so) (Ok []) items
-        |> Result.map List.reverse
-
-
-when : Bool -> a -> Maybe a
-when condition item =
-    if condition then
-        Just item
-
-    else
-        Nothing

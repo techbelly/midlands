@@ -28,6 +28,7 @@ it is read.
 
 import Dict exposing (Dict)
 import Umgeni.Ir as Ir exposing (Module, ScalarExpr(..), Stmt(..))
+import Umgeni.Lists exposing (mapThrough)
 
 
 share : Module -> Module
@@ -38,11 +39,11 @@ share =
 shareRegion : List Stmt -> List Stmt
 shareRegion stmts =
     let
-        ( counts, _ ) =
-            countStmts stmts ( Dict.empty, unassigned )
+        counted =
+            countStmts stmts { counts = Dict.empty, marks = unassigned }
 
         ( shared, _ ) =
-            nameStmts counts stmts { fresh = firstFree stmts, scopes = [ Dict.empty ], marks = unassigned }
+            nameStmts counted.counts stmts { fresh = firstFree stmts, scopes = [ Dict.empty ], marks = unassigned, pending = [] }
     in
     putBackSingleReads shared
 
@@ -136,26 +137,35 @@ type alias Counts =
     Dict String Int
 
 
-countStmts : List Stmt -> ( Counts, Marks ) -> ( Counts, Marks )
+{-| The counts so far, and the marks as they stand where the count has got
+to.
+-}
+type alias Counting =
+    { counts : Counts
+    , marks : Marks
+    }
+
+
+countStmts : List Stmt -> Counting -> Counting
 countStmts stmts start =
-    List.foldl
-        (\st ( counts, marks ) ->
-            let
-                own =
-                    List.foldl (\e -> countExpr (keyed marks e)) counts (Ir.stmtExprs st)
+    List.foldl countStmt start stmts
 
-                ( inside, marked ) =
-                    case st of
-                        If _ then_ else_ ->
-                            countStmts else_ (countStmts then_ ( own, marks ))
 
-                        _ ->
-                            ( own, marks )
-            in
-            ( inside, after st marked )
-        )
-        start
-        stmts
+countStmt : Stmt -> Counting -> Counting
+countStmt st counting =
+    let
+        withItsOwn =
+            { counting | counts = List.foldl (\e -> countExpr (keyed counting.marks e)) counting.counts (Ir.stmtExprs st) }
+
+        withItsBranches =
+            case st of
+                If _ then_ else_ ->
+                    countStmts else_ (countStmts then_ withItsOwn)
+
+                _ ->
+                    withItsOwn
+    in
+    { withItsBranches | marks = after st withItsBranches.marks }
 
 
 countExpr : Keyed -> Counts -> Counts
@@ -176,21 +186,14 @@ type alias Naming =
     { fresh : Int -- the number of the next name
     , scopes : List (Dict String String) -- what has a name already, by key: this block's first, then each block around it
     , marks : Marks
+    , pending : List Stmt -- the `let`s made for the statement in hand, latest first: they go before it
     }
 
 
 nameStmts : Counts -> List Stmt -> Naming -> ( List Stmt, Naming )
 nameStmts counts stmts start =
-    List.foldl
-        (\st ( done, naming ) ->
-            let
-                ( made, next ) =
-                    nameStmt counts st naming
-            in
-            ( done ++ made, { next | marks = after st next.marks } )
-        )
-        ( [], start )
-        stmts
+    mapThrough (nameStmt counts) stmts start
+        |> Tuple.mapFirst List.concat
 
 
 {-| A statement with its expressions rewritten, after the `let`s they
@@ -199,88 +202,110 @@ needed.
 nameStmt : Counts -> Stmt -> Naming -> ( List Stmt, Naming )
 nameStmt counts st naming =
     let
-        one e make =
-            let
-                ( e2, ( next, lets ) ) =
-                    nameExpr counts (keyed naming.marks e) ( naming, [] )
-            in
-            ( List.reverse lets ++ [ make e2 ], next )
+        ( rewritten, withLets ) =
+            rewrite counts st naming
+    in
+    ( List.reverse withLets.pending ++ [ rewritten ]
+    , { withLets | pending = [], marks = after st withLets.marks }
+    )
 
-        several values make =
-            let
-                ( values2, ( next, lets ) ) =
-                    mapThrough (\e -> nameExpr counts (keyed naming.marks e)) values ( naming, [] )
-            in
-            ( List.reverse lets ++ [ make values2 ], next )
+
+{-| A statement with its expressions rewritten, the `let`s they need left
+pending. What an `if`'s branches name is theirs alone, and is forgotten
+after it.
+-}
+rewrite : Counts -> Stmt -> Naming -> ( Stmt, Naming )
+rewrite counts st naming =
+    let
+        name e =
+            nameExpr counts (keyed naming.marks e)
+
+        one make e =
+            Tuple.mapFirst make (name e naming)
+
+        several make values =
+            Tuple.mapFirst make (mapThrough name values naming)
     in
     case st of
-        Let name e ->
-            one e (Let name)
+        Let local e ->
+            one (Let local) e
 
-        Assign name e ->
-            one e (Assign name)
+        Assign local e ->
+            one (Assign local) e
 
         SetState index e ->
-            one e (SetState index)
+            one (SetState index) e
 
         Emit values ->
-            several values Emit
+            several Emit values
 
         Feed values ->
-            several values Feed
+            several Feed values
 
         TailFeed values ->
-            several values TailFeed
+            several TailFeed values
 
         Forward _ ->
-            ( [ st ], naming )
+            ( st, naming )
 
         If cond then_ else_ ->
             let
-                ( cond2, ( n1, lets ) ) =
-                    nameExpr counts (keyed naming.marks cond) ( naming, [] )
+                ( newCond, atIf ) =
+                    name cond naming
 
-                ( then2, n2 ) =
-                    nameStmts counts then_ { n1 | scopes = Dict.empty :: n1.scopes }
+                ( newThen, afterThen ) =
+                    nameStmts counts then_ { atIf | pending = [], scopes = Dict.empty :: atIf.scopes }
 
-                ( else2, n3 ) =
-                    nameStmts counts else_ { n2 | scopes = Dict.empty :: n1.scopes }
+                ( newElse, afterElse ) =
+                    nameStmts counts else_ { afterThen | scopes = Dict.empty :: atIf.scopes }
             in
-            ( List.reverse lets ++ [ If cond2 then2 else2 ], { n3 | scopes = n1.scopes } )
+            ( If newCond newThen newElse, { afterElse | pending = atIf.pending, scopes = atIf.scopes } )
 
 
 {-| An expression with what repeats in it named. The `let`s it needs are
-gathered, latest first, to go before its statement.
+left pending.
 -}
-nameExpr : Counts -> Keyed -> ( Naming, List Stmt ) -> ( ScalarExpr, ( Naming, List Stmt ) )
-nameExpr counts (Keyed key e parts) ( naming, lets ) =
+nameExpr : Counts -> Keyed -> Naming -> ( ScalarExpr, Naming )
+nameExpr counts (Keyed key e parts) naming =
     if List.isEmpty parts then
-        ( e, ( naming, lets ) )
+        ( e, naming )
 
     else
         case named key naming.scopes of
             Just name ->
-                ( Local name, ( naming, lets ) )
+                ( Local name, naming )
 
             Nothing ->
                 let
-                    ( parts2, ( n1, lets1 ) ) =
-                        mapThrough (nameExpr counts) parts ( naming, lets )
+                    ( newParts, afterParts ) =
+                        mapThrough (nameExpr counts) parts naming
 
                     rewritten =
-                        withOperands e parts2
+                        withOperands e newParts
                 in
                 if Maybe.withDefault 0 (Dict.get key counts) >= 2 then
-                    let
-                        name =
-                            "#cse" ++ String.fromInt n1.fresh
-                    in
-                    ( Local name
-                    , ( { n1 | fresh = n1.fresh + 1, scopes = remember key name n1.scopes }, Let name rewritten :: lets1 )
-                    )
+                    letFor key rewritten afterParts
 
                 else
-                    ( rewritten, ( n1, lets1 ) )
+                    ( rewritten, afterParts )
+
+
+{-| A new `let` for an expression, which is known by its key from here to
+the end of the block.
+-}
+letFor : String -> ScalarExpr -> Naming -> ( ScalarExpr, Naming )
+letFor key e naming =
+    let
+        name =
+            "#cse" ++ String.fromInt naming.fresh
+    in
+    ( Local name
+    , { naming
+        | fresh = naming.fresh + 1
+        , scopes = remember key name naming.scopes
+        , pending = Let name e :: naming.pending
+      }
+    )
 
 
 named : String -> List (Dict String String) -> Maybe String
@@ -333,44 +358,52 @@ isShared name =
 
 putBackSingleReads : List Stmt -> List Stmt
 putBackSingleReads stmts =
-    let
-        reads =
-            Ir.localReads stmts
+    Tuple.first (putBack (Ir.localReads stmts) stmts Dict.empty)
 
-        putBack list start =
-            List.foldl
-                (\st ( done, taken ) ->
-                    case st of
-                        Let name e ->
-                            if isShared name && Dict.get name reads == Just 1 then
-                                ( done, Dict.insert name (fill taken e) taken )
 
-                            else
-                                ( done ++ [ Let name (fill taken e) ], taken )
+{-| The `let`s taken away so far, each with what it was bound to.
+-}
+type alias Taken =
+    Dict String ScalarExpr
 
-                        If cond then_ else_ ->
-                            let
-                                ( then2, t1 ) =
-                                    putBack then_ taken
 
-                                ( else2, t2 ) =
-                                    putBack else_ t1
-                            in
-                            ( done ++ [ If (fill taken cond) then2 else2 ], t2 )
+putBack : Dict String Int -> List Stmt -> Taken -> ( List Stmt, Taken )
+putBack reads stmts taken =
+    mapThrough (putBackIn reads) stmts taken
+        |> Tuple.mapFirst List.concat
 
-                        _ ->
-                            ( done ++ Ir.mapStmts (fill taken) [ st ], taken )
-                )
-                ( [], start )
-                list
-    in
-    Tuple.first (putBack stmts Dict.empty)
+
+{-| A statement with what was taken away written back into it; or nothing,
+for a shared `let` read once, which is taken away itself.
+-}
+putBackIn : Dict String Int -> Stmt -> Taken -> ( List Stmt, Taken )
+putBackIn reads st taken =
+    case st of
+        Let name e ->
+            if isShared name && Dict.get name reads == Just 1 then
+                ( [], Dict.insert name (fill taken e) taken )
+
+            else
+                ( [ Let name (fill taken e) ], taken )
+
+        If cond then_ else_ ->
+            let
+                ( newThen, afterThen ) =
+                    putBack reads then_ taken
+
+                ( newElse, afterElse ) =
+                    putBack reads else_ afterThen
+            in
+            ( [ If (fill taken cond) newThen newElse ], afterElse )
+
+        _ ->
+            ( Ir.mapStmts (fill taken) [ st ], taken )
 
 
 {-| An expression with each `let` that was taken away written out where it
 was read.
 -}
-fill : Dict String ScalarExpr -> ScalarExpr -> ScalarExpr
+fill : Taken -> ScalarExpr -> ScalarExpr
 fill taken e =
     case e of
         Local name ->
@@ -382,23 +415,6 @@ fill taken e =
 
 
 -- HELPERS
-
-
-{-| Each item rewritten in order, each seeing what the one before left.
--}
-mapThrough : (a -> s -> ( b, s )) -> List a -> s -> ( List b, s )
-mapThrough f items start =
-    List.foldl
-        (\item ( done, state ) ->
-            let
-                ( made, next ) =
-                    f item state
-            in
-            ( made :: done, next )
-        )
-        ( [], start )
-        items
-        |> Tuple.mapFirst List.reverse
 
 
 withOperands : ScalarExpr -> List ScalarExpr -> ScalarExpr

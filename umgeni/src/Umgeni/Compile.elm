@@ -21,7 +21,7 @@ import Nile.Parse
 import Umgeni.Elaborate as Elaborate
 import Umgeni.Ir as Ir
 import Umgeni.Js as Js
-import Umgeni.Pass.Derivative as Derivative
+import Umgeni.Pass.Derivative as Derivative exposing (Refusal)
 import Umgeni.Pass.Fold as Fold
 import Umgeni.Pass.Fuse as Fuse
 import Umgeni.Pass.Prune as Prune
@@ -64,7 +64,7 @@ defaults =
 -}
 type alias Library =
     { ir : Ir.Module
-    , unsupported : List ( String, String ) -- processes that did not compile, and why
+    , unsupported : List Refusal -- processes that did not compile, and why
     , templates : List String -- processes with process-typed parameters: instantiated where they are used
     , modules : List Nile.Ast.Module -- a syntax tree for each source
     }
@@ -75,7 +75,7 @@ type alias Library =
 type alias Compiled =
     { source : String
     , ir : Ir.Module
-    , unsupported : List ( String, String )
+    , unsupported : List Refusal
     , templates : List String
     , modules : List Nile.Ast.Module
     }
@@ -88,52 +88,64 @@ type alias Compiled =
 library : Options -> Elaborate.Sources -> List String -> Result String Library
 library options equations sources =
     Nile.Parse.parseProgram sources
-        |> Result.andThen
-            (\modules ->
-                Elaborate.elaborate equations modules
-                    |> Result.andThen
-                        (\elaborated ->
-                            asked options elaborated.ir
-                                |> Result.map
-                                    (\derived ->
-                                        { ir = passes options derived.ir
-                                        , unsupported = elaborated.unsupported ++ derived.unsupported
-                                        , templates = elaborated.templates
-                                        , modules = modules
-                                        }
-                                    )
-                        )
-            )
+        |> Result.andThen (elaborate equations)
+        |> Result.andThen (derivativeIfAsked options)
+        |> Result.map (\made -> { made | ir = passes options made.ir })
 
 
 compile : Options -> Elaborate.Sources -> List String -> Result String Compiled
 compile options equations sources =
     library options equations sources
-        |> Result.andThen
-            (\made ->
-                Js.generate { wasm = options.target == WebAssembly, boolCond = options.boolCond, countOps = options.countOps } made.ir
-                    |> Result.map
-                        (\source ->
-                            { source = source
-                            , ir = made.ir
-                            , unsupported = made.unsupported
-                            , templates = made.templates
-                            , modules = made.modules
-                            }
-                        )
-            )
+        |> Result.andThen (withJavaScript options)
+
+
+{-| The syntax trees as IR, by the equations, before any pass.
+-}
+elaborate : Elaborate.Sources -> List Nile.Ast.Module -> Result String Library
+elaborate equations modules =
+    let
+        refusal ( name, reason ) =
+            { name = name, reason = reason }
+
+        asLibrary outcome =
+            { ir = outcome.ir
+            , unsupported = List.map refusal outcome.unsupported
+            , templates = outcome.templates
+            , modules = modules
+            }
+    in
+    Result.map asLibrary (Elaborate.elaborate equations modules)
 
 
 {-| The library asked for: itself, or its derivative in so many directions,
-with the processes that have none.
+without the processes that have none.
 -}
-asked : Options -> Ir.Module -> Result String { ir : Ir.Module, unsupported : List ( String, String ) }
-asked options ir =
+derivativeIfAsked : Options -> Library -> Result String Library
+derivativeIfAsked options made =
+    let
+        itsDerivative derived =
+            { made | ir = derived.ir, unsupported = made.unsupported ++ derived.unsupported }
+    in
     if options.directions > 0 then
-        Derivative.derivative options.directions ir
+        Result.map itsDerivative (Derivative.derivative options.directions made.ir)
 
     else
-        Ok { ir = ir, unsupported = [] }
+        Ok made
+
+
+withJavaScript : Options -> Library -> Result String Compiled
+withJavaScript options made =
+    let
+        compiled source =
+            { source = source
+            , ir = made.ir
+            , unsupported = made.unsupported
+            , templates = made.templates
+            , modules = made.modules
+            }
+    in
+    Js.generate { wasm = options.target == WebAssembly, boolCond = options.boolCond, countOps = options.countOps } made.ir
+        |> Result.map compiled
 
 
 {-| In this order. Fusion first, since it is the only pass that moves

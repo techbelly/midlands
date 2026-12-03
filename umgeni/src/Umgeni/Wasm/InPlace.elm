@@ -2,8 +2,8 @@ module Umgeni.Wasm.InPlace exposing (Reduction, reduce, reverse, sort)
 
 {-| The stages that need the whole stream, each done where the stream
 lies: a buffer of tokens in memory, from `base` up to `top`, every token
-`wb` bytes. These three functions are written by hand, instruction by
-instruction; nothing in them comes from Nile but a ReduceBy's operators.
+`tokenBytes` bytes. These three functions are written by hand, instruction
+by instruction; nothing in them comes from Nile but a ReduceBy's operators.
 
 Each does to the buffer exactly what the JavaScript runtime does to an
 array of tokens, so the two back ends give the same stream to the last
@@ -16,8 +16,30 @@ import Umgeni.Wasm.Binary exposing (..)
 import Umgeni.Wasm.Expression as Expression
 
 
-{-| sort(base, top, wb, keyOff): the tokens put in order of the f64 at
-`keyOff`, those with equal keys staying in the order they came.
+{-| What sort and reverse are called with first: where the buffer starts,
+where it ends, and how many bytes a token is.
+-}
+base : Local
+base =
+    Arg 0
+
+
+top : Local
+top =
+    Arg 1
+
+
+tokenBytes : Local
+tokenBytes =
+    Arg 2
+
+
+
+-- SORT
+
+
+{-| sort(base, top, tokenBytes, keyOffset): the tokens put in order of the
+f64 at `keyOffset`, those with equal keys staying in the order they came.
 
 It is a radix sort. A key's 64 bits are first made to order as whole
 numbers do (-0 counted as 0; a negative number's bits flipped, a positive
@@ -34,147 +56,288 @@ copy of the tokens) it takes above the heap, growing memory if it must
 -}
 sort : { heap : Int, ensure : Int } -> Function
 sort { heap, ensure } =
-    let
-        ( base, top ) =
-            ( Arg 0, Arg 1 )
-
-        ( wb, keyOff ) =
-            ( Arg 2, Arg 3 )
-
-        ( n, keys, copy ) =
-            ( ByName "n", ByName "keys", ByName "copy" )
-
-        ( idxA, idxB, counts ) =
-            ( ByName "idxA", ByName "idxB", ByName "counts" )
-
-        ( i, d ) =
-            ( ByName "i", ByName "d" )
-
-        ( c, t ) =
-            ( ByName "c", ByName "t" )
-
-        ( bits, vary, first ) =
-            ( ByName "bits", ByName "vary", ByName "first" )
-
-        -- where item `index` of a list is, each item two to the `shift` bytes
-        at list index shift =
-            Seq [ get list, Seq index, shiftLeft shift, i32Add ]
-
-        -- of the key at the address on the stack, the byte this pass goes by
-        digit =
-            Seq [ loadI64 0, get d, i64ExtendI32U, i64ShrU, i64 0xFF, i64And, i32WrapI64 ]
-
-        each =
-            forRange i (i32 0) (get n) (i32 1)
-    in
     { params = [ I32, I32, I32, I32 ]
     , results = []
     , locals =
-        [ ( n, I32 ), ( keys, I32 ), ( idxA, I32 ), ( idxB, I32 ), ( counts, I32 ), ( copy, I32 ) ]
-            ++ [ ( i, I32 ), ( d, I32 ), ( c, I32 ), ( t, I32 ), ( bits, I64 ), ( vary, I64 ), ( first, I64 ) ]
+        [ ( count, I32 ), ( keys, I32 ), ( order, I32 ), ( nextOrder, I32 ), ( counts, I32 ), ( copy, I32 ) ]
+            ++ [ ( index, I32 ), ( shift, I32 ), ( borrowed, I32 ), ( alsoBorrowed, I32 ), ( bits, I64 ), ( vary, I64 ), ( first, I64 ) ]
     , code =
-        [ Seq [ get top, get base, i32Sub, get wb, i32DivU, set n ]
-
-        -- room above the heap: keys u64[n], idxA i32[n], idxB i32[n], counts i32[256], a copy of the tokens
-        , Seq [ globalGet heap, set keys ]
-        , Seq [ at keys [ get n ] 3, set idxA ]
-        , Seq [ at idxA [ get n ] 2, set idxB ]
-        , Seq [ at idxB [ get n ] 2, set counts ]
-        , Seq [ get counts, i32 1024, i32Add, set copy ]
-        , Seq [ get copy, get top, i32Add, get base, i32Sub, globalGet heap, i32Sub, call ensure ]
-
-        -- each token's key, made to order as a whole number, and its own number;
-        -- `vary` gathers the bits in which any two keys differ
-        , Seq [ i64 0, set vary, i64 0, set first ]
-        , each
-            [ Seq [ get base, get i, get wb, i32Mul, i32Add, get keyOff, i32Add, loadF64 0, f64 0, f64Add, i64ReinterpretF64, set bits ]
-            , ifValue I64 [ get bits, i64 0, i64LtS ] [ get bits, i64 (negate 1), i64Xor ] [ get bits, i64 (negate (2 ^ 63)), i64Xor ]
-            , set bits
-            , ifThen [ get i, i32Eqz ] [ get bits, set first ]
-            , Seq [ get vary, get bits, get first, i64Xor, i64Or, set vary ]
-            , Seq [ at keys [ get i ] 3, get bits, storeI64 0 ]
-            , Seq [ at idxA [ get i ] 2, get i, storeI32 0 ]
-            ]
+        [ Seq [ get top, get base, i32Sub, get tokenBytes, i32DivU, set count ]
+        , roomAboveHeap heap ensure
+        , keysThatOrder
         , Seq [ get copy, get base, get top, get base, i32Sub, memoryCopy ]
-
-        -- eight passes, the low byte first
-        , forRange d
-            (i32 0)
-            (i32 64)
-            (i32 8)
-            [ block
-            , ifThen [ get vary, get d, i64ExtendI32U, i64ShrU, i64 0xFF, i64And, i64Eqz ] [ br 1 ]
-
-            -- how many keys have each value of the byte
-            , Seq [ get counts, i32 0, i32 1024, memoryFill ]
-            , each
-                [ Seq [ at keys [ at idxA [ get i ] 2, loadI32 0 ] 3, digit, shiftLeft 2, get counts, i32Add, set c ]
-                , Seq [ get c, get c, loadI32 0, i32 1, i32Add, storeI32 0 ]
-                ]
-
-            -- so, for each value, how many keys have a smaller: where its first goes
-            , Seq [ i32 0, set t ]
-            , forRange c
-                (i32 0)
-                (i32 256)
-                (i32 1)
-                [ Seq [ at counts [ get c ] 2, tee i, loadI32 0, get i, get t, storeI32 0, get t, i32Add, set t ] ]
-
-            -- each to its place, in the order they stand: equal keys keep their order
-            , each
-                [ Seq [ at idxA [ get i ] 2, loadI32 0, set c ]
-                , Seq [ at keys [ get c ] 3, digit, shiftLeft 2, get counts, i32Add, set t ]
-                , Seq [ at idxB [ get t, loadI32 0 ] 2, get c, storeI32 0 ]
-                , Seq [ get t, get t, loadI32 0, i32 1, i32Add, storeI32 0 ]
-                ]
-            , Seq [ get idxA, get idxB, set idxA, set idxB ]
-            , end
-            ]
-
-        -- the tokens themselves, each from the copy to where it now belongs
-        , each
-            [ Seq [ get base, get i, get wb, i32Mul, i32Add ]
-            , Seq [ get copy, at idxA [ get i ] 2, loadI32 0, get wb, i32Mul, i32Add ]
-            , Seq [ get wb, memoryCopy ]
-            ]
+        , forRange shift (i32 0) (i32 64) (i32 8) passByOneByte
+        , tokensIntoOrder
         ]
     }
 
 
-{-| reverse(base, top, wb): the first token changed places with the last,
-the second with the last but one, and so on to the middle, eight bytes at
-a time.
+{-| Room above the heap: a u64 key for each token, the two lists of the
+tokens' numbers (an i32 each), 256 counts (an i32 each), and a copy of the
+tokens.
+-}
+roomAboveHeap : Int -> Int -> Code
+roomAboveHeap heap ensure =
+    Seq
+        [ Seq [ globalGet heap, set keys ]
+        , Seq [ u64At keys [ get count ], set order ]
+        , Seq [ i32At order [ get count ], set nextOrder ]
+        , Seq [ i32At nextOrder [ get count ], set counts ]
+        , Seq [ get counts, i32 1024, i32Add, set copy ]
+        , Seq [ get copy, get top, i32Add, get base, i32Sub, globalGet heap, i32Sub, call ensure ]
+        ]
+
+
+{-| Each token's key, made to order as a whole number does, and the tokens'
+numbers as they stand. `vary` gathers the bits in which any two keys
+differ.
+-}
+keysThatOrder : Code
+keysThatOrder =
+    Seq
+        [ Seq [ i64 0, set vary, i64 0, set first ]
+        , eachToken
+            [ Seq [ get base, get index, get tokenBytes, i32Mul, i32Add, get keyOffset, i32Add, loadF64 0, f64 0, f64Add, i64ReinterpretF64, set bits ]
+            , ifValue I64 [ get bits, i64 0, i64LtS ] [ get bits, i64 (negate 1), i64Xor ] [ get bits, i64 (negate (2 ^ 63)), i64Xor ]
+            , set bits
+            , ifThen [ get index, i32Eqz ] [ get bits, set first ]
+            , Seq [ get vary, get bits, get first, i64Xor, i64Or, set vary ]
+            , Seq [ u64At keys [ get index ], get bits, storeI64 0 ]
+            , Seq [ i32At order [ get index ], get index, storeI32 0 ]
+            ]
+        ]
+
+
+{-| One pass, by the byte of the keys that is `shift` bits up: the tokens'
+numbers from `order` into `nextOrder` by that byte, and the two lists
+changed over. Nothing, if no two keys differ in the byte.
+-}
+passByOneByte : List Code
+passByOneByte =
+    [ block
+    , ifThen [ get vary, thisByte, i64Eqz ] [ br 1 ]
+    , countEachValue
+    , countsToPlaces
+    , eachToItsPlace
+    , Seq [ get order, get nextOrder, set order, set nextOrder ]
+    , end
+    ]
+
+
+{-| How many keys have each value of the byte.
+-}
+countEachValue : Code
+countEachValue =
+    let
+        itsCount =
+            borrowed
+    in
+    Seq
+        [ Seq [ get counts, i32 0, i32 1024, memoryFill ]
+        , eachToken
+            [ Seq [ u64At keys [ i32At order [ get index ], loadI32 0 ], countForKey, set itsCount ]
+            , Seq [ get itsCount, get itsCount, loadI32 0, i32 1, i32Add, storeI32 0 ]
+            ]
+        ]
+
+
+{-| So, for each value, how many keys have a smaller: where the first key
+with that value goes. Each count gives way to the sum of those before it.
+-}
+countsToPlaces : Code
+countsToPlaces =
+    let
+        ( value, smaller, itsCount ) =
+            ( borrowed, alsoBorrowed, index )
+    in
+    Seq
+        [ Seq [ i32 0, set smaller ]
+        , forRange value
+            (i32 0)
+            (i32 256)
+            (i32 1)
+            [ Seq [ i32At counts [ get value ], tee itsCount, loadI32 0, get itsCount, get smaller, storeI32 0, get smaller, i32Add, set smaller ] ]
+        ]
+
+
+{-| Each token's number to its place in the other list, in the order they
+stand in this one: equal keys keep their order.
+-}
+eachToItsPlace : Code
+eachToItsPlace =
+    let
+        ( token, itsPlace ) =
+            ( borrowed, alsoBorrowed )
+    in
+    eachToken
+        [ Seq [ i32At order [ get index ], loadI32 0, set token ]
+        , Seq [ u64At keys [ get token ], countForKey, set itsPlace ]
+        , Seq [ i32At nextOrder [ get itsPlace, loadI32 0 ], get token, storeI32 0 ]
+        , Seq [ get itsPlace, get itsPlace, loadI32 0, i32 1, i32Add, storeI32 0 ]
+        ]
+
+
+{-| The tokens themselves, each from the copy to where it now belongs.
+-}
+tokensIntoOrder : Code
+tokensIntoOrder =
+    eachToken
+        [ Seq [ get base, get index, get tokenBytes, i32Mul, i32Add ]
+        , Seq [ get copy, i32At order [ get index ], loadI32 0, get tokenBytes, i32Mul, i32Add ]
+        , Seq [ get tokenBytes, memoryCopy ]
+        ]
+
+
+eachToken : List Code -> Code
+eachToken =
+    forRange index (i32 0) (get count) (i32 1)
+
+
+{-| Of the i64 on the stack, the byte this pass goes by.
+-}
+thisByte : Code
+thisByte =
+    Seq [ get shift, i64ExtendI32U, i64ShrU, i64 0xFF, i64And ]
+
+
+{-| Of the key whose address is on the stack, where the count for its byte
+is.
+-}
+countForKey : Code
+countForKey =
+    Seq [ loadI64 0, thisByte, i32WrapI64, shiftLeft 2, get counts, i32Add ]
+
+
+{-| Where an item of a list of u64s is, and of a list of i32s.
+-}
+u64At : Local -> List Code -> Code
+u64At list item =
+    Seq [ get list, Seq item, shiftLeft 3, i32Add ]
+
+
+i32At : Local -> List Code -> Code
+i32At list item =
+    Seq [ get list, Seq item, shiftLeft 2, i32Add ]
+
+
+{-| sort's fourth parameter, and its locals: how many tokens there are;
+where their keys are, the list of their numbers in the order so far, the
+list the pass in hand is filling, the counts, and the copy of the tokens;
+the token and the pass in hand; and the key being made.
+
+A function has few locals to spare, so two are borrowed by each piece of a
+pass in its turn, under the name it uses them by.
+
+-}
+keyOffset : Local
+keyOffset =
+    Arg 3
+
+
+count : Local
+count =
+    ByName "count"
+
+
+keys : Local
+keys =
+    ByName "keys"
+
+
+order : Local
+order =
+    ByName "order"
+
+
+nextOrder : Local
+nextOrder =
+    ByName "next order"
+
+
+counts : Local
+counts =
+    ByName "counts"
+
+
+copy : Local
+copy =
+    ByName "copy"
+
+
+index : Local
+index =
+    ByName "index"
+
+
+shift : Local
+shift =
+    ByName "shift"
+
+
+borrowed : Local
+borrowed =
+    ByName "borrowed"
+
+
+alsoBorrowed : Local
+alsoBorrowed =
+    ByName "also borrowed"
+
+
+bits : Local
+bits =
+    ByName "bits"
+
+
+vary : Local
+vary =
+    ByName "vary"
+
+
+first : Local
+first =
+    ByName "first"
+
+
+
+-- REVERSE
+
+
+{-| reverse(base, top, tokenBytes): the first token changed places with the
+last, the second with the last but one, and so on to the middle, eight
+bytes at a time.
 -}
 reverse : Function
 reverse =
     let
-        ( base, top, wb ) =
-            ( Arg 0, Arg 1, Arg 2 )
+        ( low, high ) =
+            ( ByName "low", ByName "high" )
 
-        ( a, b ) =
-            ( ByName "a", ByName "b" )
-
-        ( k, t ) =
-            ( ByName "k", ByName "t" )
+        ( offset, held ) =
+            ( ByName "offset", ByName "held" )
     in
     { params = [ I32, I32, I32 ]
     , results = []
-    , locals = [ ( a, I32 ), ( b, I32 ), ( k, I32 ), ( t, I64 ) ]
+    , locals = [ ( low, I32 ), ( high, I32 ), ( offset, I32 ), ( held, I64 ) ]
     , code =
-        [ Seq [ get base, set a, get top, get wb, i32Sub, set b ]
-        , loopWhile [ get a, get b, i32GeU ]
-            [ forRange k
+        [ Seq [ get base, set low, get top, get tokenBytes, i32Sub, set high ]
+        , loopWhile [ get low, get high, i32GeU ]
+            [ forRange offset
                 (i32 0)
-                (get wb)
+                (get tokenBytes)
                 (i32 8)
-                [ Seq [ get a, get k, i32Add, loadI64 0, set t ]
-                , Seq [ get a, get k, i32Add, get b, get k, i32Add, loadI64 0, storeI64 0 ]
-                , Seq [ get b, get k, i32Add, get t, storeI64 0 ]
+                [ Seq [ get low, get offset, i32Add, loadI64 0, set held ]
+                , Seq [ get low, get offset, i32Add, get high, get offset, i32Add, loadI64 0, storeI64 0 ]
+                , Seq [ get high, get offset, i32Add, get held, storeI64 0 ]
                 ]
-            , Seq [ get a, get wb, i32Add, set a, get b, get wb, i32Sub, set b ]
+            , Seq [ get low, get tokenBytes, i32Add, set low, get high, get tokenBytes, i32Sub, set high ]
             ]
         ]
     }
+
+
+
+-- REDUCE
 
 
 {-| A ReduceBy: how wide its tokens are, the fields that are its keys, and
@@ -197,64 +360,67 @@ one written is merged into it, each reduced field by its operator; any
 other is written after it, whole.
 -}
 reduce : Reduction -> { base : Int, top : Int } -> Function
-reduce { width, keys, fields } { base, top } =
+reduce reduction buffer =
     let
-        wb =
-            8 * width
+        tokenSize =
+            8 * reduction.width
 
-        ( rd, wr, k ) =
-            ( ByName "rd", ByName "wr", ByName "k" )
+        ( reading, writing, offset ) =
+            ( ByName "reading", ByName "writing", ByName "offset" )
 
-        ( has, same ) =
-            ( ByName "has", ByName "same" )
+        ( anyWritten, same ) =
+            ( ByName "any written", ByName "same" )
 
-        ( ra, rb ) =
-            ( ByName "ra", ByName "rb" )
+        ( soFar, newcomer ) =
+            ( ByName "so far", ByName "newcomer" )
 
-        slots =
+        operands =
             { param = Expression.nowhere.param
             , state = Expression.nowhere.state
             , input = Expression.nowhere.input
             , local =
                 \name ->
                     if name == "#ra" then
-                        ra
+                        soFar
 
                     else
-                        rb
+                        newcomer
             }
 
-        -- a number of the token last written
-        written offset =
-            Seq [ get wr, i32 wb, i32Sub, loadF64 offset ]
+        ofLastWritten field =
+            Seq [ get writing, i32 tokenSize, i32Sub, loadF64 (8 * field) ]
+
+        ofThisOne field =
+            Seq [ get reading, loadF64 (8 * field) ]
 
         sameKey key =
-            Seq [ ifValue I32 [ get same ] [ written (8 * key), get rd, loadF64 (8 * key), f64Eq ] [ i32 0 ], set same ]
+            Seq [ ifValue I32 [ get same ] [ ofLastWritten key, ofThisOne key, f64Eq ] [ i32 0 ], set same ]
 
         merge ( field, operator ) =
             Seq
-                [ Seq [ written (8 * field), set ra, get rd, loadF64 (8 * field), set rb ]
-                , Seq [ get wr, i32 wb, i32Sub, Expression.number slots operator, storeF64 (8 * field) ]
+                [ Seq [ ofLastWritten field, set soFar, ofThisOne field, set newcomer ]
+                , Seq [ get writing, i32 tokenSize, i32Sub, Expression.number operands operator, storeF64 (8 * field) ]
                 ]
+
+        writeWhole =
+            [ forRange offset (i32 0) (i32 tokenSize) (i32 8) [ get writing, get offset, i32Add, get reading, get offset, i32Add, loadI64 0, storeI64 0 ]
+            , Seq [ get writing, i32 tokenSize, i32Add, set writing, i32 1, set anyWritten ]
+            ]
     in
     { params = []
     , results = []
-    , locals = [ ( rd, I32 ), ( wr, I32 ), ( has, I32 ), ( same, I32 ), ( k, I32 ), ( ra, F64 ), ( rb, F64 ) ]
+    , locals = [ ( reading, I32 ), ( writing, I32 ), ( anyWritten, I32 ), ( same, I32 ), ( offset, I32 ), ( soFar, F64 ), ( newcomer, F64 ) ]
     , code =
-        [ Seq [ globalGet base, set wr, i32 0, set has ]
-        , forRange rd
-            (globalGet base)
-            (globalGet top)
-            (i32 wb)
+        [ Seq [ globalGet buffer.base, set writing, i32 0, set anyWritten ]
+        , forRange reading
+            (globalGet buffer.base)
+            (globalGet buffer.top)
+            (i32 tokenSize)
             [ -- same: a token has been written, and every key is its key
-              Seq [ get has, set same ]
-            , Seq (List.map sameKey keys)
-            , ifElse [ get same ]
-                (List.map merge fields)
-                [ forRange k (i32 0) (i32 wb) (i32 8) [ get wr, get k, i32Add, get rd, get k, i32Add, loadI64 0, storeI64 0 ]
-                , Seq [ get wr, i32 wb, i32Add, set wr, i32 1, set has ]
-                ]
+              Seq [ get anyWritten, set same ]
+            , Seq (List.map sameKey reduction.keys)
+            , ifElse [ get same ] (List.map merge reduction.fields) writeWhole
             ]
-        , Seq [ get wr, globalSet top ]
+        , Seq [ get writing, globalSet buffer.top ]
         ]
     }
