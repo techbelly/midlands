@@ -75,6 +75,35 @@ their conditions can be stacked under one head, as `sign` is.
 A definition with no parameters is a value, worked out once, when it is
 first wanted.
 
+### Headings
+
+```
+plus : Sum → Sum → Sum
+  num{value: 0} b = b
+  a num{value: 0} = a
+  a b             = add{left: a, right: b}
+```
+
+A line `name : …` with indented lines under it is a heading. Each line
+under it is an equation for `name`, written without the name. A line
+indented further than the first belongs to the equation above it. The
+heading ends at the next line that starts at the margin.
+
+What follows the colon says what `name` takes and gives, for the reader.
+mooi counts the arrows: `plus` here takes two things, and equations that
+take more or fewer are refused. It does not check the kinds.
+
+A heading may have parameters, written before the colon:
+
+```
+scaled (by : Number) : Sum → Number
+  num{value} = value * by
+  x{}        = by
+```
+
+`by` is the first argument of `scaled`, and every equation under the
+heading can use it without saying it.
+
 ### Patterns
 
 | pattern | fits |
@@ -112,6 +141,47 @@ There is no space between a node's name and its `{`.
 Loosest first, the operators bind in the order `;`, `|>`, `??`, `||`, `&&`,
 the comparisons, `++`, `+ -`, `* /`, with a function's application tighter
 than all of them. A comparison does not chain.
+
+### The language on the page
+
+The patterns so far name a node by its kind, `add{left, right}`, and the
+reader has to know that an `add` is what is written `a + b`. A file can
+instead say how its language is written, and then write it that way:
+
+```
+m, n ∈ Number
+a, b ∈ Sum
+
+Sum ::=
+  ⟦ n ⟧     = num{value: n}
+  ⟦ x ⟧     = x{}
+  ⟦ a + b ⟧ = add{left: a, right: b}
+  ⟦ a * b ⟧ = mul{left: a, right: b}
+
+eval : Sum → Reader → Answer
+  ⟦ n ⟧ d     = d.num n
+  ⟦ x ⟧ d     = d.x
+  ⟦ a + b ⟧ d = d.add (eval a d) (eval b d)
+  ⟦ a * b ⟧ d = d.mul (eval a d) (eval b d)
+```
+
+First the letters: `a, b ∈ Sum` says that `a` and `b` stand for a piece of
+the language of the kind `Sum`. `es ∈ Sum*` would be a letter for several.
+Then, under `Sum ::=`, the ways of writing a `Sum` with those letters, and
+the node each one is. Between the brackets a declared letter is a place
+for a piece, and everything else is itself.
+
+After that `⟦ … ⟧` can stand wherever its node could, as a pattern or as an
+expression. Any letter of the right kind may fill a place, a letter with a
+number after it (`a1`, `a2`) is that letter again, and a number may stand
+where a `Number` goes, so `⟦ 0 ⟧` fits a zero. Which way of writing is meant
+is told by the kinds: `⟦ n ⟧` and `⟦ x ⟧` differ because `n` is a letter for
+a Number and `x` is not a letter at all.
+
+[examples/notation/arithmetic.mooi](examples/notation/arithmetic.mooi) is
+the first example again, written like this.
+[What Nile means](../umgeni/meaning/nile.mooi) is written this way too, with
+Nile's own syntax set out in [syntax.mooi](../umgeni/meaning/syntax.mooi).
 
 ### Values
 
@@ -175,14 +245,17 @@ A tree is plain data: `{ kind: 'add', left: …, right: … }`.
 
 About 1,950 lines of Elm in [src/](src/) (`npm run sizes`):
 
-- [Mooi/Parse.elm](src/Mooi/Parse.elm) reads the text. [Mooi/Syntax.elm](src/Mooi/Syntax.elm) is what it reads it into.
+- [Mooi/Lex.elm](src/Mooi/Lex.elm) makes the text tokens. It is where a heading's equations are given their name.
+- [Mooi/Notation.elm](src/Mooi/Notation.elm) reads a file's letters and its ways of writing, and puts the node in place of each `⟦ … ⟧`. The parser and the evaluator never see a bracket.
+- [Mooi/Parse.elm](src/Mooi/Parse.elm) reads the tokens. [Mooi/Syntax.elm](src/Mooi/Syntax.elm) is what it reads them into.
 - [Mooi.elm](src/Mooi.elm) is the values and the evaluator: fitting patterns, trying equations in order, applying functions. Since a host's function may do something, evaluation carries the host's state along.
 - [Mooi/Prelude.elm](src/Mooi/Prelude.elm) is the functions every program has.
 - [Mooi/Json.elm](src/Mooi/Json.elm) turns values to and from JSON.
 
 [test/](test/) holds a program that uses the whole language, with what each
 call of it comes to, and runs the examples. [grammar.ohm](grammar.ohm) is the
-syntax written out as a grammar, which the parser follows.
+syntax written out as a grammar, which the parser follows. Headings and
+`⟦ … ⟧` are not in it: both are written out in full before the parser reads.
 
 ## The name
 

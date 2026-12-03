@@ -10,10 +10,10 @@ import { ask } from '../umgeni/umgeni.mjs';
 import type { ModuleIR } from './ir.js';
 import * as rt from './cpu/runtime.js';
 import type { Plan } from './gpu/plan.js';
-import { nileSource, pipelinesSource, sugarSource, valuesSource } from './equations/source.js';
+import { nileSource, pipelinesSource, sugarSource, syntaxSource, valuesSource } from './equations/source.js';
 
 // The equations that say what Nile means: the compiler reads them as text.
-const mooi = { values: valuesSource, nile: nileSource, sugar: sugarSource, pipelines: pipelinesSource };
+const mooi = { syntax: syntaxSource, values: valuesSource, nile: nileSource, sugar: sugarSource, pipelines: pipelinesSource };
 
 export interface CompileOptions {
   /** 'wasm': WebAssembly where the compiler can, JavaScript for the rest.

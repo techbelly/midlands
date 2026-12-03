@@ -274,7 +274,8 @@ texts =
     D.map2 Texts
         sources
         (D.field "mooi"
-            (D.map4 Umgeni.Elaborate.Sources
+            (D.map5 Umgeni.Elaborate.Sources
+                (D.field "syntax" D.string)
                 (D.field "values" D.string)
                 (D.field "nile" D.string)
                 (D.field "sugar" D.string)

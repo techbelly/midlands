@@ -47,20 +47,21 @@ type alias Loaded =
 
 
 {-| Each file of equations, given what it may ask of the program.
-pipelines.mooi works on values, so it has values.mooi with it.
+pipelines.mooi works on values, so it has values.mooi with it, and like
+nile.mooi it writes Nile as syntax.mooi says.
 -}
 load :
-    { values : String, nile : String, sugar : String, pipelines : String }
+    { syntax : String, values : String, nile : String, sugar : String, pipelines : String }
     -> Declared
     -> Result String Loaded
 load sources declared =
-    Staged.load { values = sources.values, nile = sources.nile } (Host.programInfo declared)
+    Staged.load { syntax = sources.syntax, values = sources.values, nile = sources.nile } (Host.programInfo declared)
         |> Result.andThen
             (\semantics ->
                 Result.map2
                     (\sugar pipelines -> { declared = declared, semantics = semantics, sugar = sugar, pipelines = pipelines })
                     (loadSugar sources.sugar)
-                    (Mooi.load (sources.values ++ "\n" ++ sources.pipelines) (Host.forPipelines declared semantics))
+                    (Mooi.load (String.join "\n" [ sources.syntax, sources.values, sources.pipelines ]) (Host.forPipelines declared semantics))
             )
 
 

@@ -1,0 +1,149 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`Nile's own stages, written oddly > DupCat (K → K, K) → K 1`] = `
+{
+  "made": "24ea29a2dc9e0f2d",
+  "unsupported": [],
+}
+`;
+
+exports[`Nile's own stages, written oddly > DupCat (K) → K 1`] = `
+{
+  "made": "42048f714062fe09",
+  "unsupported": [
+    {
+      "name": "P",
+      "reason": "DupCat in 'P' takes two pipelines",
+    },
+  ],
+}
+`;
+
+exports[`Nile's own stages, written oddly > DupCat (K, 3) → K 1`] = `
+{
+  "made": "42048f714062fe09",
+  "unsupported": [
+    {
+      "name": "P",
+      "reason": "DupCat expects a process here",
+    },
+  ],
+}
+`;
+
+exports[`Nile's own stages, written oddly > DupZip (K, (→)) 1`] = `
+{
+  "made": "1ed5ac95f7fb461c",
+  "unsupported": [],
+}
+`;
+
+exports[`Nile's own stages, written oddly > DupZip (K, K, K) 1`] = `
+{
+  "made": "42048f714062fe09",
+  "unsupported": [
+    {
+      "name": "P",
+      "reason": "DupZip in 'P' takes two pipelines",
+    },
+  ],
+}
+`;
+
+exports[`Nile's own stages, written oddly > GroupBy (@x) → DupCat ((→), (→)) 1`] = `
+{
+  "made": "42048f714062fe09",
+  "unsupported": [
+    {
+      "name": "P",
+      "reason": "'DupCat' in 'P' consumes tokens in arrival order after a non-stable GroupBy; use 'GroupBy stable (…)' or reduce the groups first",
+    },
+  ],
+}
+`;
+
+exports[`Nile's own stages, written oddly > GroupBy (@x) → Reverse 1`] = `
+{
+  "made": "42048f714062fe09",
+  "unsupported": [
+    {
+      "name": "P",
+      "reason": "'Reverse' in 'P' consumes tokens in arrival order after a non-stable GroupBy; use 'GroupBy stable (…)' or reduce the groups first",
+    },
+  ],
+}
+`;
+
+exports[`Nile's own stages, written oddly > GroupBy (@y) → ReduceBy (@y; x ⊕ -) 1`] = `
+{
+  "made": "42048f714062fe09",
+  "unsupported": [
+    {
+      "name": "P",
+      "reason": "ReduceBy in 'P' uses '-', not known to be commutative, on unordered groups; use 'GroupBy stable (…)'",
+    },
+  ],
+}
+`;
+
+exports[`Nile's own stages, written oddly > K (K → K) 1`] = `
+{
+  "made": "42048f714062fe09",
+  "unsupported": [
+    {
+      "name": "P",
+      "reason": "'P' passes a pipeline to 'K'; higher-order arguments are not yet supported",
+    },
+  ],
+}
+`;
+
+exports[`Nile's own stages, written oddly > Nobody → K 1`] = `
+{
+  "made": "42048f714062fe09",
+  "unsupported": [
+    {
+      "name": "P",
+      "reason": "pipeline 'P' references unknown process 'Nobody'",
+    },
+  ],
+}
+`;
+
+exports[`Nile's own stages, written oddly > Reverse (K) → K 1`] = `
+{
+  "made": "3720df14d918105e",
+  "unsupported": [],
+}
+`;
+
+exports[`Nile's own stages, written oddly > SortBy (@x) → Reverse 1`] = `
+{
+  "made": "ba922cb3dcd43e62",
+  "unsupported": [],
+}
+`;
+
+exports[`Nile's own stages, written oddly > SortBy (@x, @y) → K 1`] = `
+{
+  "made": "42048f714062fe09",
+  "unsupported": [
+    {
+      "name": "P",
+      "reason": "SortBy in 'P' expects a single @field key",
+    },
+  ],
+}
+`;
+
+exports[`Nile's own stages, written oddly > SortBy → K 1`] = `
+{
+  "made": "42048f714062fe09",
+  "unsupported": [
+    {
+      "name": "P",
+      "reason": "SortBy in 'P' expects a single @field key",
+    },
+  ],
+}
+`;

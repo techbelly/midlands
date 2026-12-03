@@ -50,6 +50,10 @@ screen, and the place to start reading. Then, in order:
 
 **What Nile means** ([meaning/](meaning/), in mooi)
 
+- [syntax.mooi](meaning/syntax.mooi): Nile's syntax on a page, as the
+  equations write it. A piece of Nile between `⟦` and `⟧` stands for a node
+  of the syntax tree, and this file says which. It is read before
+  `nile.mooi` and `pipelines.mooi`.
 - [values.mooi](meaning/values.mooi): a value is a tree with scalars at its
   leaves, so `+` on two Points is `+` on each coordinate.
 - [nile.mooi](meaning/nile.mooi): a kernel, its state, what one token does,

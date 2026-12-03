@@ -222,7 +222,7 @@ load numbers sources modules =
     Elaborate.contexts sources EveryKernel modules
         |> Result.andThen
             (\found ->
-                Meaning.load { values = sources.values, nile = sources.nile } found.program (domain numbers)
+                Meaning.load { syntax = sources.syntax, values = sources.values, nile = sources.nile } found.program (domain numbers)
                     |> Result.map
                         (\meaning -> { numbers = numbers, meaning = meaning, kernels = kernelsByName found.kernels })
             )

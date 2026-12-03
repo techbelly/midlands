@@ -9,6 +9,8 @@ module Umgeni.Meaning exposing
 
 The meaning is equations: values.mooi (records, broadcasting, lifting) and
 nile.mooi (a kernel, its state, one token's step, statements, expressions).
+They write Nile as Nile is written, between ⟦ and ⟧, and syntax.mooi, read
+before them, says what each such piece is in the syntax tree.
 The equations do not say what a number is, or what it is to emit a token.
 They ask a `Domain` for that, and so they can be read more than one way:
 
@@ -312,12 +314,12 @@ type alias Meaning s =
     Mooi.Program s
 
 
-{-| values.mooi and nile.mooi, with what they cannot say themselves: the
+{-| syntax.mooi, values.mooi and nile.mooi, with what they cannot say themselves: the
 domain, the program, the builtin operators, and environments.
 -}
-load : { values : String, nile : String } -> ProgramInfo -> Domain s -> Result String (Meaning s)
+load : { syntax : String, values : String, nile : String } -> ProgramInfo -> Domain s -> Result String (Meaning s)
 load sources info domain =
-    Mooi.load (sources.values ++ "\n" ++ sources.nile)
+    Mooi.load (String.join "\n" [ sources.syntax, sources.values, sources.nile ])
         (Dict.union
             (Dict.fromList
                 ([ ( "D", asValue domain )

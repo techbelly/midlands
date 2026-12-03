@@ -209,9 +209,9 @@ type alias Semantics =
     Meaning.Meaning Staging
 
 
-{-| values.mooi and nile.mooi, read with this domain.
+{-| syntax.mooi, values.mooi and nile.mooi, read with this domain.
 -}
-load : { values : String, nile : String } -> ProgramInfo -> Result String Semantics
+load : { syntax : String, values : String, nile : String } -> ProgramInfo -> Result String Semantics
 load sources info =
     Meaning.load sources info domain
 

@@ -50,7 +50,8 @@ import Umgeni.Substitute as Substitute
 again here.
 -}
 type alias Sources =
-    { values : String
+    { syntax : String
+    , values : String
     , nile : String
     , sugar : String
     , pipelines : String

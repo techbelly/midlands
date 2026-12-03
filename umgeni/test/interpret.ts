@@ -14,7 +14,7 @@ import { ask as askElm } from '../umgeni.mjs';
 
 const ask = askElm as (request: object) => unknown;
 const equations = (name: string) => readFileSync(new URL(`../meaning/${name}.mooi`, import.meta.url), 'utf8');
-const mooi = Object.fromEntries(['values', 'nile', 'sugar', 'pipelines', 'streams'].map((name) => [name, equations(name)]));
+const mooi = Object.fromEntries(['syntax', 'values', 'nile', 'sugar', 'pipelines', 'streams'].map((name) => [name, equations(name)]));
 
 // A kernel by name, with how many numbers its parameters and its tokens are.
 export interface Kernel {

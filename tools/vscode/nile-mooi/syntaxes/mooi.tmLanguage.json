@@ -1,16 +1,28 @@
 {
   "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
-  "name": "Mooi",
+  "name": "mooi",
   "scopeName": "source.mooi",
   "patterns": [
     {
       "include": "#comment"
     },
     {
+      "include": "#letters"
+    },
+    {
+      "include": "#ways"
+    },
+    {
+      "include": "#heading"
+    },
+    {
       "include": "#definition"
     },
     {
       "include": "#guardLine"
+    },
+    {
+      "include": "#quote"
     },
     {
       "include": "#string"
@@ -77,6 +89,9 @@
               "include": "#comment"
             },
             {
+              "include": "#quote"
+            },
+            {
               "include": "#string"
             },
             {
@@ -110,6 +125,9 @@
         },
         {
           "include": "#comment"
+        },
+        {
+          "include": "#quote"
         },
         {
           "include": "#string"
@@ -226,6 +244,9 @@
           "include": "#comment"
         },
         {
+          "include": "#quote"
+        },
+        {
           "include": "#string"
         },
         {
@@ -258,7 +279,7 @@
       ]
     },
     "host": {
-      "comment": "Words the host supplies to umgeni's semantics (see the header comment of each .mooi file and the host() of its .ts): the domain D, the program P, the Real shape R, environments. Kept by hand.",
+      "comment": "Words the host supplies to umgeni's equations (see the header comment of each .mooi file, and Umgeni.Meaning and Umgeni.Elaborate.Host): the domain D, the program P, the Real shape R, environments. Kept by hand.",
       "patterns": [
         {
           "match": "(?<![\\p{L}\\p{N}_'])(D|P)(\\.)([\\p{L}_][\\p{L}\\p{N}_']*)",
@@ -281,9 +302,105 @@
       ]
     },
     "prelude": {
-      "comment": "The prelude's words (mooi/src/prelude.ts), except as a record's key. Kept by hand.",
+      "comment": "The prelude's words (mooi/src/Mooi/Prelude.elm), except as a record's key. Kept by hand.",
       "match": "(?<![\\p{L}\\p{N}_'])(all|any|at|compact|concat|concatMap|drop|each|eachi|fail|filter|find|fmt|foldl|foldr|head|id|indexOf|indices|length|map|mapi|member|must|not|otherwise|range|replicate|reverse|str|sum|take|zip|zipWith)(?![\\p{L}\\p{N}_']|\\s*:)",
       "name": "support.function.prelude.mooi"
+    },
+    "quote": {
+      "comment": "⟦ … ⟧: a piece of the language being defined, written as that language writes it. It may hold an = and run over lines.",
+      "name": "string.interpolated.quote.mooi",
+      "begin": "⟦",
+      "end": "⟧",
+      "beginCaptures": {
+        "0": {
+          "name": "punctuation.definition.quote.begin.mooi"
+        }
+      },
+      "endCaptures": {
+        "0": {
+          "name": "punctuation.definition.quote.end.mooi"
+        }
+      }
+    },
+    "heading": {
+      "comment": "name (parameter : Kind) : Kind → Kind: a heading. The equations indented under it are the name's.",
+      "match": "^([\\p{L}_][\\p{L}\\p{N}_']*)((?:\\s*\\([^)]*\\))*)\\s*(:)(?!:)(.*)$",
+      "captures": {
+        "1": {
+          "name": "entity.name.function.mooi"
+        },
+        "2": {
+          "patterns": [
+            {
+              "match": "([\\p{L}_][\\p{L}\\p{N}_']*)\\s*(:)\\s*([^)]*)",
+              "captures": {
+                "1": {
+                  "name": "variable.parameter.mooi"
+                },
+                "2": {
+                  "name": "punctuation.separator.mooi"
+                },
+                "3": {
+                  "name": "entity.name.type.mooi"
+                }
+              }
+            }
+          ]
+        },
+        "3": {
+          "name": "punctuation.separator.mooi"
+        },
+        "4": {
+          "patterns": [
+            {
+              "include": "#comment"
+            },
+            {
+              "match": "→|->",
+              "name": "keyword.operator.arrow.mooi"
+            },
+            {
+              "match": "[\\p{L}_][\\p{L}\\p{N}_']*",
+              "name": "entity.name.type.mooi"
+            }
+          ]
+        }
+      }
+    },
+    "letters": {
+      "comment": "a, b ∈ Kind: letters for pieces of the language being defined",
+      "match": "^([^∈\\n]*)(∈)\\s*([\\p{L}_][\\p{L}\\p{N}_']*)(\\*)?",
+      "captures": {
+        "1": {
+          "patterns": [
+            {
+              "match": "[\\p{L}_][\\p{L}\\p{N}_']*",
+              "name": "variable.parameter.mooi"
+            }
+          ]
+        },
+        "2": {
+          "name": "keyword.operator.mooi"
+        },
+        "3": {
+          "name": "entity.name.type.mooi"
+        },
+        "4": {
+          "name": "keyword.operator.mooi"
+        }
+      }
+    },
+    "ways": {
+      "comment": "Kind ::= the ways of writing a piece of that kind, each a line ⟦ … ⟧ = node below it",
+      "match": "^([\\p{L}_][\\p{L}\\p{N}_']*)\\s*(::=)",
+      "captures": {
+        "1": {
+          "name": "entity.name.type.mooi"
+        },
+        "2": {
+          "name": "keyword.operator.mooi"
+        }
+      }
     }
   }
 }

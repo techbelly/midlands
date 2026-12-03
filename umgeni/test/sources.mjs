@@ -6,7 +6,7 @@ const ROOT = new URL('../../', import.meta.url);
 export const read = (path) => readFileSync(new URL(path, ROOT), 'utf8');
 
 // The equations, as the compiler is handed them.
-export const mooi = Object.fromEntries(['values', 'nile', 'sugar', 'pipelines'].map((name) => [name, read(`umgeni/meaning/${name}.mooi`)]));
+export const mooi = Object.fromEntries(['syntax', 'values', 'nile', 'sugar', 'pipelines'].map((name) => [name, read(`umgeni/meaning/${name}.mooi`)]));
 
 export const gezira = (file) => read(`gezira/${file}`);
 export const roda = (file) => read(`roda/${file}`);

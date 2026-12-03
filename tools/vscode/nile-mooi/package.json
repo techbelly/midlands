@@ -1,7 +1,7 @@
 {
   "name": "nile-mooi",
-  "displayName": "Nile and Mooi",
-  "description": "Syntax highlighting for Nile (.nl, .nl-lib) and Mooi (.mooi), the languages of the midlands repository.",
+  "displayName": "Nile and mooi",
+  "description": "Syntax highlighting for Nile (.nl, .nl-lib) and mooi (.mooi), the languages of the midlands repository.",
   "version": "0.1.0",
   "publisher": "midlands",
   "license": "MIT",
@@ -37,7 +37,6 @@
       {
         "id": "mooi",
         "aliases": [
-          "Mooi",
           "mooi"
         ],
         "extensions": [

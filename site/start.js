@@ -17,7 +17,7 @@ const text = async (path) => {
 };
 const all = (paths) => Promise.all(paths.map(text));
 const listed = (names) => (names ?? '').split(/\s+/).filter(Boolean);
-const MEANING = ['values', 'nile', 'sugar', 'pipelines'];
+const MEANING = ['syntax', 'values', 'nile', 'sugar', 'pipelines'];
 
 for (const figure of document.querySelectorAll('[data-figure]')) {
   Promise.all([all(listed(figure.dataset.nile)), all(MEANING.map((name) => `meaning/${name}.mooi`)), all(listed(figure.dataset.texts))])
