@@ -30,23 +30,25 @@ import Mooi.Lex as Lex exposing (Token(..))
 import Mooi.Syntax exposing (Lit(..), Pat(..))
 
 
-{-| The tokens of a file with its notations taken out and every ⟦ … ⟧
-replaced by what it stands for. It is given the way to read a pattern,
-which is what a notation's right side is.
+{-| How a pattern is read: the parser's own way, lent to this module, as a
+notation's right side is a pattern.
 -}
-expand : (List Token -> Result String ( Pat, List Token )) -> List Token -> Result String (List Token)
+type alias ReadPattern =
+    List Token -> Result String ( Pat, List Token )
+
+
+{-| The tokens of a file with its notations taken out and every ⟦ … ⟧
+replaced by what it stands for.
+-}
+expand : ReadPattern -> List Token -> Result String (List Token)
 expand readPattern tokens =
     let
-        paragraphs =
-            split tokens
+        ( declarations, definitions ) =
+            List.partition declares (paragraphs tokens)
     in
-    declared readPattern paragraphs
-        |> Result.andThen
-            (\notations ->
-                List.filter (\paragraph -> not (declares paragraph)) paragraphs
-                    |> each (spelledOut notations)
-                    |> Result.map (List.intersperse [ Paragraph ] >> List.concat)
-            )
+    each (notation readPattern) declarations
+        |> Result.andThen (\notations -> each (spelledOut notations) definitions)
+        |> Result.map (joinedBy Paragraph)
 
 
 
@@ -75,26 +77,25 @@ declares paragraph =
             False
 
 
-declared : (List Token -> Result String ( Pat, List Token )) -> List (List Token) -> Result String (List Notation)
-declared readPattern paragraphs =
-    List.filter declares paragraphs
-        |> each
-            (\paragraph ->
-                case paragraph of
-                    (Quote written) :: (Sym "=") :: rightSide ->
-                        case readPattern rightSide of
-                            Ok ( stands, [] ) ->
-                                Ok { words = words written, places = namesIn stands, stands = stands }
+{-| The notation a paragraph declares. Its places are the names that its
+right side binds.
+-}
+notation : ReadPattern -> List Token -> Result String Notation
+notation readPattern paragraph =
+    case paragraph of
+        (Quote written) :: (Sym "=") :: rightSide ->
+            case readPattern rightSide of
+                Ok ( stands, [] ) ->
+                    Ok { words = words written, places = namesIn stands, stands = stands }
 
-                            Ok ( _, extra :: _ ) ->
-                                Err ("mooi: ⟦ " ++ written ++ " ⟧ stands for one pattern, and " ++ Lex.show extra ++ " comes after it")
+                Ok ( _, extra :: _ ) ->
+                    Err ("mooi: " ++ bracketed written ++ " stands for one pattern, and " ++ Lex.show extra ++ " comes after it")
 
-                            Err why ->
-                                Err why
+                Err why ->
+                    Err why
 
-                    _ ->
-                        Err "mooi: a notation is ⟦ … ⟧ = what it stands for"
-            )
+        _ ->
+            Err "mooi: a notation is ⟦ … ⟧ = what it stands for"
 
 
 {-| What is between the brackets, word by word: a name or a number is a
@@ -102,28 +103,26 @@ word, and so is every other mark by itself.
 -}
 words : String -> List String
 words written =
-    let
-        add c ( current, done ) =
-            if c == ' ' || c == '\n' || c == '\t' then
-                ( "", close current done )
+    String.toList written
+        |> List.map setApart
+        |> String.concat
+        |> String.split " "
+        |> List.filter (\word -> word /= "")
 
-            else if Char.isAlphaNum c || c == '_' then
-                ( current ++ String.fromChar c, done )
 
-            else
-                ( "", String.fromChar c :: close current done )
+{-| A character with spaces put round it, unless it is part of a name or a
+number.
+-}
+setApart : Char -> String
+setApart c =
+    if c == ' ' || c == '\n' || c == '\t' then
+        " "
 
-        close current done =
-            if current == "" then
-                done
+    else if Char.isAlphaNum c || c == '_' then
+        String.fromChar c
 
-            else
-                current :: done
-
-        ( last, all ) =
-            String.foldl add ( "", [] ) written
-    in
-    List.reverse (close last all)
+    else
+        " " ++ String.fromChar c ++ " "
 
 
 {-| The names a pattern binds.
@@ -158,17 +157,27 @@ namesIn pat =
 -}
 spelledOut : List Notation -> List Token -> Result String (List Token)
 spelledOut notations paragraph =
-    each
-        (\token ->
-            case token of
-                Quote written ->
-                    meant notations written
-
-                _ ->
-                    Ok [ token ]
-        )
-        paragraph
+    each (spelled notations) paragraph
         |> Result.map List.concat
+
+
+spelled : List Notation -> Token -> Result String (List Token)
+spelled notations token =
+    case token of
+        Quote written ->
+            meant notations written
+
+        _ ->
+            Ok [ token ]
+
+
+{-| A notation that what was written has the shape of, and what was put in
+each of its places.
+-}
+type alias Fit =
+    { notation : Notation
+    , letters : Dict String Token
+    }
 
 
 {-| What a ⟦ … ⟧ stands for, as tokens. A notation written with the same
@@ -181,67 +190,90 @@ meant notations written =
         used =
             words written
 
-        exactly =
-            List.filter (\notation -> notation.words == used) notations
+        sameLetters =
+            List.filter (\candidate -> candidate.words == used) notations
 
-        shaped =
-            List.filterMap (\notation -> Maybe.map (Tuple.pair notation) (lettersFor notation used)) notations
+        sameShape =
+            List.filterMap (\candidate -> Maybe.map (Fit candidate) (lettersFor candidate used)) notations
     in
-    case ( exactly, shaped ) of
-        ( notation :: _, _ ) ->
-            Ok (tokensOf Dict.empty notation.stands)
+    case ( sameLetters, sameShape ) of
+        ( exact :: _, _ ) ->
+            Ok (tokensOf Dict.empty exact.stands)
 
-        ( [], [ ( notation, letters ) ] ) ->
-            Ok (tokensOf letters notation.stands)
+        ( [], [ only ] ) ->
+            Ok (tokensOf only.letters only.notation.stands)
 
         ( [], [] ) ->
-            Err ("mooi: nothing has said what ⟦ " ++ written ++ " ⟧ stands for")
+            Err ("mooi: nothing has said what " ++ bracketed written ++ " stands for")
 
         ( [], several ) ->
             Err
-                ("mooi: ⟦ "
-                    ++ written
-                    ++ " ⟧ could be any of "
-                    ++ String.join ", " (List.map (\( notation, _ ) -> "⟦ " ++ String.join " " notation.words ++ " ⟧") several)
+                ("mooi: "
+                    ++ bracketed written
+                    ++ " could be any of "
+                    ++ String.join ", " (List.map (\fit -> bracketed (String.join " " fit.notation.words)) several)
                     ++ "; write it with the letters of the one meant"
                 )
 
 
+bracketed : String -> String
+bracketed written =
+    "⟦ " ++ written ++ " ⟧"
+
+
 {-| If what is used has a notation's shape, what is put in each of its
-places (a letter, or a number): its other words must be the same, and a
-place must be given the same thing each time it comes.
+places (a letter, or a number).
 -}
 lettersFor : Notation -> List String -> Maybe (Dict String Token)
-lettersFor notation used =
-    let
-        fit ( word, usedWord ) so =
-            so
-                |> Maybe.andThen
-                    (\letters ->
-                        if List.member word notation.places then
-                            case Dict.get word letters of
-                                Nothing ->
-                                    Maybe.map (\token -> Dict.insert word token letters) (placed usedWord)
+lettersFor candidate used =
+    fitWords candidate.places candidate.words used Dict.empty
 
-                                Just before ->
-                                    if Just before == placed usedWord then
-                                        so
 
-                                    else
-                                        Nothing
+{-| The words of a notation against the words used, one for one.
+-}
+fitWords : List String -> List String -> List String -> Dict String Token -> Maybe (Dict String Token)
+fitWords places declared used letters =
+    case ( declared, used ) of
+        ( [], [] ) ->
+            Just letters
 
-                        else if word == usedWord then
-                            so
+        ( word :: laterDeclared, usedWord :: laterUsed ) ->
+            fitWord places word usedWord letters
+                |> Maybe.andThen (fitWords places laterDeclared laterUsed)
 
-                        else
-                            Nothing
-                    )
-    in
-    if List.length notation.words /= List.length used then
-        Nothing
+        _ ->
+            Nothing
+
+
+{-| A place takes the name or number put in it; any other word must be
+itself.
+-}
+fitWord : List String -> String -> String -> Dict String Token -> Maybe (Dict String Token)
+fitWord places word usedWord letters =
+    if List.member word places then
+        placed usedWord |> Maybe.andThen (\token -> put word token letters)
+
+    else if word == usedWord then
+        Just letters
 
     else
-        List.foldl fit (Just Dict.empty) (List.map2 Tuple.pair notation.words used)
+        Nothing
+
+
+{-| A place must be given the same thing each time it comes.
+-}
+put : String -> Token -> Dict String Token -> Maybe (Dict String Token)
+put place token letters =
+    case Dict.get place letters of
+        Nothing ->
+            Just (Dict.insert place token letters)
+
+        Just before ->
+            if before == token then
+                Just letters
+
+            else
+                Nothing
 
 
 {-| A word that can stand in a place: a name, or a number.
@@ -270,9 +302,6 @@ tokensOf letters pat =
     let
         name written =
             Maybe.withDefault (Name written) (Dict.get written letters)
-
-        commas =
-            List.intersperse [ Sym "," ] >> List.concat
     in
     case pat of
         PVar written ->
@@ -283,40 +312,41 @@ tokensOf letters pat =
 
         PNode kind fields ->
             NodeOpen kind
-                :: commas (List.map (\( field, inner ) -> Name field :: Sym ":" :: tokensOf letters inner) fields)
+                :: joinedBy (Sym ",") (List.map (\( field, inner ) -> Name field :: Sym ":" :: tokensOf letters inner) fields)
                 ++ [ Sym "}" ]
 
-        PList items rest ->
-            Sym "["
-                :: commas
-                    (List.map (tokensOf letters) items
-                        ++ (case rest of
-                                Just written ->
-                                    [ [ Sym "...", name written ] ]
+        PList items Nothing ->
+            Sym "[" :: joinedBy (Sym ",") (List.map (tokensOf letters) items) ++ [ Sym "]" ]
 
-                                Nothing ->
-                                    []
-                           )
-                    )
+        PList items (Just others) ->
+            Sym "["
+                :: joinedBy (Sym ",") (List.map (tokensOf letters) items ++ [ [ Sym "...", name others ] ])
                 ++ [ Sym "]" ]
 
         PWild ->
             [ Name "_" ]
 
-        PLit LNull ->
-            [ Name "null" ]
+        PLit lit ->
+            [ literalToken lit ]
 
-        PLit (LBool True) ->
-            [ Name "true" ]
 
-        PLit (LBool False) ->
-            [ Name "false" ]
+literalToken : Lit -> Token
+literalToken lit =
+    case lit of
+        LNull ->
+            Name "null"
 
-        PLit (LNum n) ->
-            [ Number n ]
+        LBool True ->
+            Name "true"
 
-        PLit (LStr s) ->
-            [ Text s ]
+        LBool False ->
+            Name "false"
+
+        LNum n ->
+            Number n
+
+        LStr text ->
+            Text text
 
 
 
@@ -325,13 +355,13 @@ tokensOf letters pat =
 
 {-| The tokens of a file, a definition at a time.
 -}
-split : List Token -> List (List Token)
-split tokens =
+paragraphs : List Token -> List (List Token)
+paragraphs tokens =
     List.foldr
-        (\token paragraphs ->
-            case ( token, paragraphs ) of
+        (\token found ->
+            case ( token, found ) of
                 ( Paragraph, _ ) ->
-                    [] :: paragraphs
+                    [] :: found
 
                 ( _, current :: rest ) ->
                     (token :: current) :: rest
@@ -342,6 +372,13 @@ split tokens =
         [ [] ]
         tokens
         |> List.filter (\paragraph -> not (List.isEmpty paragraph))
+
+
+{-| Groups of tokens as one run, with a token between each two.
+-}
+joinedBy : Token -> List (List Token) -> List Token
+joinedBy separator groups =
+    List.concat (List.intersperse [ separator ] groups)
 
 
 {-| Each item done in turn, or the first reason one could not be.

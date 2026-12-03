@@ -31,7 +31,7 @@ encode v =
         Rec fields ->
             E.object (List.map (\( k, x ) -> ( k, encode x )) (Dict.toList fields))
 
-        Fn _ _ _ ->
+        Fn _ ->
             E.string "<function>"
 
 

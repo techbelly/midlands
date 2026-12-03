@@ -1,15 +1,32 @@
-module Mooi.Parse exposing (parse)
+module Mooi.Parse exposing (Definition, parse)
 
 {-| mooi's text as its definitions. The grammar is written out in
-mooi/grammar.ohm, and this reads text the same way: a line that starts at column 0 starts
-a definition, `--` starts a comment, a node is a name with `{` hard against
-it, and the operators bind in the order ; |> ?? || && comparisons ++ + - \* /
-with application tighter than all of them.
+mooi/grammar.ohm, and this reads text the same way: a line that starts at
+column 0 starts a definition, `--` starts a comment, a node is a name with
+`{` hard against it, and the operators bind in the order
+; |> ?? || && comparisons ++ + - \* / with application tighter than all of
+them.
 -}
 
 import Mooi.Lex as Lex exposing (Token(..))
 import Mooi.Notation
 import Mooi.Syntax exposing (Clause, Expr(..), FieldInit(..), Lit(..), Pat(..))
+
+
+{-| A name, and the clauses that one place in the text gives it.
+-}
+type alias Definition =
+    { name : String
+    , clauses : List Clause
+    }
+
+
+parse : String -> Result String (List Definition)
+parse source =
+    Lex.lex source
+        |> Result.andThen (Mooi.Notation.expand pattern)
+        |> Result.andThen (\tokens -> program tokens [])
+
 
 
 -- THE PARSER: each part takes the tokens and gives what it read and the rest
@@ -19,43 +36,80 @@ type alias P a =
     List Token -> Result String ( a, List Token )
 
 
-parse : String -> Result String (List ( String, List Clause ))
-parse src =
-    Lex.lex src
-        |> Result.andThen (Mooi.Notation.expand pattern)
-        |> Result.andThen (\ts -> program (dropParagraphs ts) [])
+succeed : a -> P a
+succeed a tokens =
+    Ok ( a, tokens )
+
+
+map : (a -> b) -> P a -> P b
+map f part tokens =
+    Result.map (Tuple.mapFirst f) (part tokens)
+
+
+andThen : (a -> P b) -> P a -> P b
+andThen next part tokens =
+    case part tokens of
+        Ok ( a, rest ) ->
+            next a rest
+
+        Err why ->
+            Err why
+
+
+keep : P a -> P (a -> b) -> P b
+keep part function =
+    function |> andThen (\f -> map f part)
+
+
+skip : P x -> P a -> P a
+skip skipped part =
+    part |> andThen (\a -> map (always a) skipped)
+
+
+{-| This token, or the complaint.
+-}
+expect : Token -> String -> P ()
+expect token complaint tokens =
+    if List.head tokens == Just token then
+        Ok ( (), List.drop 1 tokens )
+
+    else
+        Err complaint
+
+
+
+-- DEFINITIONS
+
+
+program : List Token -> List Definition -> Result String (List Definition)
+program tokens done =
+    case dropParagraphs tokens of
+        [] ->
+            Ok (List.reverse done)
+
+        unread ->
+            case definition unread of
+                Ok ( defined, [] ) ->
+                    Ok (List.reverse (defined :: done))
+
+                Ok ( defined, Paragraph :: more ) ->
+                    program more (defined :: done)
+
+                Ok ( defined, other :: _ ) ->
+                    Err ("mooi: unexpected " ++ Lex.show other ++ " in the definition of '" ++ defined.name ++ "'")
+
+                Err why ->
+                    Err why
 
 
 dropParagraphs : List Token -> List Token
-dropParagraphs ts =
-    case ts of
+dropParagraphs tokens =
+    case tokens of
         Paragraph :: rest ->
             dropParagraphs rest
 
         _ ->
-            ts
-
-
-program : List Token -> List ( String, List Clause ) -> Result String (List ( String, List Clause ))
-program ts done =
-    case ts of
-        [] ->
-            Ok (List.reverse done)
-
-        _ ->
-            definition ts
-                |> Result.andThen
-                    (\( def, rest ) ->
-                        case rest of
-                            [] ->
-                                Ok (List.reverse (def :: done))
-
-                            Paragraph :: more ->
-                                program (dropParagraphs more) (def :: done)
-
-                            other :: _ ->
-                                Err ("mooi: unexpected " ++ Lex.show other ++ " in the definition of '" ++ Tuple.first def ++ "'")
-                    )
+            tokens
 
 
 keywords : List String
@@ -79,29 +133,15 @@ literal name =
             Nothing
 
 
-definition : P ( String, List Clause )
-definition ts =
-    case ts of
+definition : P Definition
+definition tokens =
+    case tokens of
         (Name name) :: rest ->
             if List.member name keywords then
                 Err ("mooi: a definition cannot be named '" ++ name ++ "'")
 
             else
-                patterns rest []
-                    |> Result.andThen
-                        (\( pats, after ) ->
-                            case after of
-                                (Sym "=") :: more ->
-                                    expr more
-                                        |> Result.map (\( body, left ) -> ( ( name, [ { pats = pats, guard = Nothing, body = body } ] ), left ))
-
-                                (Sym "|") :: _ ->
-                                    alternatives pats after []
-                                        |> Result.map (\( clauses, left ) -> ( ( name, clauses ), left ))
-
-                                _ ->
-                                    Err ("mooi: '" ++ name ++ "' has no '=' after its patterns")
-                        )
+                (patterns |> andThen (clauses name) |> map (Definition name)) rest
 
         other :: _ ->
             Err ("mooi: a definition starts with a name, not " ++ Lex.show other)
@@ -110,24 +150,39 @@ definition ts =
             Err "mooi: a definition is missing"
 
 
-alternatives : List Pat -> List Token -> List Clause -> Result String ( List Clause, List Token )
-alternatives pats ts done =
-    case ts of
-        (Sym "|") :: rest ->
-            expr rest
-                |> Result.andThen
-                    (\( guard, after ) ->
-                        case after of
-                            (Sym "=") :: more ->
-                                expr more
-                                    |> Result.andThen (\( body, left ) -> alternatives pats left ({ pats = pats, guard = Just guard, body = body } :: done))
-
-                            _ ->
-                                Err "mooi: a guard has no '=' after it"
-                    )
+{-| What comes after a definition's patterns: `= expression`, or
+`| condition = expression` for each condition it sets.
+-}
+clauses : String -> List Pat -> P (List Clause)
+clauses name pats tokens =
+    case tokens of
+        (Sym "|") :: _ ->
+            guardedClauses pats tokens
 
         _ ->
-            Ok ( List.reverse done, ts )
+            (succeed (\body -> [ { pats = pats, guard = Nothing, body = body } ])
+                |> skip (expect (Sym "=") ("mooi: '" ++ name ++ "' has no '=' after its patterns"))
+                |> keep expr
+            )
+                tokens
+
+
+guardedClauses : List Pat -> P (List Clause)
+guardedClauses pats tokens =
+    case tokens of
+        (Sym "|") :: rest ->
+            (succeed (::) |> keep (guardedClause pats) |> keep (guardedClauses pats)) rest
+
+        _ ->
+            Ok ( [], tokens )
+
+
+guardedClause : List Pat -> P Clause
+guardedClause pats =
+    succeed (\condition body -> { pats = pats, guard = Just condition, body = body })
+        |> keep expr
+        |> skip (expect (Sym "=") "mooi: a guard has no '=' after it")
+        |> keep expr
 
 
 
@@ -135,8 +190,8 @@ alternatives pats ts done =
 
 
 startsPattern : List Token -> Bool
-startsPattern ts =
-    case ts of
+startsPattern tokens =
+    case tokens of
         (Name _) :: _ ->
             True
 
@@ -159,23 +214,25 @@ startsPattern ts =
             False
 
 
-patterns : List Token -> List Pat -> Result String ( List Pat, List Token )
-patterns ts done =
-    if startsPattern ts then
-        pattern ts |> Result.andThen (\( p, rest ) -> patterns rest (p :: done))
+{-| As many patterns as come next.
+-}
+patterns : P (List Pat)
+patterns tokens =
+    if startsPattern tokens then
+        (succeed (::) |> keep pattern |> keep patterns) tokens
 
     else
-        Ok ( List.reverse done, ts )
+        Ok ( [], tokens )
 
 
 pattern : P Pat
-pattern ts =
-    case ts of
+pattern tokens =
+    case tokens of
         (Name name) :: (Sym "@") :: rest ->
-            pattern rest |> Result.map (\( p, left ) -> ( PAs name p, left ))
+            map (PAs name) pattern rest
 
         (NodeOpen name) :: rest ->
-            listOf fieldPattern "}" rest |> Result.map (\( fields, left ) -> ( PNode name fields, left ))
+            map (PNode name) (listOf fieldPattern "}") rest
 
         (Sym "[") :: rest ->
             listPattern rest []
@@ -186,45 +243,35 @@ pattern ts =
         (Number n) :: rest ->
             Ok ( PLit (LNum n), rest )
 
-        (Text s) :: rest ->
-            Ok ( PLit (LStr s), rest )
+        (Text text) :: rest ->
+            Ok ( PLit (LStr text), rest )
 
         (Name name) :: rest ->
-            case literal name of
-                Just lit ->
+            case ( literal name, List.member name keywords ) of
+                ( Just lit, _ ) ->
                     Ok ( PLit lit, rest )
 
-                Nothing ->
-                    if List.member name keywords then
-                        Err ("mooi: '" ++ name ++ "' where a pattern should be")
+                ( Nothing, True ) ->
+                    Err ("mooi: '" ++ name ++ "' where a pattern should be")
 
-                    else
-                        Ok ( PVar name, rest )
+                ( Nothing, False ) ->
+                    Ok ( PVar name, rest )
 
         (Sym "(") :: (Sym ")") :: rest ->
             Ok ( PLit LNull, rest )
 
         (Sym "(") :: rest ->
-            pattern rest
-                |> Result.andThen
-                    (\( p, after ) ->
-                        case after of
-                            (Sym ")") :: left ->
-                                Ok ( p, left )
-
-                            _ ->
-                                Err "mooi: a pattern in parentheses is not closed"
-                    )
+            (pattern |> skip (expect (Sym ")") "mooi: a pattern in parentheses is not closed")) rest
 
         _ ->
             Err "mooi: a pattern should be here"
 
 
 fieldPattern : P ( String, Pat )
-fieldPattern ts =
-    case ts of
+fieldPattern tokens =
+    case tokens of
         (Name name) :: (Sym ":") :: rest ->
-            pattern rest |> Result.map (\( p, left ) -> ( ( name, p ), left ))
+            map (Tuple.pair name) pattern rest
 
         (Name name) :: rest ->
             Ok ( ( name, PVar name ), rest )
@@ -233,66 +280,59 @@ fieldPattern ts =
             Err "mooi: a field of a node pattern should be here"
 
 
+{-| A list pattern after its `[`, given the items read so far, latest
+first. It may end by naming the rest of the list: `[first, ...others]`.
+-}
 listPattern : List Token -> List Pat -> Result String ( Pat, List Token )
-listPattern ts done =
-    case ts of
+listPattern tokens done =
+    case tokens of
         (Sym "]") :: rest ->
             Ok ( PList (List.reverse done) Nothing, rest )
 
-        (Sym "...") :: (Name rest) :: (Sym "]") :: left ->
-            Ok ( PList (List.reverse done) (Just rest), left )
+        (Sym "...") :: (Name others) :: (Sym "]") :: rest ->
+            Ok ( PList (List.reverse done) (Just others), rest )
 
         _ ->
-            pattern ts
-                |> Result.andThen
-                    (\( p, after ) ->
-                        case after of
-                            (Sym ",") :: more ->
-                                listPattern more (p :: done)
+            case pattern tokens of
+                Ok ( item, (Sym ",") :: rest ) ->
+                    listPattern rest (item :: done)
 
-                            (Sym "]") :: left ->
-                                Ok ( PList (List.reverse (p :: done)) Nothing, left )
+                Ok ( item, (Sym "]") :: rest ) ->
+                    Ok ( PList (List.reverse (item :: done)) Nothing, rest )
 
-                            _ ->
-                                Err "mooi: a list pattern is not closed"
-                    )
+                Ok _ ->
+                    Err "mooi: a list pattern is not closed"
+
+                Err why ->
+                    Err why
 
 
 {-| Things separated by commas, up to a closing symbol.
 -}
 listOf : P a -> String -> P (List a)
-listOf item close ts =
-    case ts of
-        (Sym s) :: rest ->
-            if s == close then
+listOf item closing tokens =
+    if List.head tokens == Just (Sym closing) then
+        Ok ( [], List.drop 1 tokens )
+
+    else
+        (succeed (::) |> keep item |> keep (listAfterItem item closing)) tokens
+
+
+listAfterItem : P a -> String -> P (List a)
+listAfterItem item closing tokens =
+    case tokens of
+        (Sym sign) :: rest ->
+            if sign == "," then
+                (succeed (::) |> keep item |> keep (listAfterItem item closing)) rest
+
+            else if sign == closing then
                 Ok ( [], rest )
 
             else
-                listMore item close ts []
+                Err ("mooi: '" ++ closing ++ "' or ',' should be here, not '" ++ sign ++ "'")
 
         _ ->
-            listMore item close ts []
-
-
-listMore : P a -> String -> List Token -> List a -> Result String ( List a, List Token )
-listMore item close ts done =
-    item ts
-        |> Result.andThen
-            (\( x, after ) ->
-                case after of
-                    (Sym s) :: rest ->
-                        if s == "," then
-                            listMore item close rest (x :: done)
-
-                        else if s == close then
-                            Ok ( List.reverse (x :: done), rest )
-
-                        else
-                            Err ("mooi: '" ++ close ++ "' or ',' should be here, not '" ++ s ++ "'")
-
-                    _ ->
-                        Err ("mooi: '" ++ close ++ "' is missing")
-            )
+            Err ("mooi: '" ++ closing ++ "' is missing")
 
 
 
@@ -300,146 +340,152 @@ listMore item close ts done =
 
 
 expr : P Expr
-expr ts =
-    case ts of
+expr tokens =
+    case tokens of
         (Sym "\\") :: rest ->
-            patterns rest []
-                |> Result.andThen
-                    (\( pats, after ) ->
-                        case ( pats, after ) of
-                            ( _ :: _, (Sym "->") :: more ) ->
-                                expr more |> Result.map (\( body, left ) -> ( Lam pats body, left ))
-
-                            _ ->
-                                Err "mooi: a lambda is \\patterns -> expression"
-                    )
+            lambda rest
 
         (Name "let") :: rest ->
-            bindings rest []
-                |> Result.andThen
-                    (\( binds, after ) ->
-                        case after of
-                            (Name "in") :: more ->
-                                expr more |> Result.map (\( body, left ) -> ( Let binds body, left ))
-
-                            _ ->
-                                Err "mooi: a let has no 'in'"
-                    )
+            letIn rest
 
         (Name "if") :: rest ->
-            expr rest
-                |> Result.andThen
-                    (\( c, after ) ->
-                        case after of
-                            (Name "then") :: more ->
-                                expr more
-                                    |> Result.andThen
-                                        (\( t, afterThen ) ->
-                                            case afterThen of
-                                                (Name "else") :: last ->
-                                                    expr last |> Result.map (\( f, left ) -> ( If c t f, left ))
-
-                                                _ ->
-                                                    Err "mooi: an if has no 'else'"
-                                        )
-
-                            _ ->
-                                Err "mooi: an if has no 'then'"
-                    )
+            ifThenElse rest
 
         _ ->
-            binary levels ts
+            binary levels tokens
 
 
-bindings : List Token -> List ( Pat, Expr ) -> Result String ( List ( Pat, Expr ), List Token )
-bindings ts done =
-    pattern ts
-        |> Result.andThen
-            (\( p, after ) ->
-                case after of
-                    (Sym "=") :: more ->
-                        expr more
-                            |> Result.andThen
-                                (\( value, left ) ->
-                                    case left of
-                                        (Sym ",") :: next ->
-                                            bindings next (( p, value ) :: done)
+lambda : P Expr
+lambda tokens =
+    case patterns tokens of
+        Ok ( (_ :: _) as pats, (Sym "->") :: rest ) ->
+            map (Lam pats) expr rest
 
-                                        _ ->
-                                            Ok ( List.reverse (( p, value ) :: done), left )
-                                )
+        Ok _ ->
+            Err "mooi: a lambda is \\patterns -> expression"
 
-                    _ ->
-                        Err "mooi: a binding has no '='"
-            )
+        Err why ->
+            Err why
 
 
-{-| The operators, loosest first. A comparison does not chain. `x |> f` is
-`f x`, written in the order things happen.
+letIn : P Expr
+letIn tokens =
+    (succeed Let
+        |> keep bindings
+        |> skip (expect (Name "in") "mooi: a let has no 'in'")
+        |> keep expr
+    )
+        tokens
+
+
+bindings : P (List ( Pat, Expr ))
+bindings tokens =
+    case binding tokens of
+        Ok ( first, (Sym ",") :: rest ) ->
+            map ((::) first) bindings rest
+
+        Ok ( only, rest ) ->
+            Ok ( [ only ], rest )
+
+        Err why ->
+            Err why
+
+
+binding : P ( Pat, Expr )
+binding tokens =
+    (succeed Tuple.pair
+        |> keep pattern
+        |> skip (expect (Sym "=") "mooi: a binding has no '='")
+        |> keep expr
+    )
+        tokens
+
+
+ifThenElse : P Expr
+ifThenElse tokens =
+    (succeed If
+        |> keep expr
+        |> skip (expect (Name "then") "mooi: an if has no 'then'")
+        |> keep expr
+        |> skip (expect (Name "else") "mooi: an if has no 'else'")
+        |> keep expr
+    )
+        tokens
+
+
+{-| Operators that bind equally. Most chain, to the left: `a - b - c` is
+`(a - b) - c`. A comparison does not: it has one operator.
 -}
-levels : List (List String)
+type alias Level =
+    { operators : List String
+    , chains : Bool
+    }
+
+
+{-| The operators, loosest first. `x |> f` is `f x`, written in the order
+things happen.
+-}
+levels : List Level
 levels =
-    [ [ ";" ], [ "|>" ], [ "??" ], [ "||" ], [ "&&" ], [ "==", "!=", "<=", ">=", "<", ">" ], [ "++" ], [ "+", "-" ], [ "*", "/" ] ]
+    [ { chains = True, operators = [ ";" ] }
+    , { chains = True, operators = [ "|>" ] }
+    , { chains = True, operators = [ "??" ] }
+    , { chains = True, operators = [ "||" ] }
+    , { chains = True, operators = [ "&&" ] }
+    , { chains = False, operators = [ "==", "!=", "<=", ">=", "<", ">" ] }
+    , { chains = True, operators = [ "++" ] }
+    , { chains = True, operators = [ "+", "-" ] }
+    , { chains = True, operators = [ "*", "/" ] }
+    ]
 
 
-binary : List (List String) -> P Expr
-binary tiers ts =
+binary : List Level -> P Expr
+binary tiers tokens =
     case tiers of
         [] ->
-            application ts
+            application tokens
 
-        ops :: tighter ->
-            binary tighter ts
-                |> Result.andThen
-                    (\( left, after ) ->
-                        if List.member "==" ops then
-                            case after of
-                                (Sym s) :: more ->
-                                    if List.member s ops then
-                                        operand tighter more |> Result.map (\( right, rest ) -> ( Bin s left right, rest ))
-
-                                    else
-                                        Ok ( left, after )
-
-                                _ ->
-                                    Ok ( left, after )
-
-                        else
-                            binaryMore ops tighter left after
-                    )
+        level :: tighter ->
+            (binary tighter |> andThen (operations level tighter)) tokens
 
 
-binaryMore : List String -> List (List String) -> Expr -> List Token -> Result String ( Expr, List Token )
-binaryMore ops tighter left ts =
-    case ts of
-        (Sym s) :: more ->
-            if List.member s ops then
-                operand tighter more |> Result.andThen (\( right, rest ) -> binaryMore ops tighter (joined s left right) rest)
+{-| What may follow a left side: an operator of the level and its right
+side, and where the level chains, the same again.
+-}
+operations : Level -> List Level -> Expr -> P Expr
+operations level tighter left tokens =
+    case tokens of
+        (Sym sign) :: rest ->
+            if not (List.member sign level.operators) then
+                Ok ( left, tokens )
+
+            else if level.chains then
+                (operand tighter |> andThen (\right -> operations level tighter (joined sign left right))) rest
 
             else
-                Ok ( left, ts )
+                map (joined sign left) (operand tighter) rest
 
         _ ->
-            Ok ( left, ts )
+            Ok ( left, tokens )
 
 
 {-| What comes after an operator: something that binds tighter, or a
 lambda, a `let` or an `if`, which runs on to the end of the expression.
 -}
-operand : List (List String) -> P Expr
-operand tighter ts =
-    case ts of
+operand : List Level -> P Expr
+operand tighter tokens =
+    case tokens of
         (Sym "\\") :: _ ->
-            expr ts
+            expr tokens
 
         (Name "let") :: _ ->
-            expr ts
+            expr tokens
 
         (Name "if") :: _ ->
-            expr ts
+            expr tokens
 
         _ ->
-            binary tighter ts
+            binary tighter tokens
 
 
 joined : String -> Expr -> Expr -> Expr
@@ -452,8 +498,8 @@ joined op left right =
 
 
 startsAtom : List Token -> Bool
-startsAtom ts =
-    case ts of
+startsAtom tokens =
+    case tokens of
         (Name name) :: _ ->
             literal name /= Nothing || not (List.member name keywords)
 
@@ -480,79 +526,71 @@ startsAtom ts =
 
 
 application : P Expr
-application ts =
-    postfix ts |> Result.andThen (\( f, after ) -> applyMore f after)
+application tokens =
+    (postfix |> andThen applied) tokens
 
 
-applyMore : Expr -> List Token -> Result String ( Expr, List Token )
-applyMore f ts =
-    if startsAtom ts then
-        postfix ts |> Result.andThen (\( x, after ) -> applyMore (App f x) after)
+{-| A function applied to as many arguments as come next.
+-}
+applied : Expr -> P Expr
+applied function tokens =
+    if startsAtom tokens then
+        (postfix |> andThen (\argument -> applied (App function argument))) tokens
 
     else
-        Ok ( f, ts )
+        Ok ( function, tokens )
 
 
 postfix : P Expr
-postfix ts =
-    atom ts |> Result.andThen (\( x, after ) -> fieldsOf x after)
+postfix tokens =
+    (atom |> andThen fieldsOf) tokens
 
 
-fieldsOf : Expr -> List Token -> Result String ( Expr, List Token )
-fieldsOf x ts =
-    case ts of
+fieldsOf : Expr -> P Expr
+fieldsOf record tokens =
+    case tokens of
         (Sym ".") :: (Name name) :: rest ->
-            fieldsOf (Field x name) rest
+            fieldsOf (Field record name) rest
 
         _ ->
-            Ok ( x, ts )
+            Ok ( record, tokens )
 
 
 atom : P Expr
-atom ts =
-    case ts of
+atom tokens =
+    case tokens of
         (Sym "(") :: (Sym ")") :: rest ->
             -- nothing: what a function that wants no argument is given
             Ok ( Lit LNull, rest )
 
         (Sym "(") :: rest ->
-            expr rest
-                |> Result.andThen
-                    (\( x, after ) ->
-                        case after of
-                            (Sym ")") :: left ->
-                                Ok ( x, left )
-
-                            _ ->
-                                Err "mooi: an expression in parentheses is not closed"
-                    )
+            (expr |> skip (expect (Sym ")") "mooi: an expression in parentheses is not closed")) rest
 
         (Sym "[") :: rest ->
-            listOf expr "]" rest |> Result.map (\( items, left ) -> ( ListOf items, left ))
+            map ListOf (listOf expr "]") rest
 
         (NodeOpen name) :: rest ->
-            listOf fieldInit "}" rest |> Result.map (\( inits, left ) -> ( Record (Just name) inits, left ))
+            map (Record (Just name)) (listOf fieldInit "}") rest
 
         (Sym "{") :: rest ->
-            listOf fieldInit "}" rest |> Result.map (\( inits, left ) -> ( Record Nothing inits, left ))
+            map (Record Nothing) (listOf fieldInit "}") rest
 
         (Number n) :: rest ->
             Ok ( Lit (LNum n), rest )
 
-        (Text s) :: rest ->
-            Ok ( Lit (LStr s), rest )
+        (Text text) :: rest ->
+            Ok ( Lit (LStr text), rest )
 
         (Name name) :: rest ->
-            case literal name of
-                Just lit ->
+            case ( literal name, List.member name keywords ) of
+                ( Just lit, _ ) ->
                     Ok ( Lit lit, rest )
 
-                Nothing ->
-                    if List.member name keywords then
-                        Err ("mooi: '" ++ name ++ "' where an expression should be")
+                ( Nothing, True ) ->
+                    Err ("mooi: '" ++ name ++ "' where an expression should be")
 
-                    else
-                        Ok ( Var name, rest )
+                ( Nothing, False ) ->
+                    Ok ( Var name, rest )
 
         other :: _ ->
             Err ("mooi: an expression should be here, not " ++ Lex.show other)
@@ -562,13 +600,13 @@ atom ts =
 
 
 fieldInit : P FieldInit
-fieldInit ts =
-    case ts of
+fieldInit tokens =
+    case tokens of
         (Sym "...") :: rest ->
-            expr rest |> Result.map (\( x, left ) -> ( Spread x, left ))
+            map Spread expr rest
 
         (Name name) :: (Sym ":") :: rest ->
-            expr rest |> Result.map (\( x, left ) -> ( Named name x, left ))
+            map (Named name) expr rest
 
         _ ->
             Err "mooi: a field of a record should be here"

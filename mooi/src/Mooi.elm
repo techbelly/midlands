@@ -3,7 +3,7 @@ module Mooi exposing
     , load, global, call, apply, ask
     , succeed, refuse, broken, andThen, map, each, traverse, fold
     , same, truthy, isNull, toStr, describe, tagOf, plain
-    , fn1, fn2, fn3, pure1, pure2, pure3
+    , fn0, fn1, fn2, fn3, pure1, pure2, pure3
     )
 
 {-| mooi: a small equational language for writing down what another
@@ -31,7 +31,17 @@ type Value s
     | Str String
     | List (List (Value s))
     | Rec (Dict String (Value s))
-    | Fn Int (List (Value s)) (List (Value s) -> M s (Value s)) -- its arity, the arguments it has so far (latest first), and what it does with them all
+    | Fn (Function s)
+
+
+{-| A function is curried by its arity: it keeps the arguments it is given,
+latest first, until it has them all.
+-}
+type alias Function s =
+    { arity : Int
+    , given : List (Value s)
+    , withAll : List (Value s) -> M s (Value s)
+    }
 
 
 {-| Why there is no answer: the host's `fail` refused the program (it is
@@ -254,7 +264,7 @@ toStr v =
         Rec _ ->
             "{…}"
 
-        Fn _ _ _ ->
+        Fn _ ->
             "a function"
 
 
@@ -265,12 +275,19 @@ tagOf : Value s -> Maybe String
 tagOf v =
     case v of
         Rec fields ->
-            case Dict.get "kind" fields of
-                Just (Str tag) ->
-                    Just tag
+            kindOf fields
 
-                _ ->
-                    Nothing
+        _ ->
+            Nothing
+
+
+{-| The kind of node a record's fields make it, if they make it one.
+-}
+kindOf : Dict String (Value s) -> Maybe String
+kindOf fields =
+    case Dict.get "kind" fields of
+        Just (Str kind) ->
+            Just kind
 
         _ ->
             Nothing
@@ -301,7 +318,7 @@ plain v =
         Rec fields ->
             Rec (Dict.map (\_ x -> plain x) fields)
 
-        Fn _ _ _ ->
+        Fn _ ->
             Null
 
 
@@ -329,12 +346,14 @@ cell's `get`) is called by applying it to anything.
 apply : Value s -> Value s -> M s (Value s)
 apply f x =
     case f of
-        Fn arity sofar withAll ->
-            if List.length sofar + 1 >= arity then
-                withAll (List.reverse (x :: sofar))
+        Fn function ->
+            if List.length function.given + 1 >= function.arity then
+                function.withAll (List.reverse (x :: function.given))
 
             else
-                succeed (Fn arity (x :: sofar) withAll)
+                -- written out whole: a record update copies field by field, and
+                -- every call with two arguments or more comes through here
+                succeed (Fn { arity = function.arity, given = x :: function.given, withAll = function.withAll })
 
         _ ->
             broken ("applying a non-function (" ++ describe f ++ ")")
@@ -345,12 +364,23 @@ call f args =
     fold apply f args
 
 
+{-| A function of so many arguments, given none of them yet.
+-}
+curried : Int -> (List (Value s) -> M s (Value s)) -> Value s
+curried arity withAll =
+    Fn { arity = arity, given = [], withAll = withAll }
+
+
 {-| Host functions, by how many arguments they take.
 -}
+fn0 : M s (Value s) -> Value s
+fn0 answer =
+    curried 0 (\_ -> answer)
+
+
 fn1 : (Value s -> M s (Value s)) -> Value s
 fn1 f =
-    Fn 1
-        []
+    curried 1
         (\args ->
             case args of
                 a :: _ ->
@@ -363,8 +393,7 @@ fn1 f =
 
 fn2 : (Value s -> Value s -> M s (Value s)) -> Value s
 fn2 f =
-    Fn 2
-        []
+    curried 2
         (\args ->
             case args of
                 a :: b :: _ ->
@@ -377,8 +406,7 @@ fn2 f =
 
 fn3 : (Value s -> Value s -> Value s -> M s (Value s)) -> Value s
 fn3 f =
-    Fn 3
-        []
+    curried 3
         (\args ->
             case args of
                 a :: b :: c :: _ ->
@@ -412,18 +440,12 @@ pure3 f =
 definition shadows a host name.
 -}
 load : String -> Dict String (Value s) -> Result String (Program s)
-load src host =
-    Mooi.Parse.parse src
+load source host =
+    Mooi.Parse.parse source
+        |> Result.map clausesByName
         |> Result.andThen
-            (\defs ->
-                let
-                    clauses =
-                        List.foldl (\( name, cs ) all -> Dict.update name (\had -> Just (Maybe.withDefault [] had ++ cs)) all) Dict.empty defs
-
-                    uneven =
-                        Dict.filter (\_ cs -> List.any (\c -> List.length c.pats /= arityOf cs) cs) clauses
-                in
-                case Dict.keys uneven of
+            (\clauses ->
+                case Dict.keys (Dict.filter (\_ ofOneName -> uneven ofOneName) clauses) of
                     name :: _ ->
                         Err ("mooi: clauses of '" ++ name ++ "' differ in arity")
 
@@ -432,39 +454,44 @@ load src host =
             )
 
 
+{-| Every clause of each name, in the order written: a name's clauses need
+not stand together in the text.
+-}
+clausesByName : List Mooi.Parse.Definition -> Dict String (List Clause)
+clausesByName definitions =
+    List.foldl
+        (\definition -> Dict.update definition.name (\earlier -> Just (Maybe.withDefault [] earlier ++ definition.clauses)))
+        Dict.empty
+        definitions
+
+
+uneven : List Clause -> Bool
+uneven clauses =
+    List.any (\clause -> List.length clause.pats /= arityOf clauses) clauses
+
+
 arityOf : List Clause -> Int
 arityOf clauses =
     case clauses of
-        c :: _ ->
-            List.length c.pats
+        first :: _ ->
+            List.length first.pats
 
         [] ->
             0
 
 
-{-| What a name means at the top of a program. A definition with no
-parameters is a value, computed once on first use.
+{-| What a name means at the top of a program: what the text defines it to
+be, or else what the host supplies.
 -}
 global : Program s -> String -> M s (Value s)
 global program name =
     case Dict.get name program.clauses of
         Just clauses ->
             if arityOf clauses == 0 then
-                \st ->
-                    case Dict.get name st.once of
-                        Just v ->
-                            Ok ( v, st )
-
-                        Nothing ->
-                            case run program name clauses [] st of
-                                Ok ( v, st1 ) ->
-                                    Ok ( v, { st1 | once = Dict.insert name v st1.once } )
-
-                                Err e ->
-                                    Err e
+                constant program name clauses
 
             else
-                succeed (Fn (arityOf clauses) [] (run program name clauses))
+                succeed (curried (arityOf clauses) (tryClauses program name clauses))
 
         Nothing ->
             case Dict.get name program.host of
@@ -475,39 +502,46 @@ global program name =
                     broken ("unbound '" ++ name ++ "'")
 
 
+{-| A definition with no parameters is a value, computed once, on first
+use.
+-}
+constant : Program s -> String -> List Clause -> M s (Value s)
+constant program name clauses st =
+    case Dict.get name st.once of
+        Just v ->
+            Ok ( v, st )
+
+        Nothing ->
+            tryClauses program name clauses [] st
+                |> Result.map (\( v, st1 ) -> ( v, { st1 | once = Dict.insert name v st1.once } ))
+
+
 {-| The first clause whose patterns fit the arguments and whose guard holds.
 -}
-run : Program s -> String -> List Clause -> List (Value s) -> M s (Value s)
-run program name clauses args =
-    tryClauses program name clauses args
-
-
 tryClauses : Program s -> String -> List Clause -> List (Value s) -> M s (Value s)
 tryClauses program name clauses args =
     case clauses of
         [] ->
             broken ("no clause of '" ++ name ++ "' matches (" ++ String.join ", " (List.map describe args) ++ ")")
 
-        c :: rest ->
-            case matchAll c.pats args Dict.empty of
-                Nothing ->
+        clause :: rest ->
+            case ( matchAll clause.pats args Dict.empty, clause.guard ) of
+                ( Nothing, _ ) ->
                     tryClauses program name rest args
 
-                Just env ->
-                    case c.guard of
-                        Nothing ->
-                            eval program env c.body
+                ( Just env, Nothing ) ->
+                    eval program env clause.body
 
-                        Just guard ->
-                            eval program env guard
-                                |> andThen
-                                    (\ok ->
-                                        if truthy ok then
-                                            eval program env c.body
+                ( Just env, Just guard ) ->
+                    eval program env guard
+                        |> andThen
+                            (\holds ->
+                                if truthy holds then
+                                    eval program env clause.body
 
-                                        else
-                                            tryClauses program name rest args
-                                    )
+                                else
+                                    tryClauses program name rest args
+                            )
 
 
 
@@ -553,7 +587,7 @@ match pat v env =
         PNode name fields ->
             case v of
                 Rec has ->
-                    if tagged name has then
+                    if isKind name has then
                         List.foldl (\( f, sub ) so -> so |> Maybe.andThen (match sub (Maybe.withDefault Null (Dict.get f has)))) (Just env) fields
 
                     else
@@ -588,16 +622,17 @@ match pat v env =
                     Nothing
 
 
-{-| Whether a record is a node of this name (`tagOf`, asked the way that
-costs least: every equation tried asks it of every node pattern).
+{-| Whether a record is a node of this kind. Every equation tried asks it
+of every node pattern, so the names are compared as two strings, which
+costs less than `kindOf fields == Just name`.
 -}
-tagged : String -> Dict String (Value s) -> Bool
-tagged name fields =
-    case Dict.get "kind" fields of
-        Just (Str tag) ->
-            tag == name
+isKind : String -> Dict String (Value s) -> Bool
+isKind name fields =
+    case kindOf fields of
+        Just kind ->
+            kind == name
 
-        _ ->
+        Nothing ->
             False
 
 
@@ -635,141 +670,170 @@ eval program env expr =
                 Nothing ->
                     global program name
 
-        Field of_ name ->
-            eval program env of_
-                |> andThen
-                    (\o ->
-                        case o of
-                            Rec fields ->
-                                succeed (Maybe.withDefault Null (Dict.get name fields))
-
-                            Null ->
-                                broken ("'." ++ name ++ "' of null")
-
-                            _ ->
-                                succeed Null
-                    )
+        Field record name ->
+            eval program env record |> andThen (field name)
 
         ListOf items ->
             traverse (eval program env) items |> map List
 
         Record kind inits ->
-            fold
-                (\fields init ->
-                    case init of
-                        Named name x ->
-                            eval program env x |> map (\v -> Dict.insert name v fields)
+            fold (withField program env) (ofKind kind) inits |> map Rec
 
-                        Spread x ->
-                            eval program env x
-                                |> map
-                                    (\v ->
-                                        case v of
-                                            Rec more ->
-                                                Dict.union more fields
+        App function argument ->
+            eval program env function
+                |> andThen (\f -> eval program env argument |> andThen (apply f))
 
-                                            _ ->
-                                                fields
-                                    )
-                )
-                (case kind of
-                    Just k ->
-                        Dict.singleton "kind" (Str k)
-
-                    Nothing ->
-                        Dict.empty
-                )
-                inits
-                |> map Rec
-
-        App f x ->
-            eval program env f
-                |> andThen (\fv -> eval program env x |> andThen (\xv -> apply fv xv))
-
-        If c t f ->
-            eval program env c
+        If condition whenTrue whenFalse ->
+            eval program env condition
                 |> andThen
-                    (\cv ->
-                        if truthy cv then
-                            eval program env t
+                    (\holds ->
+                        if truthy holds then
+                            eval program env whenTrue
 
                         else
-                            eval program env f
+                            eval program env whenFalse
                     )
 
-        Let binds body ->
-            fold
-                (\inner ( pat, x ) ->
-                    eval program inner x
-                        |> andThen
-                            (\v ->
-                                case match pat v inner of
-                                    Just bound ->
-                                        succeed bound
-
-                                    Nothing ->
-                                        broken "let pattern did not match"
-                            )
-                )
-                env
-                binds
+        Let bindings body ->
+            fold (bind program) env bindings
                 |> andThen (\inner -> eval program inner body)
 
         Lam pats body ->
-            succeed
-                (Fn (List.length pats)
-                    []
-                    (\args ->
-                        case matchAll pats args env of
-                            Just inner ->
-                                eval program inner body
+            succeed (curried (List.length pats) (closure program env pats body))
 
-                            Nothing ->
-                                broken "lambda pattern did not match"
+        Bin op left right ->
+            eval program env left
+                |> andThen
+                    (\leftSide ->
+                        case afterLeft op leftSide of
+                            LeftIsTheAnswer ->
+                                succeed leftSide
+
+                            RightIsTheAnswer ->
+                                eval program env right
+
+                            BothAreNeeded ->
+                                eval program env right |> andThen (strict op leftSide)
                     )
-                )
 
-        Bin op a b ->
-            case op of
-                ";" ->
-                    eval program env a |> andThen (\_ -> eval program env b)
 
-                "??" ->
-                    eval program env a
-                        |> andThen
-                            (\av ->
-                                if isNull av then
-                                    eval program env b
+{-| A field of a record. What is not a record has no fields, and to ask one
+of the missing value is a mistake.
+-}
+field : String -> Value s -> M s (Value s)
+field name record =
+    case record of
+        Rec fields ->
+            succeed (Maybe.withDefault Null (Dict.get name fields))
 
-                                else
-                                    succeed av
-                            )
+        Null ->
+            broken ("'." ++ name ++ "' of null")
 
-                "||" ->
-                    eval program env a
-                        |> andThen
-                            (\av ->
-                                if truthy av then
-                                    succeed av
+        _ ->
+            succeed Null
 
-                                else
-                                    eval program env b
-                            )
 
-                "&&" ->
-                    eval program env a
-                        |> andThen
-                            (\av ->
-                                if truthy av then
-                                    eval program env b
+{-| The fields a record starts with: a node's say what kind it is.
+-}
+ofKind : Maybe String -> Dict String (Value s)
+ofKind kind =
+    case kind of
+        Just name ->
+            Dict.singleton "kind" (Str name)
 
-                                else
-                                    succeed av
-                            )
+        Nothing ->
+            Dict.empty
 
-                _ ->
-                    eval program env a
-                        |> andThen (\av -> eval program env b |> andThen (\bv -> strict op av bv))
+
+{-| A record's fields with one more set, or with all of another record's
+(`...other`) set over them.
+-}
+withField : Program s -> Env s -> Dict String (Value s) -> FieldInit -> M s (Dict String (Value s))
+withField program env fields init =
+    case init of
+        Named name x ->
+            eval program env x |> map (\v -> Dict.insert name v fields)
+
+        Spread x ->
+            eval program env x |> map (\v -> Dict.union (fieldsOf v) fields)
+
+
+fieldsOf : Value s -> Dict String (Value s)
+fieldsOf v =
+    case v of
+        Rec fields ->
+            fields
+
+        _ ->
+            Dict.empty
+
+
+{-| The environment with one binding of a `let` added: each sees those
+before it.
+-}
+bind : Program s -> Env s -> ( Pat, Expr ) -> M s (Env s)
+bind program env ( pat, x ) =
+    eval program env x
+        |> andThen
+            (\v ->
+                case match pat v env of
+                    Just bound ->
+                        succeed bound
+
+                    Nothing ->
+                        broken "let pattern did not match"
+            )
+
+
+{-| What a lambda does with its arguments: its body, where it was written.
+-}
+closure : Program s -> Env s -> List Pat -> Expr -> List (Value s) -> M s (Value s)
+closure program env pats body args =
+    case matchAll pats args env of
+        Just inner ->
+            eval program inner body
+
+        Nothing ->
+            broken "lambda pattern did not match"
+
+
+{-| What is known of an operator's answer once its left side is.
+-}
+type AfterLeft
+    = LeftIsTheAnswer
+    | RightIsTheAnswer
+    | BothAreNeeded
+
+
+afterLeft : String -> Value s -> AfterLeft
+afterLeft op left =
+    case op of
+        ";" ->
+            RightIsTheAnswer
+
+        "??" ->
+            if isNull left then
+                RightIsTheAnswer
+
+            else
+                LeftIsTheAnswer
+
+        "||" ->
+            if truthy left then
+                LeftIsTheAnswer
+
+            else
+                RightIsTheAnswer
+
+        "&&" ->
+            if truthy left then
+                RightIsTheAnswer
+
+            else
+                LeftIsTheAnswer
+
+        _ ->
+            BothAreNeeded
 
 
 {-| The operators that evaluate both sides first.

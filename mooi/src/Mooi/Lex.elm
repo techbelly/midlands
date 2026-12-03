@@ -28,6 +28,259 @@ lex source =
     tokens (String.toList (layout source)) []
 
 
+show : Token -> String
+show token =
+    case token of
+        Name written ->
+            "'" ++ written ++ "'"
+
+        NodeOpen written ->
+            "'" ++ written ++ "{'"
+
+        Number n ->
+            String.fromFloat n
+
+        Text written ->
+            "\"" ++ written ++ "\""
+
+        Sym written ->
+            "'" ++ written ++ "'"
+
+        Quote written ->
+            "⟦ " ++ written ++ " ⟧"
+
+        Paragraph ->
+            "a new definition"
+
+
+
+-- LAYOUT
+
+
+{-| The text with a ¶ before each line that starts a definition, and
+without the lines that say what kind of thing a definition is.
+-}
+layout : String -> String
+layout source =
+    String.lines source
+        |> List.indexedMap layoutLine
+        |> String.join "\n"
+
+
+layoutLine : Int -> String -> String
+layoutLine index line =
+    if isSignature line then
+        ""
+
+    else if index > 0 && startsDefinition line then
+        "¶ " ++ line
+
+    else
+        line
+
+
+{-| A line starts a definition if it starts at the margin and is not a
+comment.
+-}
+startsDefinition : String -> Bool
+startsDefinition line =
+    case String.uncons line of
+        Just ( first, _ ) ->
+            not (isSpace first || first == '-')
+
+        Nothing ->
+            False
+
+
+{-| `expr : Expr → Env → Value`: a name at the margin, then a colon.
+-}
+isSignature : String -> Bool
+isSignature line =
+    case String.words line of
+        word :: ":" :: _ ->
+            String.left 1 line /= " " && String.all nameChar word
+
+        _ ->
+            False
+
+
+
+-- TOKENS
+
+
+tokens : List Char -> List Token -> Result String (List Token)
+tokens chars done =
+    case unspaced chars of
+        [] ->
+            Ok (List.reverse done)
+
+        first :: rest ->
+            case nextToken first rest of
+                Ok ( found, after ) ->
+                    tokens after (found :: done)
+
+                Err why ->
+                    Err why
+
+
+{-| What is left when the spaces and comments at the front are passed over.
+-}
+unspaced : List Char -> List Char
+unspaced chars =
+    case chars of
+        '-' :: '-' :: comment ->
+            unspaced (Tuple.second (span (\c -> c /= '\n') comment))
+
+        first :: rest ->
+            if isSpace first then
+                unspaced rest
+
+            else
+                chars
+
+        [] ->
+            []
+
+
+{-| The token that starts with a character, and the text after the token.
+-}
+nextToken : Char -> List Char -> Result String ( Token, List Char )
+nextToken first rest =
+    if first == '¶' then
+        Ok ( Paragraph, rest )
+
+    else if first == '⟦' then
+        quote rest
+
+    else if first == '"' then
+        text rest
+
+    else if Char.isDigit first then
+        number (first :: rest)
+
+    else if nameStart first then
+        name (first :: rest)
+
+    else
+        symbol symbols (first :: rest)
+            |> Result.fromMaybe ("mooi: unexpected '" ++ String.fromChar first ++ "'")
+
+
+quote : List Char -> Result String ( Token, List Char )
+quote afterOpening =
+    case upTo '⟧' afterOpening of
+        Just ( written, after ) ->
+            Ok ( Quote (String.trim written), after )
+
+        Nothing ->
+            Err "mooi: a ⟦ is not closed by a ⟧"
+
+
+text : List Char -> Result String ( Token, List Char )
+text afterOpening =
+    case upTo '"' afterOpening of
+        Just ( written, after ) ->
+            Ok ( Text written, after )
+
+        Nothing ->
+            Err "mooi: a string is not closed"
+
+
+{-| The text before a closing character, and the text after it.
+-}
+upTo : Char -> List Char -> Maybe ( String, List Char )
+upTo closing chars =
+    case span (\c -> c /= closing) chars of
+        ( inside, _ :: after ) ->
+            Just ( String.fromList inside, after )
+
+        ( _, [] ) ->
+            Nothing
+
+
+number : List Char -> Result String ( Token, List Char )
+number chars =
+    let
+        ( whole, afterWhole ) =
+            span Char.isDigit chars
+
+        ( fraction, after ) =
+            fractionAt afterWhole
+    in
+    case String.toFloat (String.fromList (whole ++ fraction)) of
+        Just n ->
+            Ok ( Number n, after )
+
+        Nothing ->
+            Err "mooi: a number is not one"
+
+
+{-| A point and the digits after it. A point with no digit after it is no
+part of the number.
+-}
+fractionAt : List Char -> ( List Char, List Char )
+fractionAt chars =
+    case chars of
+        '.' :: digit :: _ ->
+            if Char.isDigit digit then
+                Tuple.mapFirst ((::) '.') (span Char.isDigit (List.drop 1 chars))
+
+            else
+                ( [], chars )
+
+        _ ->
+            ( [], chars )
+
+
+name : List Char -> Result String ( Token, List Char )
+name chars =
+    case span nameChar chars of
+        ( letters, '{' :: after ) ->
+            Ok ( NodeOpen (String.fromList letters), after )
+
+        ( letters, after ) ->
+            Ok ( Name (String.fromList letters), after )
+
+
+{-| Longest first where one starts another, as the first that fits is taken.
+-}
+symbols : List String
+symbols =
+    [ "...", "->", "|>", "??", "||", "&&", "==", "!=", "<=", ">=", "++", "(", ")", "[", "]", "{", "}", ",", "=", "|", "@", "\\", ";", "<", ">", "+", "-", "*", "/", ".", ":" ]
+
+
+{-| The first of the candidates that the text starts with.
+-}
+symbol : List String -> List Char -> Maybe ( Token, List Char )
+symbol candidates chars =
+    case candidates of
+        [] ->
+            Nothing
+
+        candidate :: others ->
+            let
+                length =
+                    String.length candidate
+            in
+            if String.fromList (List.take length chars) == candidate then
+                Just ( Sym candidate, List.drop length chars )
+
+            else
+                symbol others chars
+
+
+
+-- CHARACTERS
+
+
+isSpace : Char -> Bool
+isSpace c =
+    c == ' ' || c == '\t' || c == '\n' || c == '\u{000D}'
+
+
+{-| A letter of any alphabet. `Char.isAlpha` knows only A to Z; beyond
+those, a letter is taken to be what has an upper and a lower case.
+-}
 isLetter : Char -> Bool
 isLetter c =
     Char.isAlpha c || (Char.toCode c > 127 && Char.toUpper c /= Char.toLower c)
@@ -43,155 +296,8 @@ nameChar c =
     isLetter c || Char.isDigit c || c == '_' || c == '\''
 
 
-symbols : List String
-symbols =
-    [ "...", "->", "|>", "??", "||", "&&", "==", "!=", "<=", ">=", "++", "(", ")", "[", "]", "{", "}", ",", "=", "|", "@", "\\", ";", "<", ">", "+", "-", "*", "/", ".", ":" ]
-
-
-{-| A line starting at column 0 (but for the first, and for comments) starts
-a definition.
+{-| The items at the front of a list that are to be kept, and the rest.
 -}
-layout : String -> String
-layout src =
-    String.lines src
-        |> List.indexedMap
-            (\i line ->
-                case String.uncons line of
-                    Just ( c, _ ) ->
-                        if isSignature line then
-                            ""
-
-                        else if i > 0 && not (c == ' ' || c == '\t' || c == '\u{000D}' || c == '-') then
-                            "¶ " ++ line
-
-                        else
-                            line
-
-                    Nothing ->
-                        line
-            )
-        |> String.join "\n"
-
-
-{-| `expr : Expr → Env → Value`: a name at the margin, then a colon.
--}
-isSignature : String -> Bool
-isSignature line =
-    case String.words line of
-        name :: ":" :: _ ->
-            String.left 1 line /= " " && String.all nameChar name
-
-        _ ->
-            False
-
-
-tokens : List Char -> List Token -> Result String (List Token)
-tokens chars done =
-    case chars of
-        [] ->
-            Ok (List.reverse done)
-
-        c :: rest ->
-            if c == ' ' || c == '\n' || c == '\t' || c == '\u{000D}' then
-                tokens rest done
-
-            else if c == '¶' then
-                tokens rest (Paragraph :: done)
-
-            else if c == '-' && List.head rest == Just '-' then
-                tokens (dropWhile (\x -> x /= '\n') rest) done
-
-            else if c == '⟦' then
-                let
-                    ( inside, after ) =
-                        span (\x -> x /= '⟧') rest
-                in
-                case after of
-                    _ :: more ->
-                        tokens more (Quote (String.trim (String.fromList inside)) :: done)
-
-                    [] ->
-                        Err "mooi: a ⟦ is not closed by a ⟧"
-
-            else if c == '"' then
-                let
-                    ( inside, after ) =
-                        span (\x -> x /= '"') rest
-                in
-                case after of
-                    _ :: more ->
-                        tokens more (Text (String.fromList inside) :: done)
-
-                    [] ->
-                        Err "mooi: a string is not closed"
-
-            else if Char.isDigit c then
-                let
-                    ( whole, after ) =
-                        span Char.isDigit chars
-
-                    ( digits, more ) =
-                        case after of
-                            '.' :: d :: _ ->
-                                if Char.isDigit d then
-                                    let
-                                        ( fraction, beyond ) =
-                                            span Char.isDigit (List.drop 1 after)
-                                    in
-                                    ( whole ++ ('.' :: fraction), beyond )
-
-                                else
-                                    ( whole, after )
-
-                            _ ->
-                                ( whole, after )
-                in
-                case String.toFloat (String.fromList digits) of
-                    Just n ->
-                        tokens more (Number n :: done)
-
-                    Nothing ->
-                        Err "mooi: a number is not one"
-
-            else if nameStart c then
-                let
-                    ( name, after ) =
-                        span nameChar chars
-                in
-                case after of
-                    '{' :: more ->
-                        tokens more (NodeOpen (String.fromList name) :: done)
-
-                    _ ->
-                        tokens after (Name (String.fromList name) :: done)
-
-            else
-                case firstSymbol chars symbols of
-                    Just ( sym, after ) ->
-                        tokens after (Sym sym :: done)
-
-                    Nothing ->
-                        Err ("mooi: unexpected '" ++ String.fromChar c ++ "'")
-
-
-firstSymbol : List Char -> List String -> Maybe ( String, List Char )
-firstSymbol chars candidates =
-    case candidates of
-        [] ->
-            Nothing
-
-        sym :: others ->
-            let
-                n =
-                    String.length sym
-            in
-            if String.fromList (List.take n chars) == sym then
-                Just ( sym, List.drop n chars )
-
-            else
-                firstSymbol chars others
-
-
 span : (a -> Bool) -> List a -> ( List a, List a )
 span keep list =
     spanHelp keep list []
@@ -209,42 +315,3 @@ spanHelp keep list taken =
 
         [] ->
             ( List.reverse taken, [] )
-
-
-dropWhile : (a -> Bool) -> List a -> List a
-dropWhile drop list =
-    case list of
-        x :: rest ->
-            if drop x then
-                dropWhile drop rest
-
-            else
-                list
-
-        [] ->
-            []
-
-
-show : Token -> String
-show t =
-    case t of
-        Name n ->
-            "'" ++ n ++ "'"
-
-        NodeOpen n ->
-            "'" ++ n ++ "{'"
-
-        Number n ->
-            String.fromFloat n
-
-        Text s ->
-            "\"" ++ s ++ "\""
-
-        Sym s ->
-            "'" ++ s ++ "'"
-
-        Quote q ->
-            "⟦ " ++ q ++ " ⟧"
-
-        Paragraph ->
-            "a new definition"

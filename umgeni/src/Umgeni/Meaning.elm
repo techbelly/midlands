@@ -25,7 +25,7 @@ names bound to values, and the equations loaded with all of it.
 -}
 
 import Dict exposing (Dict)
-import Mooi exposing (M, Value(..), andThen, fn1, fn2, fn3, pure1, pure2, pure3, succeed)
+import Mooi exposing (M, Value(..), andThen, fn0, fn1, fn2, fn3, pure1, pure2, pure3, succeed)
 import Mooi.Prelude
 import Nile.Ast as A
 import Nile.Decode
@@ -86,7 +86,7 @@ asValue domain =
 cellValue : Cell s -> Value s
 cellValue cell =
     record
-        [ ( "get", Fn 0 [] (\_ -> cell.get) )
+        [ ( "get", fn0 cell.get )
         , ( "set", fn1 (\value -> done (cell.set value)) )
         ]
 

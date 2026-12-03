@@ -20,7 +20,15 @@ import Nile.Preprocess as Pre
 -}
 type alias OpTable =
     { prefix : List String
-    , outfix : List ( String, String )
+    , outfix : List Outfix
+    }
+
+
+{-| An operator written around its operand, as `|x|` is.
+-}
+type alias Outfix =
+    { open : String
+    , close : String
     }
 
 
@@ -29,9 +37,13 @@ emptyOps =
     { prefix = [], outfix = [] }
 
 
+{-| What a rule reads from: the text, the operators that may be used in it,
+and for each logical line of the text the line of the source it starts on.
+-}
 type alias Ctx =
     { src : Array Char
     , ops : OpTable
+    , lineStarts : List Int
     }
 
 
@@ -198,6 +210,9 @@ lit text ctx i =
     Maybe.map (\j -> ( (), j )) (exactly text ctx (spaces ctx i))
 
 
+{-| A letter of any alphabet. `Char.isAlpha` knows only A to Z; beyond
+those, a letter is taken to be what has an upper and a lower case.
+-}
 isLetter : Char -> Bool
 isLetter c =
     Char.isAlpha c || (Char.toCode c > 127 && Char.toUpper c /= Char.toLower c)
@@ -364,7 +379,7 @@ userInfixOp ctx i0 =
             spaces ctx i0
 
         extra =
-            ctx.ops.prefix ++ List.concatMap (\( open, close ) -> [ open, close ]) ctx.ops.outfix
+            ctx.ops.prefix ++ List.concatMap (\outfix -> [ outfix.open, outfix.close ]) ctx.ops.outfix
 
         firstReserved candidates =
             case candidates of
@@ -829,7 +844,7 @@ primExpr ctx i =
         [ succeed identity |> skip (lit "{") |> keep condExpr |> skip (lit "}")
         , succeed (UnOp "⌊_⌋") |> skip (lit "⌊") |> keep expr |> skip (lit "⌋")
         , succeed (UnOp "⌈_⌉") |> skip (lit "⌈") |> keep expr |> skip (lit "⌉")
-        , oneOf (List.map (\( open, close ) -> succeed (UnOp (open ++ "_" ++ close)) |> skip (lit open) |> keep expr |> skip (lit close)) ctx.ops.outfix)
+        , oneOf (List.map (\{ open, close } -> succeed (UnOp (open ++ "_" ++ close)) |> skip (lit open) |> keep expr |> skip (lit close)) ctx.ops.outfix)
         , succeed
             (\elements ->
                 case elements of
@@ -877,95 +892,140 @@ condExpr ctx i =
 -- A PROGRAM
 
 
-{-| The prefix and outfix operators a source declares: every line that
-starts at the margin and is, whole, an operator definition's header.
+{-| Files in order, sharing one table of operators.
 -}
-scanOps : String -> OpTable -> OpTable
-scanOps source table =
-    String.split "\n" source
-        |> List.foldl
-            (\line ops ->
-                case String.uncons line of
-                    Nothing ->
-                        ops
-
-                    Just ( c, _ ) ->
-                        if c == ' ' || c == '\t' then
-                            ops
-
-                        else
-                            let
-                                ctx =
-                                    { src = Array.fromList (String.toList (String.trimRight line)), ops = emptyOps }
-                            in
-                            case opDefHeader ctx 0 of
-                                Just ( header, end ) ->
-                                    if spaces ctx end /= Array.length ctx.src then
-                                        ops
-
-                                    else
-                                        let
-                                            def =
-                                                header (Num 0)
-                                        in
-                                        case ( def.fixity, def.closeOp ) of
-                                            ( A.Prefix, _ ) ->
-                                                if List.member def.op ops.prefix then
-                                                    ops
-
-                                                else
-                                                    { ops | prefix = ops.prefix ++ [ def.op ] }
-
-                                            ( A.Outfix, Just close ) ->
-                                                if List.any (\( open, _ ) -> open == def.op) ops.outfix then
-                                                    { ops | outfix = List.map (\( open, was ) -> if open == def.op then ( open, close ) else ( open, was )) ops.outfix }
-
-                                                else
-                                                    { ops | outfix = ops.outfix ++ [ ( def.op, close ) ] }
-
-                                            _ ->
-                                                ops
-
-                                Nothing ->
-                                    ops
-            )
-            table
+parseProgram : List String -> Result String (List A.Module)
+parseProgram sources =
+    parseModules emptyOps sources
 
 
-{-| One source file, given the operators earlier files declared; with the
-table as this file leaves it.
+parseModules : OpTable -> List String -> Result String (List A.Module)
+parseModules earlier sources =
+    case sources of
+        [] ->
+            Ok []
+
+        source :: later ->
+            let
+                ops =
+                    declaredOps earlier source
+            in
+            parseModule ops source
+                |> Result.andThen (\first -> Result.map ((::) first) (parseModules ops later))
+
+
+{-| One source file, given the operators that it and the files before it
+declare.
 -}
-parseModule : String -> OpTable -> Result String ( A.Module, OpTable )
-parseModule source table =
-    let
-        ops =
-            scanOps source table
-    in
+parseModule : OpTable -> String -> Result String A.Module
+parseModule ops source =
     Pre.preprocess source
         |> Result.andThen
-            (\text ->
-                let
-                    ctx =
-                        { src = Array.fromList (String.toList text), ops = ops }
-                in
-                topLevels ctx (Pre.lineNumbers source) 0 []
-                    |> Result.map (\decls -> ( decls, ops ))
+            (\prepared ->
+                topLevels { src = Array.fromList (String.toList prepared.text), ops = ops, lineStarts = prepared.lineStarts } 0 []
             )
 
 
-topLevels : Ctx -> List Int -> Int -> List A.TopLevel -> Result String (List A.TopLevel)
-topLevels ctx lines i done =
-    if spaces ctx i >= Array.length ctx.src then
+topLevels : Ctx -> Int -> List A.TopLevel -> Result String (List A.TopLevel)
+topLevels ctx i done =
+    if atEnd ctx i then
         Ok (List.reverse done)
 
     else
         case oneOf [ typeDef, opDef, process ] ctx i of
             Just ( decl, j ) ->
-                topLevels ctx lines j (decl :: done)
+                topLevels ctx j (decl :: done)
 
             Nothing ->
-                Err (complaint ctx lines i)
+                Err (complaint ctx i)
 
+
+{-| Whether nothing but spaces is left to read.
+-}
+atEnd : Ctx -> Int -> Bool
+atEnd ctx i =
+    spaces ctx i >= Array.length ctx.src
+
+
+
+-- THE OPERATORS A SOURCE DECLARES
+
+
+{-| The table with a source's prefix and outfix operators added. A line
+declares one if it starts at the margin and is, whole, an operator
+definition's header.
+-}
+declaredOps : OpTable -> String -> OpTable
+declaredOps earlier source =
+    String.split "\n" source
+        |> List.filter startsAtMargin
+        |> List.filterMap wholeHeader
+        |> List.foldl declare earlier
+
+
+startsAtMargin : String -> Bool
+startsAtMargin line =
+    not (String.startsWith " " line || String.startsWith "\t" line)
+
+
+{-| The operator definition a line is the header of, if it is one and
+nothing more. It is read before any operator is known, as a header needs
+none.
+-}
+wholeHeader : String -> Maybe A.OpDef
+wholeHeader line =
+    let
+        ctx =
+            { src = Array.fromList (String.toList (String.trimRight line)), ops = emptyOps, lineStarts = [] }
+    in
+    case opDefHeader ctx 0 of
+        Just ( header, end ) ->
+            if atEnd ctx end then
+                -- only the operator is wanted, so any body will do
+                Just (header (Num 0))
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+declare : A.OpDef -> OpTable -> OpTable
+declare def ops =
+    case ( def.fixity, def.closeOp ) of
+        ( A.Prefix, _ ) ->
+            if List.member def.op ops.prefix then
+                ops
+
+            else
+                { ops | prefix = ops.prefix ++ [ def.op ] }
+
+        ( A.Outfix, Just close ) ->
+            { ops | outfix = withOutfix { open = def.op, close = close } ops.outfix }
+
+        _ ->
+            ops
+
+
+{-| An outfix operator declared a second time keeps its place among the
+others, and closes as the later declaration says.
+-}
+withOutfix : Outfix -> List Outfix -> List Outfix
+withOutfix declared outfixes =
+    if List.any (\outfix -> outfix.open == declared.open) outfixes then
+        List.map
+            (\outfix ->
+                if outfix.open == declared.open then
+                    declared
+
+                else
+                    outfix
+            )
+            outfixes
+
+    else
+        outfixes ++ [ declared ]
 
 
 
@@ -978,11 +1038,11 @@ of line Nile has; the first that cannot be read is the one named. If every
 line reads, they do not go together (a statement where a ∀ should be, a
 block under nothing), and the definition is named.
 -}
-complaint : Ctx -> List Int -> Int -> String
-complaint ctx lines start =
+complaint : Ctx -> Int -> String
+complaint ctx start =
     let
         numbered at =
-            "line " ++ String.fromInt (lineAt ctx lines at) ++ ": "
+            "line " ++ String.fromInt (lineAt ctx at) ++ ": "
 
         text at =
             String.left 60 (slice ctx at (while (\c -> c /= Pre.eol) ctx at))
@@ -995,16 +1055,17 @@ complaint ctx lines start =
             numbered start ++ "the lines of this definition can each be read, but not together: " ++ text start
 
 
-{-| The physical line a place in the text is on: as many end of line marks
-come before it as logical lines do.
+{-| The line of the source a place in the text is on. Every logical line
+ends in one end of line mark, so the marks before a place count the logical
+lines before it.
 -}
-lineAt : Ctx -> List Int -> Int -> Int
-lineAt ctx lines at =
+lineAt : Ctx -> Int -> Int
+lineAt ctx at =
     let
-        before =
+        linesBefore =
             List.length (List.filter (\c -> c == Pre.eol) (Array.toList (Array.slice 0 at ctx.src)))
     in
-    Maybe.withDefault 0 (List.head (List.drop before lines))
+    Maybe.withDefault 0 (List.head (List.drop linesBefore ctx.lineStarts))
 
 
 {-| Where the definition that starts here ends: at the next line that
@@ -1082,20 +1143,3 @@ aLine =
     ]
         ++ List.map ignored oneLineStmts
         ++ [ ignored (expr |> skip eol) ]
-
-
-{-| Files in order, sharing one table of operators.
--}
-parseProgram : List String -> Result String (List A.Module)
-parseProgram sources =
-    List.foldl
-        (\source so ->
-            so
-                |> Result.andThen
-                    (\( modules, table ) ->
-                        parseModule source table |> Result.map (\( m, ops ) -> ( m :: modules, ops ))
-                    )
-        )
-        (Ok ( [], emptyOps ))
-        sources
-        |> Result.map (\( modules, _ ) -> List.reverse modules)

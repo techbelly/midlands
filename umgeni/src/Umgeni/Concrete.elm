@@ -27,7 +27,7 @@ give every output with its derivatives.
 
 import Array exposing (Array)
 import Dict exposing (Dict)
-import Mooi exposing (M, Value(..), fn1, succeed)
+import Mooi exposing (M, Value(..), fn0, fn1, succeed)
 import Mooi.Prelude
 import Nile.Ast as A
 import Umgeni.Data as Data
@@ -645,9 +645,9 @@ started machine st =
     in
     Ok
         ( Data.record
-            [ ( "prologue", Fn 0 [] (\_ -> phaseOf id .prologue Null) )
+            [ ( "prologue", fn0 (phaseOf id .prologue Null) )
             , ( "step", fn1 (\value -> phaseOf id .step (token value)) )
-            , ( "flush", Fn 0 [] (\_ -> phaseOf id .flush Null) )
+            , ( "flush", fn0 (phaseOf id .flush Null) )
             ]
         , { st | host = Machines (Dict.insert id machine running) }
         )
