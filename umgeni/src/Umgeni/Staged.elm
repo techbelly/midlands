@@ -318,4 +318,4 @@ stageGenerator semantics generator =
 -}
 stageExpr : Semantics -> V -> V -> Result Error V
 stageExpr semantics expr environment =
-    run (Meaning.call semantics "expr" [ expr, environment ])
+    run (Meaning.call semantics "expr" [ environment, expr ])

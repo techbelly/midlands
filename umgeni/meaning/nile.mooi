@@ -4,9 +4,9 @@
 -- ⟦ a op b ⟧ is any expression with an operator between two others. The
 -- letters, and every way of writing used, are set out in syntax.mooi,
 -- which is read before this file. Under a heading such as
--- `expr : Expression → Environment → Value` each line is an equation for
--- `expr`; a heading's parameters, `(io : Streams)`, are in scope in every
--- equation under it.
+-- `expr (ρ : Environment) : Expression → Value` each line is an equation
+-- for `expr`, and the heading's parameter ρ, the environment, is in scope
+-- in every one of them: `expr ρ e` is the value of e in ρ.
 
 -- The equations do not say what a number is, or what it is to emit one.
 -- That is left to a reader, D (the domain), and who reads decides what the
@@ -49,14 +49,14 @@ machine prologue arms epilogue ρ0 io =
 stateLayout prologue ρ0 = scanState ρ0 0 (filter isDecl prologue)
 scanState ρ base []                      = []
 scanState ρ base [declaration, ...rest]  =
-  let variables = declares declaration ρ
+  let variables = declares ρ declaration
   in layoutOf variables base ++ scanState (bindPairs ρ variables) (base + sumWidths variables) rest
 
 -- The names a declaration declares, each with its first value.
-declares : Statement → Environment → Names and Values
-  ⟦ x = e ⟧ ρ     = [[x, expr e ρ]]
-  ⟦ x : T = e ⟧ ρ = [[x, ascribe (expr e ρ) T]]
-  ⟦ p = e ⟧ ρ     = destructure p (expr e ρ)
+declares (ρ : Environment) : Statement → Names and Values
+  ⟦ x = e ⟧     = [[x, expr ρ e]]
+  ⟦ x : T = e ⟧ = [[x, ascribe (expr ρ e) T]]
+  ⟦ p = e ⟧     = destructure p (expr ρ e)
 
 layoutOf [] base                         = []
 layoutOf [[name, value], ...rest] base   =
@@ -111,24 +111,24 @@ writeBack update = eachi (\cell i -> (D.state (update.slot.base + i)).set (cell.
 prime x = x ++ "'"
 
 -- A statement does something, and gives the environment that follows it.
-exec (io : Streams) : Statement → Environment → Environment
-  ⟦ x = e ⟧ ρ       = bind ρ x (share x (expr e ρ))
-  ⟦ x : T = e ⟧ ρ   = bind ρ x (share x (ascribe (expr e ρ) T))
-  ⟦ p = e ⟧ ρ       = foldl assignOrBind ρ (destructure p (share "#pat" (expr e ρ)))
-  ⟦ x' = e ⟧ ρ      = assignTo ρ (prime x) (expr e ρ)
-  ⟦ >> es ⟧ ρ       = send D.emit io.output misfit.out es ρ
-  ⟦ << es ⟧ ρ
+exec (io : Streams) (ρ : Environment) : Statement → Environment
+  ⟦ x = e ⟧       = bind ρ x (share x (expr ρ e))
+  ⟦ x : T = e ⟧   = bind ρ x (share x (ascribe (expr ρ e) T))
+  ⟦ p = e ⟧       = foldl assignOrBind ρ (destructure p (share "#pat" (expr ρ e)))
+  ⟦ x' = e ⟧      = assignTo ρ (prime x) (expr ρ e)
+  ⟦ >> es ⟧       = send D.emit io.output misfit.out es ρ
+  ⟦ << es ⟧
     | io.flush  = fail mistake.feedInFlush
     | otherwise = send D.feed io.input misfit.in es ρ
-  ⟦ if c yes ⟧ ρ    = D.branch (scalarOf (expr c ρ)) (\_ -> execs io yes ρ) (\_ -> ρ); ρ
-  ⟦ if c yes else no ⟧ ρ =
-    D.branch (scalarOf (expr c ρ)) (\_ -> execs io yes ρ) (\_ -> execs io no ρ); ρ
-  ⟦ ⇒ pipeline ⟧ ρ  = D.forward (map (stage ρ) pipeline); ρ
+  ⟦ if c yes ⟧    = D.branch (scalarOf (expr ρ c)) (\_ -> execs io yes ρ) (\_ -> ρ); ρ
+  ⟦ if c yes else no ⟧ =
+    D.branch (scalarOf (expr ρ c)) (\_ -> execs io yes ρ) (\_ -> execs io no ρ); ρ
+  ⟦ ⇒ pipeline ⟧  = D.forward (map (stage ρ) pipeline); ρ
 
 -- Each value in turn, fitted to the stream's type and handed on.
-send hand type complaint es ρ = each (\e -> hand (fitLeaves (expr e ρ) type complaint)) es; ρ
+send hand type complaint es ρ = each (\e -> hand (fitLeaves (expr ρ e) type complaint)) es; ρ
 
-execs io statements ρ = foldl (\ρ statement -> exec io statement ρ) ρ statements
+execs io statements ρ = foldl (\ρ statement -> exec io ρ statement) ρ statements
 
 assignOrBind ρ [name, value]
   | primed name = assignTo ρ name value
@@ -149,24 +149,24 @@ stage (ρ : Environment) : Stage → Becoming
   ⟦ S ( args ) ⟧
     | P.params S == null = fail (fmt mistake.noProcess [S])
     | otherwise          = {name: S, args: concat (zipWith (argument ρ) args (P.params S))}
-argument ρ arg shape = fitLeaves (expr arg ρ) shape misfit.argument
+argument ρ arg shape = fitLeaves (expr ρ arg) shape misfit.argument
 
 -- An expression has a value: a tree with scalars at its leaves.
-expr : Expression → Environment → Value
-  ⟦ n ⟧ ρ            = scalar (D.num n)
-  ⟦ x ⟧ ρ            = lookup ρ x
-  ⟦ a op b ⟧ ρ       = apply op [expr a ρ, expr b ρ]
-  ⟦ op a ⟧ ρ         = apply op [expr a ρ]
-  ⟦ { cases, e } ⟧ ρ = foldr (guard ρ) (expr e ρ) cases
-  ⟦ ( es ) ⟧ ρ       = tuple (map (\e -> expr e ρ) es)
-  ⟦ e . f ⟧ ρ        = part (expr e ρ) f
-  ⟦ e : T ⟧ ρ        = fitted (expr e ρ) (P.type T) misfit.typed
+expr (ρ : Environment) : Expression → Value
+  ⟦ n ⟧            = scalar (D.num n)
+  ⟦ x ⟧            = lookup ρ x
+  ⟦ a op b ⟧       = apply op [expr ρ a, expr ρ b]
+  ⟦ op a ⟧         = apply op [expr ρ a]
+  ⟦ { cases, e } ⟧ = foldr (guard ρ) (expr ρ e) cases
+  ⟦ ( es ) ⟧       = tuple (map (expr ρ) es)
+  ⟦ e . f ⟧        = part (expr ρ e) f
+  ⟦ e : T ⟧        = fitted (expr ρ e) (P.type T) misfit.typed
 
 -- { a if c, rest } is a choice between a and rest by c, lifted like any
 -- operator (R is the shape of one Real, from values.mooi).
 guard ρ arm rest =
   let select = \[test, taken, other] -> scalar (D.select (bare test) (bare taken) (bare other))
-  in lift [R, R, R] select [expr arm.cond ρ, expr arm.value ρ, rest]
+  in lift [R, R, R] select [expr ρ arm.cond, expr ρ arm.value, rest]
 
 -- An operator is a builtin on scalars, or one the program defines: its
 -- body, with its parameters bound to the arguments, the value fitted to
@@ -177,7 +177,7 @@ apply op args
   | otherwise       = let defined = P.op op in lift (map (\param -> param.shape) defined.params) (applyDefined op defined) args
 applyDefined op defined args =
   let ρ = bindAll empty (map (\param -> param.name) defined.params) args
-  in fitted (expr defined.body ρ) defined.result (fmt mistake.wrongResult [op])
+  in fitted (expr ρ defined.body) defined.result (fmt mistake.wrongResult [op])
 
 ascribe value T = fitted value (P.type T) misfit.declared
 
