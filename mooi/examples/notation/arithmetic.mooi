@@ -1,16 +1,17 @@
 -- A language of sums and products of x, and what it means.
 --
 -- This is examples/arithmetic.mooi again, with the language on the page.
--- First the letters used for its pieces, then how each kind of sum is
--- written with them; from then on a sum is written as a sum.
+-- First the letters used for its pieces, then the ways of writing a sum
+-- with them; from then on a sum is written as a sum.
 
 m, n ∈ Number
 a, b ∈ Sum
 
-⟦ n ⟧     = num{value: n}
-⟦ x ⟧     = x{}
-⟦ a + b ⟧ = add{left: a, right: b}
-⟦ a * b ⟧ = mul{left: a, right: b}
+Sum ::=
+  ⟦ n ⟧     = num{value: n}
+  ⟦ x ⟧     = x{}
+  ⟦ a + b ⟧ = add{left: a, right: b}
+  ⟦ a * b ⟧ = mul{left: a, right: b}
 
 -- What a sum comes to, for whoever reads it (d).
 

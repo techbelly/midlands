@@ -8,9 +8,10 @@ const LEGEND = `
 m, n ∈ Number
 a, b ∈ Sum
 
-⟦ n ⟧     = num{value: n}
-⟦ x ⟧     = x{}
-⟦ a + b ⟧ = add{left: a, right: b}
+Sum ::=
+  ⟦ n ⟧     = num{value: n}
+  ⟦ x ⟧     = x{}
+  ⟦ a + b ⟧ = add{left: a, right: b}
 `;
 const answers = (source, calls) => ask({ task: 'mooi', source, calls }).map((said) => said.value ?? said);
 const refusal = (source) => () => ask({ task: 'mooi', source, calls: [] });
@@ -55,11 +56,20 @@ three _             = ⟦ 3 ⟧
   });
 
   it('refuses a notation whose right side names what is not a place', () => {
-    expect(refusal('⟦ a + b ⟧ = add{left: a, right: b}\n')).toThrow(/'a' in it, which is not a letter between the brackets/);
+    expect(refusal('Sum ::=\n  ⟦ a + b ⟧ = add{left: a, right: b}\n')).toThrow(/'a' in it, which is not a letter between the brackets/);
+  });
+
+  it('refuses a notation with a place its right side never names', () => {
+    expect(refusal('a, b ∈ Sum\nSum ::=\n  ⟦ a + b ⟧ = double{of: a}\n')).toThrow(/has 'b' between its brackets, and what it stands for has no 'b' in it/);
+  });
+
+  it('a letter may stand for several of a kind', () => {
+    const source = 'a ∈ Sum\nas ∈ Sum*\nSum ::=\n  ⟦ total ( as ) ⟧ = total{of: as}\ncount ⟦ total ( as ) ⟧ = length as\n';
+    expect(answers(source, [['count', [{ kind: 'total', of: [x, x, x] }]]])).toEqual([3]);
   });
 
   it('refuses a use that two notations fit', () => {
-    expect(refusal(`${LEGEND}⟦ m ⟧ = other{value: m}\nsize ⟦ n ⟧ = 1\n`)).toThrow(/could be any of ⟦ n ⟧, ⟦ m ⟧/);
+    expect(refusal(`${LEGEND}Other ::=\n  ⟦ m ⟧ = other{value: m}\nsize ⟦ n ⟧ = 1\n`)).toThrow(/could be any of the Sum ⟦ n ⟧, the Other ⟦ m ⟧/);
   });
 
   it('refuses a letter that is not a name', () => {

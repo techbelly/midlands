@@ -10,10 +10,12 @@ use for the pieces of that language and what kind of piece each stands for,
     op ∈ Operator
     x ∈ Name
 
-and how it will write the language's constructs with them,
+and how it will write the language's constructs with them, laid out as a
+grammar is, each kind of piece over the ways of writing one,
 
-    ⟦ a op b ⟧ = binOp{op: op, left: a, right: b}
-    ⟦ x = e ⟧  = decl{name: x, type: null, value: e}
+    Expression ::=
+      ⟦ a op b ⟧ = binOp{op: op, left: a, right: b}
+      ⟦ x ⟧      = var{name: x}
 
 and from then on use the left side wherever the right could stand, in a
 pattern or in an expression:
@@ -26,6 +28,10 @@ any letter of the same kind in a place (`⟦ e op a ⟧`, or `⟦ e1 op e2 ⟧`:
 letter with a number after it is that letter again), or a number. Which
 notation is meant is told by the kinds: `⟦ n ⟧` for a number and `⟦ x ⟧` for
 a name are different because `n` and `x` are.
+
+The kinds are names and no more: they tell a place from a literal word and
+one notation from another, and nothing checks that what a place is given
+when the equations run is of its kind.
 
 Nothing here knows the language written. A notation is an abbreviation,
 and it is spelled out before the equations are read: this module takes the
@@ -55,7 +61,7 @@ expand readPattern tokens =
             paragraphs tokens
 
         definitions =
-            List.filter (\paragraph -> not (declaresLetters paragraph || declaresNotation paragraph)) written
+            List.filter (\paragraph -> not (declaresLetters paragraph || declaresNotations paragraph)) written
     in
     legend readPattern written
         |> Result.andThen (\known -> traverse (spelledOut known) definitions)
@@ -79,15 +85,16 @@ legend : ReadPattern -> List (List Token) -> Result String Legend
 legend readPattern written =
     let
         withNotations letters =
-            traverse (notation readPattern letters) (List.filter declaresNotation written)
-                |> Result.map (Legend letters)
+            traverse (notationsDeclared readPattern letters) (List.filter declaresNotations written)
+                |> Result.map (\declared -> Legend letters (List.concat declared))
     in
     traverse lettersDeclared (List.filter declaresLetters written)
         |> Result.map (\declared -> Dict.fromList (List.concat declared))
         |> Result.andThen withNotations
 
 
-{-| `a, b ∈ Kind` declares letters. Nothing else in mooi has a ∈ in it.
+{-| `a, b ∈ Kind` declares letters, and `as ∈ Kind*` a letter for several
+of a kind. Nothing else in mooi has a ∈ in it.
 -}
 declaresLetters : List Token -> Bool
 declaresLetters paragraph =
@@ -98,14 +105,21 @@ declaresLetters paragraph =
 -}
 lettersDeclared : List Token -> Result String (List ( String, String ))
 lettersDeclared paragraph =
-    case List.reverse paragraph of
-        (Name kind) :: (Sym "∈") :: lettersLastFirst ->
+    let
+        ofKind kind lettersLastFirst =
             List.filter (\token -> token /= Sym ",") lettersLastFirst
                 |> traverse letter
                 |> Result.map (List.map (\written -> ( written, kind )))
+    in
+    case List.reverse paragraph of
+        (Name kind) :: (Sym "∈") :: lettersLastFirst ->
+            ofKind kind lettersLastFirst
+
+        (Sym "*") :: (Name kind) :: (Sym "∈") :: lettersLastFirst ->
+            ofKind (kind ++ "*") lettersLastFirst
 
         _ ->
-            Err "mooi: letters are declared as `a, b ∈ Kind`"
+            Err "mooi: letters are declared as `a, b ∈ Kind`, or `as ∈ Kind*` for several of a kind"
 
 
 letter : Token -> Result String String
@@ -144,59 +158,88 @@ withoutNumber word =
 -- NOTATIONS
 
 
-{-| One way of writing: its words as written, and what it stands for.
+{-| One way of writing a kind of piece: its words as written, and what it
+stands for.
 -}
 type alias Notation =
-    { words : List String
+    { kind : String
+    , words : List String
     , stands : Pat
     }
 
 
-{-| A definition that starts `⟦ … ⟧ =` declares a notation.
+{-| `Kind ::=` at the margin, with notations under it, declares them.
 -}
-declaresNotation : List Token -> Bool
-declaresNotation paragraph =
+declaresNotations : List Token -> Bool
+declaresNotations paragraph =
     case paragraph of
-        (Quote _) :: (Sym "=") :: _ ->
+        (Name _) :: (Sym ":") :: (Sym ":") :: (Sym "=") :: _ ->
             True
 
         _ ->
             False
 
 
-{-| The notation a paragraph declares. Every name on its right side must be
-one of its places, or there would be nothing to put there.
+{-| The notations a paragraph declares, all of the kind at its head.
 -}
-notation : ReadPattern -> Dict String String -> List Token -> Result String Notation
-notation readPattern letters paragraph =
+notationsDeclared : ReadPattern -> Dict String String -> List Token -> Result String (List Notation)
+notationsDeclared readPattern letters paragraph =
     case paragraph of
-        (Quote written) :: (Sym "=") :: rightSide ->
-            case readPattern rightSide of
-                Ok ( stands, [] ) ->
-                    placesNamed letters written stands
-                        |> Result.map (\_ -> { words = words written, stands = stands })
-
-                Ok ( _, extra :: _ ) ->
-                    Err ("mooi: " ++ bracketed written ++ " stands for one pattern, and " ++ Lex.show extra ++ " comes after it")
-
-                Err why ->
-                    Err why
+        (Name kind) :: (Sym ":") :: (Sym ":") :: (Sym "=") :: under ->
+            notations readPattern letters kind under
 
         _ ->
-            Err "mooi: a notation is ⟦ … ⟧ = what it stands for"
+            Err "mooi: notations are declared under `Kind ::=`"
 
 
+{-| Each `⟦ … ⟧ = what it stands for` in turn, to the end of the paragraph.
+-}
+notations : ReadPattern -> Dict String String -> String -> List Token -> Result String (List Notation)
+notations readPattern letters kind tokens =
+    case tokens of
+        [] ->
+            Ok []
+
+        (Quote written) :: (Sym "=") :: rightSide ->
+            let
+                declared ( stands, later ) =
+                    Result.map2 (\_ others -> { kind = kind, words = words written, stands = stands } :: others)
+                        (placesNamed letters written stands)
+                        (notations readPattern letters kind later)
+            in
+            Result.andThen declared (readPattern rightSide)
+
+        stray :: _ ->
+            Err ("mooi: under `" ++ kind ++ " ::=` each line is ⟦ … ⟧ = what it stands for, and " ++ Lex.show stray ++ " is not")
+
+
+{-| A notation's places and the names on its right side must be the same:
+a name with no place has nothing to be given, and a place with no name is
+never looked at.
+-}
 placesNamed : Dict String String -> String -> Pat -> Result String ()
 placesNamed letters written stands =
     let
         places =
             List.filter (\word -> kindOf letters word /= Nothing) (words written)
+
+        names =
+            namesIn stands
+
+        withoutPlace =
+            List.filter (\name -> not (List.member name places)) names
+
+        withoutName =
+            List.filter (\place -> not (List.member place names)) places
     in
-    case List.filter (\name -> not (List.member name places)) (namesIn stands) of
-        [] ->
+    case ( withoutPlace, withoutName ) of
+        ( [], [] ) ->
             Ok ()
 
-        stray :: _ ->
+        ( [], unused :: _ ) ->
+            Err ("mooi: " ++ bracketed written ++ " has '" ++ unused ++ "' between its brackets, and what it stands for has no '" ++ unused ++ "' in it")
+
+        ( stray :: _, _ ) ->
             Err
                 ("mooi: "
                     ++ bracketed written
@@ -314,7 +357,7 @@ meant known written =
                 ("mooi: "
                     ++ bracketed written
                     ++ " could be any of "
-                    ++ String.join ", " (List.map (\each -> bracketed (String.join " " each.notation.words)) several)
+                    ++ String.join ", " (List.map (\each -> "the " ++ each.notation.kind ++ " " ++ bracketed (String.join " " each.notation.words)) several)
                 )
 
 

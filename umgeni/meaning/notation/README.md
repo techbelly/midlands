@@ -12,9 +12,11 @@ place of the originals and gets the recorded output for every library, and
 the same answers from the interpreter. Nothing uses them otherwise. B and C
 are sketches and do not run.
 
-An independent critic scored the equations as they are at 3 on the rubric's
-scale and the first cut of A at 5. What it faulted has been taken up in two
-further cuts; what is left is listed.
+Independent critics scored the equations as they are at 3 on the rubric's
+scale, the first cut of A at 5 and the third at 6, with the equations for
+expressions and statements "alone a 7". What they faulted and could be
+mended has been; what is left is listed, and the questions that are yours
+are in `DECISIONS.md`.
 
 All the samples are the same eight equations: what a Nile expression means.
 
@@ -37,25 +39,26 @@ names come from the parser, and nothing on the page shows any Nile.
 ## A. The language on the page (built)
 
 First the letters and what kind of piece each stands for, as a textbook
-does. Then how each construct is written with them. Then the equations,
-written that way.
+does. Then a grammar: under each kind, the ways of writing one with those
+letters. Then the equations, written that way.
 
 ```
 n          ∈ Number
 x, f       ∈ Name
 op         ∈ Operator
 a, b, c, e ∈ Expression
-es         ∈ Expressions
+es         ∈ Expression*
 T          ∈ Type
 
-⟦ n ⟧            = num{value: n}
-⟦ x ⟧            = var{name: x}
-⟦ a op b ⟧       = binOp{op: op, left: a, right: b}
-⟦ op a ⟧         = unOp{op: op, operand: a}
-⟦ { cases, e } ⟧ = cond{cases: cases, otherwise: e}
-⟦ ( es ) ⟧       = tuple{elements: es}
-⟦ e . f ⟧        = field{object: e, field: f}
-⟦ e : T ⟧        = typed{expr: e, type: T}
+Expression ::=
+  ⟦ n ⟧            = num{value: n}
+  ⟦ x ⟧            = var{name: x}
+  ⟦ a op b ⟧       = binOp{op: op, left: a, right: b}
+  ⟦ op a ⟧         = unOp{op: op, operand: a}
+  ⟦ { cases, e } ⟧ = cond{cases: cases, otherwise: e}
+  ⟦ ( es ) ⟧       = tuple{elements: es}
+  ⟦ e . f ⟧        = field{object: e, field: f}
+  ⟦ e : T ⟧        = typed{expr: e, type: T}
 
 expr : Expression → Environment → Value
 expr ⟦ n ⟧ ρ            = scalar (D.num n)
@@ -65,11 +68,12 @@ expr ⟦ op a ⟧ ρ         = apply op [expr a ρ]
 expr ⟦ { cases, e } ⟧ ρ = foldr (guard ρ) (expr e ρ) cases
 expr ⟦ ( es ) ⟧ ρ       = tuple (map (\e -> expr e ρ) es)
 expr ⟦ e . f ⟧ ρ        = part (expr e ρ) f
-expr ⟦ e : T ⟧ ρ        = fitted (expr e ρ) (P.type T) "cannot ascribe this value to its type"
+expr ⟦ e : T ⟧ ρ        = fitted (expr e ρ) (P.type T) misfit.typed
 ```
 
-How it works: a line `a, b ∈ Kind` at the margin declares letters, and a
-line `⟦ … ⟧ = node` declares a notation. Between the brackets a declared
+How it works: a line `a, b ∈ Kind` at the margin declares letters, and
+under `Kind ::=` each line `⟦ … ⟧ = node` declares a notation. The letters
+between a notation's brackets and the names in its node must be the same. Between the brackets a declared
 letter is a place for a piece of its kind, and everything else is literal.
 After that `⟦ … ⟧` can stand wherever the node could, in a pattern or in an
 expression. A use may put any letter of the same kind in a place (`e1` and
@@ -103,21 +107,33 @@ Statements come out especially well:
 ```
 exec io ⟦ x = e ⟧ ρ   = bind ρ x (share x (expr e ρ))
 exec io ⟦ x' = e ⟧ ρ  = assignTo ρ (prime x) (expr e ρ)
-exec io ⟦ >> es ⟧ ρ   = each (\e -> D.emit (fitLeaves (expr e ρ) io.output misfit.out)) es; ρ
+exec io ⟦ >> es ⟧ ρ   = send D.emit io.output misfit.out es ρ
 ```
 
-The legend cannot drift from the parser: the test takes a piece of real Nile
-for every entry, parses it, and checks that the node is the one the legend
-says.
+So do the stages of a pipeline, Nile's own included:
+
+```
+stage here ⟦ GroupBy stable ( keys ) ⟧ stream = grouped keys true stream
+stage here ⟦ SortBy ( @ f ) ⟧ stream          = {stages: [sortBy{…}], stream: stream}
+stage here ⟦ Reverse ⟧ stream                 = ordered here "Reverse" stream; {stages: [reverse{}], stream: stream}
+stage here ⟦ S ( args ) ⟧ stream              = named here S args stream
+```
+
+The legend is held to the parser: the test takes a piece of real Nile for
+every entry, parses it, and checks that the node is of the kind the legend
+says, with the fields it gives outright. That caught one mistake of mine
+already (a kernel's type is not always written `A >> B`). It does not check
+that the words between the brackets are themselves Nile; I chose the
+samples by hand.
 
 Two things the first cut got wrong and this one does not. `⟦ x : T = e ⟧`
 used to stand for an untyped `x = e` as well, because `T` fitted a missing
 type; now each has its own equation. And an `if` with no `else` has its own
 entry and equation, so the page no longer suggests `else` is required.
 
-The right-hand sides changed a little too: the sentences that say what did
-not fit are gathered at the foot of the file as `misfit`, so an equation is
-not interrupted by English.
+The right-hand sides changed a little too: every sentence said to the
+programmer is gathered at the foot of its file (`misfit`, `mistake`), so an
+equation is not interrupted by English.
 
 Where it falls short:
 
@@ -134,6 +150,11 @@ Where it falls short:
   The test does it by joining the texts. mooi has no way for one file to
   name another, and an error's line number would count from the top of
   `syntax.mooi`.
+- **Some letters are words.** `yes`, `no`, `body`, `prologue`, `arms` are
+  letters as much as `e` is, and only the list at the top of `syntax.mooi`
+  tells them from `if` and `else`. A textbook would write `ss1`, `ss2`.
+- **Some of Nile is only gestured at.** `⟦ >> es ⟧` stands for
+  `>> e1 >> e2`; a case of `{ a if c, b }` has no notation of its own.
 - **Nile's patterns collide with its expressions.** A name is written the
   same in both, so `varPat{name}` and `tuplePat{elements}` stay as nodes.
 - In an equation an `if` is written on one line, `⟦ if c yes else no ⟧`,

@@ -23,7 +23,7 @@ critic judged it converged at 7, with two questions for Ben (DECISIONS.md,
 | middle | 4 | 6 | Better: the pyramids, the six-parameter `lower`, `mi`/`ni`/`rx` and the tuples-with-comments are gone. Not 7 because `Dual.elm` and `Run.elm` are untouched (a 100-line function) and readers of mooi's data are written three times. Not converged. |
 | back | 5 | 6 | Better: no pyramid and no function with six positional parameters. Uneven: Js, Share, Compile and Main near 7; Wasm, InPlace, Derivative and CLike not (`admit` four deep, tuples in Wasm, single-letter names). Not converged. |
 | figures | 6 | 7 | Better, thinly a 7: one button, one picture, one pixel; a record of work per machine; named slopes. **Converged: needs Ben's taste call** on `Derivative.beziers`. |
-| notation | 3 | 5 | Candidate A's first cut: "a stranger sees `⟦ >> es ⟧`, `⟦ x' = e ⟧` in a column and knows each line is about a construct"; not 7 because the kernel and ∀ were not on the page, two vocabularies remained, and the legend's rule for places was false. A second cut takes those up and has not been scored. |
+| notation | 3 | 6 | Third cut, between the anchors: in `nile.mooi` "the reader no longer holds two vocabularies"; the `expr` and `exec` blocks alone would be 7. Not 7 because `pipelines.mooi` was half converted, the legend was a list and not a grammar, and the right-hand sides are now the harder half. A fourth cut takes up what was mechanical. **What is left needs Ben** (DECISIONS.md, 1). |
 
 No area's iteration was judged churn. Every iteration left the generated
 code of every library as recorded; the whole suite (622 tests), the
@@ -72,7 +72,11 @@ in it, beside the originals and not in place of them:
   every library and to the interpreter's answers, and holds every line of
   `syntax.mooi` to what the Nile parser really gives.
 
-Three cuts so far. The first was scored 5 against a baseline of 3. The
+Four cuts. The first was scored 5 against a baseline of 3 and the third 6;
+the fourth (the legend as a grammar, `Statement ::=` over its forms; every
+letter between a notation's brackets required to be used; `pipelines.mooi`
+converted throughout; messages gathered at the foot) has not been scored.
+In order: the first was scored 5 against a baseline of 3. The
 second took up the critic's faults in the files (a kernel, ∀ and `if` on
 the page; honest equations for a declaration and an `if`). The third took
 up its first suggestion for mooi: letters declared with their kinds, which
@@ -108,6 +112,9 @@ the margin is allowed and passed over, for the reader.
 - Notation, third cut: letters with kinds (`a, b ∈ Expression`) and a shared
   `syntax.mooi`; mooi's own tests for notations added.
 - Pass 1 iteration 2 started: workers on front, middle and back.
+- Notation critic on the third cut: 6. Fourth cut made from its mechanical
+  items. Checking the legend against the parser found that a kernel's type
+  is not always written `A >> B`. Notation is now parked for Ben.
 - Noticed, not touched: `npm test` reports two obsolete snapshots in
   `runtime/gpu/gpu.test.ts`, left from an older name of a `describe`.
 

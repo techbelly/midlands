@@ -5,69 +5,96 @@
 -- before each of them.
 --
 -- First the letters. Each stands for a piece of Nile of the kind it is
--- declared with, as in a textbook; a letter with a number after it (e1,
--- e2) is that letter again. Then every construct: on the left how it is
--- written with those letters, on the right the node of the syntax tree
--- that it is. Between the brackets a letter is a place for a piece, and
--- every other mark is itself.
+-- declared with, as in a textbook (a star is for several of a kind, and a
+-- letter with a number after it, e1, e2, is that letter again). Then the
+-- grammar: under each kind, the ways of writing a piece of that kind with
+-- those letters, and beside each the node of the syntax tree that it is.
+-- Between the brackets a letter is a place for a piece, and every other
+-- mark is itself.
 
-n                             ∈ Number
-x, f, K                       ∈ Name
-op                            ∈ Operator
-a, b, c, e                    ∈ Expression
-es, args                      ∈ Expressions
-cases                         ∈ Cases
-T, A, B                       ∈ Type
-p                             ∈ Pattern
-body, yes, no, prologue, flush ∈ Statements
-arms                          ∈ ForAlls
-S                             ∈ Process
-pipeline                      ∈ Stages
-keys                          ∈ Keys
-fields                        ∈ Reductions
+n                         ∈ Number
+x, f, K                   ∈ Name
+S                         ∈ Process
+op                        ∈ Operator
+a, b, c, e                ∈ Expression
+es, args                  ∈ Expression*
+cases                     ∈ Case*
+T, A, B                   ∈ Type
+params                    ∈ Parameter*
+p                         ∈ Pattern
+body, yes, no             ∈ Statement*
+prologue, epilogue        ∈ Statement*
+arms                      ∈ ForAll*
+pipeline                  ∈ Stage*
+l, r                      ∈ Argument
+keys                      ∈ Key*
+fields                    ∈ Reduction*
 
--- A kernel.
+-- A kernel: its type (most often written out, `A >> B`), then what it
+-- does before any token, for each token (its ∀), and when the tokens have
+-- run out.
 
-⟦ K : A >> B
-      prologue
-      arms
-      flush ⟧                  = process{name: K, prologue: prologue, forAlls: arms, flush: flush}
-⟦ ∀ p
-      body ⟧                   = forAll{pattern: p, body: body}
+Kernel ::=
+  ⟦ K : T
+        prologue
+        arms
+        epilogue ⟧           = process{name: K, params: null, type: T, prologue: prologue, forAlls: arms, flush: epilogue}
+  ⟦ K ( params ) : T
+        prologue
+        arms
+        epilogue ⟧           = process{name: K, params: params, type: T, prologue: prologue, forAlls: arms, flush: epilogue}
 
--- Statements.
+Type ::=
+  ⟦ A >> B ⟧                 = streamType{input: A, output: B}
 
-⟦ x = e ⟧                      = decl{name: x, type: null, value: e}
-⟦ x : T = e ⟧                  = decl{name: x, type: T, value: e}
-⟦ p = e ⟧                      = patAssign{pattern: p, value: e}
-⟦ x' = e ⟧                     = assign{name: x, value: e}
-⟦ >> es ⟧                      = out{exprs: es}
-⟦ << es ⟧                      = in{exprs: es}
-⟦ if c
-      yes ⟧                    = if{cond: c, then: yes, else: null}
-⟦ if c
-      yes
-  else
-      no ⟧                     = if{cond: c, then: yes, else: no}
-⟦ ⇒ pipeline ⟧                 = forward{pipeline: pipeline}
+ForAll ::=
+  ⟦ ∀ p
+        body ⟧               = forAll{pattern: p, body: body}
 
--- Expressions.
+-- `>> es` and `<< es` stand for one send after another, `>> e1 >> e2`.
 
-⟦ n ⟧                          = num{value: n}
-⟦ x ⟧                          = var{name: x}
-⟦ a op b ⟧                     = binOp{op: op, left: a, right: b}
-⟦ op a ⟧                       = unOp{op: op, operand: a}
-⟦ { cases, e } ⟧               = cond{cases: cases, otherwise: e}
-⟦ ( es ) ⟧                     = tuple{elements: es}
-⟦ e . f ⟧                      = field{object: e, field: f}
-⟦ e : T ⟧                      = typed{expr: e, type: T}
+Statement ::=
+  ⟦ x = e ⟧                  = decl{name: x, type: null, value: e}
+  ⟦ x : T = e ⟧              = decl{name: x, type: T, value: e}
+  ⟦ p = e ⟧                  = patAssign{pattern: p, value: e}
+  ⟦ x' = e ⟧                 = assign{name: x, value: e}
+  ⟦ >> es ⟧                  = out{exprs: es}
+  ⟦ << es ⟧                  = in{exprs: es}
+  ⟦ if c
+        yes ⟧                = if{cond: c, then: yes, else: null}
+  ⟦ if c
+        yes
+    else
+        no ⟧                 = if{cond: c, then: yes, else: no}
+  ⟦ ⇒ pipeline ⟧             = forward{pipeline: pipeline}
 
--- The stages of a pipeline.
+Expression ::=
+  ⟦ n ⟧                      = num{value: n}
+  ⟦ x ⟧                      = var{name: x}
+  ⟦ a op b ⟧                 = binOp{op: op, left: a, right: b}
+  ⟦ op a ⟧                   = unOp{op: op, operand: a}
+  ⟦ { cases, e } ⟧           = cond{cases: cases, otherwise: e}
+  ⟦ ( es ) ⟧                 = tuple{elements: es}
+  ⟦ e . f ⟧                  = field{object: e, field: f}
+  ⟦ e : T ⟧                  = typed{expr: e, type: T}
 
-⟦ (→) ⟧                        = identityPipeline{}
-⟦ S ⟧                          = stageRef{name: S}
-⟦ S ( args ) ⟧                 = stageApp{name: S, args: args}
-⟦ GroupBy ( keys ) ⟧           = groupBy{keys: keys, stable: false}
-⟦ GroupBy stable ( keys ) ⟧    = groupBy{keys: keys, stable: true}
-⟦ ReduceBy ( keys ; fields ) ⟧ = reduceBy{keys: keys, fields: fields}
-⟦ @ f ⟧                        = offset{field: f}
+-- The stages of a pipeline, `S1 → S2 → …`. Some processes are Nile's own,
+-- and are written by name.
+
+Stage ::=
+  ⟦ (→) ⟧                        = identityPipeline{}
+  ⟦ S ⟧                          = stageRef{name: S}
+  ⟦ S ( args ) ⟧                 = stageApp{name: S, args: args}
+  ⟦ GroupBy ( keys ) ⟧           = groupBy{keys: keys, stable: false}
+  ⟦ GroupBy stable ( keys ) ⟧    = groupBy{keys: keys, stable: true}
+  ⟦ ReduceBy ( keys ; fields ) ⟧ = reduceBy{keys: keys, fields: fields}
+  ⟦ SortBy ( @ f ) ⟧             = stageApp{name: "SortBy", args: [offset{field: f}]}
+  ⟦ Reverse ⟧                    = stageRef{name: "Reverse"}
+  ⟦ DupCat ( l , r ) ⟧           = stageApp{name: "DupCat", args: [l, r]}
+  ⟦ DupZip ( l , r ) ⟧           = stageApp{name: "DupZip", args: [l, r]}
+
+-- What a stage is given between its brackets, when it is not a value: a
+-- pipeline written out.
+
+Argument ::=
+  ⟦ pipeline ⟧                   = pipelineArg{elements: pipeline}

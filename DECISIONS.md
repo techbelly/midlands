@@ -34,6 +34,26 @@ the `Quote` token and `∈` out of `Mooi/Lex.elm`.
 My recommendation: adopt A for `nile.mooi` and `pipelines.mooi`. Talk about
 B before doing more.
 
+If A, the second critic left five smaller questions, all of them yours:
+
+1. **Letters or words for places?** `⟦ if c yes else no ⟧` now, or
+   `⟦ if c ss1 else ss2 ⟧` so that a place looks like a letter. I lean to
+   words: `prologue` and `epilogue` say more than `ss1` and `ss2`.
+2. **Say the function and ρ once?** The table form in the README takes
+   `exec io … ρ` off about 45 lines. It needs the piece of syntax to come
+   last in every function, so every equation's arguments are reordered. I
+   lean yes, after adopting A, as its own step.
+3. **Which end first?** `nile.mooi` starts with the kernel and its state
+   and reaches expressions at line 150. A textbook starts with expressions.
+   The critic would put expressions and statements first, or move the state
+   machinery to a file of its own. I lean to a file of its own.
+4. **Nile's signs on the right?** The equations say `&&`, `!=`, `not` and
+   `\e ->` beside Nile's `∧`, `≠`, `¬`, `∀`. mooi could take the signs. I
+   have no strong view.
+5. **Should mooi check coverage?** With the grammar it could say "`expr`
+   has no equation for `⟦ e : T ⟧`". Cheap now, and it would make the
+   kinds mean something. I lean yes.
+
 ## 2. Should mooi have signature lines?
 
 The prototype lets a file say `expr : Expression → Environment → Value`
