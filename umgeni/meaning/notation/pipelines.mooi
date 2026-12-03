@@ -46,17 +46,17 @@ stages here [element, ...rest] stream =
 -- Every one but the first five reads tokens in the order they arrive, so
 -- each checks `ordered` before it makes its stage (`;` does the check,
 -- which refuses or passes, and then gives what is on its right).
-stage : Scope → Stage → Stream → Stages and a Stream
-  here ⟦ (→) ⟧ stream                        = {stages: [identity{}], stream: stream}
-  here ⟦ GroupBy ( keys ) ⟧ stream           = grouped keys false stream
-  here ⟦ GroupBy stable ( keys ) ⟧ stream    = grouped keys true stream
-  here ⟦ ReduceBy ( keys ; fields ) ⟧ stream = reduced here keys fields stream
-  here ⟦ SortBy ( @ f ) ⟧ stream             = {stages: [sortBy{keyIndexes: [(P.field stream.shape f).offset]}], stream: stream}
-  here ⟦ Reverse ⟧ stream                    = ordered here "Reverse" stream; {stages: [reverse{}], stream: stream}
-  here ⟦ DupCat ( l , r ) ⟧ stream           = ordered here "DupCat" stream; dupCat here (branches here "DupCat" [l, r] stream)
-  here ⟦ DupZip ( l , r ) ⟧ stream           = ordered here "DupZip" stream; dupZip (branches here "DupZip" [l, r] stream)
-  here ⟦ S ⟧ stream                          = named here S [] stream
-  here ⟦ S ( args ) ⟧ stream                 = named here S args stream
+stage : (Scope as here) → Stage → Stream → Stages and a Stream
+  ⟦ (→) ⟧ stream                        = {stages: [identity{}], stream: stream}
+  ⟦ GroupBy ( keys ) ⟧ stream           = grouped keys false stream
+  ⟦ GroupBy stable ( keys ) ⟧ stream    = grouped keys true stream
+  ⟦ ReduceBy ( keys ; fields ) ⟧ stream = reduced here keys fields stream
+  ⟦ SortBy ( @ f ) ⟧ stream             = {stages: [sortBy{keyIndexes: [(P.field stream.shape f).offset]}], stream: stream}
+  ⟦ Reverse ⟧ stream                    = ordered here "Reverse" stream; {stages: [reverse{}], stream: stream}
+  ⟦ DupCat ( l , r ) ⟧ stream           = ordered here "DupCat" stream; dupCat here (branches here "DupCat" [l, r] stream)
+  ⟦ DupZip ( l , r ) ⟧ stream           = ordered here "DupZip" stream; dupZip (branches here "DupZip" [l, r] stream)
+  ⟦ S ⟧ stream                          = named here S [] stream
+  ⟦ S ( args ) ⟧ stream                 = named here S args stream
 
 reduced here keys fields stream =
   {stages: [reduceBy{width: width stream.shape,

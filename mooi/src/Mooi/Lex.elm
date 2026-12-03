@@ -10,7 +10,9 @@ Mooi.Notation says what it stands for, and reads the lines `a, b ∈ Kind`
 that declare the letters used between them. A line at the margin of the form
 `name : …` says what kind of thing a definition takes and gives; it is for
 the reader, and is passed over. With indented lines below it, it is a
-heading: each of them is a clause of `name`, written without the name.
+heading: each of them is a clause of `name`, written without the name. An
+argument the heading gives a name, as `(Scope as here)`, is left out of the
+clauses too, and has that name in every one of them.
 
 -}
 
@@ -27,7 +29,12 @@ type Token
 
 lex : String -> Result String (List Token)
 lex source =
-    tokens (String.toList (layout source)) []
+    case List.filterMap namedTooLate (String.lines source) of
+        [] ->
+            tokens (String.toList (layout source)) []
+
+        why :: _ ->
+            Err why
 
 
 show : Token -> String
@@ -64,7 +71,8 @@ without the lines that say what kind of thing a definition is.
 
 A definition starts at the margin. Under a heading, which is a line
 `name : …` with indented lines below it, each line indented as the first is
-starts a definition too, with the heading's name put before it.
+starts a definition too, with the heading's name put before it, and after
+the name the arguments the heading names.
 
 -}
 layout : String -> String
@@ -76,11 +84,13 @@ layout source =
         |> String.join "\n"
 
 
-{-| The heading the lines being read are under: the name it gives, and how
-far its definitions are indented, once the first of them has been seen.
+{-| The heading the lines being read are under: the name it gives, the
+arguments it names, and how far its definitions are indented, once the
+first of them has been seen.
 -}
 type alias Heading =
     { name : String
+    , said : List String
     , indent : Maybe Int
     }
 
@@ -129,7 +139,7 @@ under : Heading -> String -> Layout -> Layout
 under heading line layout_ =
     if indentOf line <= Maybe.withDefault (indentOf line) heading.indent then
         { heading = Just { heading | indent = Just (indentOf line) }
-        , lines = ("¶ " ++ heading.name ++ " " ++ line) :: layout_.lines
+        , lines = ("¶ " ++ String.join " " (heading.name :: heading.said) ++ " " ++ line) :: layout_.lines
         }
 
     else
@@ -166,12 +176,66 @@ indentOf line =
 headingOn : String -> Maybe Heading
 headingOn line =
     case String.words line of
-        word :: ":" :: _ ->
+        word :: ":" :: kinds ->
             if String.left 1 line /= " " && String.all nameChar word then
-                Just { name = word, indent = Nothing }
+                Just { name = word, said = List.filterMap identity (leading (namesGiven kinds)), indent = Nothing }
 
             else
                 Nothing
+
+        _ ->
+            Nothing
+
+
+{-| For each argument of a heading, in order, the name it is given, if it
+is given one: `(Scope as here) → Stage → Stream → Stages` gives `here` to
+the first of its three. What is after the last arrow is no argument.
+-}
+namesGiven : List String -> List (Maybe String)
+namesGiven kinds =
+    String.split "→" (String.join " " kinds)
+        |> List.map nameGiven
+        |> List.reverse
+        |> List.drop 1
+        |> List.reverse
+
+
+{-| `(Scope as here)` gives the name `here`.
+-}
+nameGiven : String -> Maybe String
+nameGiven kind =
+    case List.reverse (String.words (String.trim kind)) of
+        last :: "as" :: _ :: _ ->
+            if String.startsWith "(" (String.trim kind) && String.endsWith ")" last then
+                Just (String.dropRight 1 last)
+
+            else
+                Nothing
+
+        _ ->
+            Nothing
+
+
+{-| The names at the front of a heading's arguments, up to the first
+argument that has none.
+-}
+leading : List (Maybe String) -> List (Maybe String)
+leading names =
+    Tuple.first (span (\name_ -> name_ /= Nothing) names)
+
+
+{-| What is wrong with a heading that names an argument after one it does
+not name. The names are put first in each clause, so only the first
+arguments can have them.
+-}
+namedTooLate : String -> Maybe String
+namedTooLate line =
+    case ( headingOn line, String.words line ) of
+        ( Just heading, _ :: _ :: kinds ) ->
+            List.drop (List.length heading.said) (namesGiven kinds)
+                |> List.filterMap identity
+                |> List.head
+                |> Maybe.map (\late -> "mooi: the heading of '" ++ heading.name ++ "' names '" ++ late ++ "' after an argument it does not name; only its first arguments can be named")
 
         _ ->
             Nothing

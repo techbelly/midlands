@@ -40,12 +40,14 @@ If A, the second critic left five smaller questions, all of them yours:
 1. **Letters or words for places?** `⟦ if c yes else no ⟧` now, or
    `⟦ if c ss1 else ss2 ⟧` so that a place looks like a letter. I lean to
    words: `prologue` and `epilogue` say more than `ss1` and `ss2`.
-2. **Say ρ once too?** The function's name is now said once, in a heading.
-   The clauses of `exec` still each say `io … ρ`. Saying those once as well
-   (`exec io ρ : Statement → Environment`) needs the piece of syntax to come
-   last in every function, so every equation's arguments are reordered. I
-   lean no for now: the name was the noise, and `ρ` on the left is what
-   tells a reader where the `ρ` on the right came from.
+2. **Say ρ once too?** The function's name is now said once, in a heading,
+   and so is an argument the heading names, if it comes before the piece of
+   syntax: `exec : (Streams as io) → Statement → Environment → Environment`.
+   The clauses of `exec` and `expr` still each say `ρ`, which comes after
+   it. Naming that too needs either ρ moved to the front in every function,
+   or mooi counting the patterns of a clause to find where a name goes. I
+   lean no for now: `ρ` on the left is what tells a reader where the `ρ` on
+   the right came from.
 3. **Which end first?** `nile.mooi` starts with the kernel and its state
    and reaches expressions at line 150. A textbook starts with expressions.
    The critic would put expressions and statements first, or move the state
@@ -61,8 +63,9 @@ If A, the second critic left five smaller questions, all of them yours:
 
 The prototype lets a file say `expr : Expression → Environment → Value`
 above a definition, and since the evening of 2026-12-03 the line can be a
-heading with the definition's clauses indented under it. mooi still checks
-nothing of what follows the colon. It helps a reader, and it can lie.
+heading with the definition's clauses indented under it, and can name the
+definition's first arguments (`(Scope as here)`). Apart from that mooi
+checks nothing of what follows the colon. It helps a reader, and it can lie.
 Options: keep as is; check at least that the number of arrows matches the
 definition; drop the types and keep a bare heading.
 

@@ -108,19 +108,19 @@ writeBack update = eachi (\cell i -> (D.state (update.slot.base + i)).set (cell.
 prime x = x ++ "'"
 
 -- A statement does something, and gives the environment that follows it.
-exec : Streams → Statement → Environment → Environment
-  io ⟦ x = e ⟧ ρ       = bind ρ x (share x (expr e ρ))
-  io ⟦ x : T = e ⟧ ρ   = bind ρ x (share x (ascribe (expr e ρ) T))
-  io ⟦ p = e ⟧ ρ       = foldl assignOrBind ρ (destructure p (share "#pat" (expr e ρ)))
-  io ⟦ x' = e ⟧ ρ      = assignTo ρ (prime x) (expr e ρ)
-  io ⟦ >> es ⟧ ρ       = send D.emit io.output misfit.out es ρ
-  io ⟦ << es ⟧ ρ
+exec : (Streams as io) → Statement → Environment → Environment
+  ⟦ x = e ⟧ ρ       = bind ρ x (share x (expr e ρ))
+  ⟦ x : T = e ⟧ ρ   = bind ρ x (share x (ascribe (expr e ρ) T))
+  ⟦ p = e ⟧ ρ       = foldl assignOrBind ρ (destructure p (share "#pat" (expr e ρ)))
+  ⟦ x' = e ⟧ ρ      = assignTo ρ (prime x) (expr e ρ)
+  ⟦ >> es ⟧ ρ       = send D.emit io.output misfit.out es ρ
+  ⟦ << es ⟧ ρ
     | io.flush  = fail mistake.feedInFlush
     | otherwise = send D.feed io.input misfit.in es ρ
-  io ⟦ if c yes ⟧ ρ    = D.branch (scalarOf (expr c ρ)) (\_ -> execs io yes ρ) (\_ -> ρ); ρ
-  io ⟦ if c yes else no ⟧ ρ =
+  ⟦ if c yes ⟧ ρ    = D.branch (scalarOf (expr c ρ)) (\_ -> execs io yes ρ) (\_ -> ρ); ρ
+  ⟦ if c yes else no ⟧ ρ =
     D.branch (scalarOf (expr c ρ)) (\_ -> execs io yes ρ) (\_ -> execs io no ρ); ρ
-  io ⟦ ⇒ pipeline ⟧ ρ  = D.forward (map (stage ρ) pipeline); ρ
+  ⟦ ⇒ pipeline ⟧ ρ  = D.forward (map (stage ρ) pipeline); ρ
 
 -- Each value in turn, fitted to the stream's type and handed on.
 send hand type complaint es ρ = each (\e -> hand (fitLeaves (expr e ρ) type complaint)) es; ρ
@@ -140,10 +140,10 @@ assignTo ρ name value
       in eachi (\leaf i -> (at target.cells i).set leaf) given; ρ
 
 -- A stage of a mid-stream ⇒: its process and its arguments, fitted.
-stage : Environment → Stage → Becoming
-  ρ ⟦ (→) ⟧ = null
-  ρ ⟦ S ⟧   = {name: S, args: []}
-  ρ ⟦ S ( args ) ⟧
+stage : (Environment as ρ) → Stage → Becoming
+  ⟦ (→) ⟧ = null
+  ⟦ S ⟧   = {name: S, args: []}
+  ⟦ S ( args ) ⟧
     | P.params S == null = fail (fmt mistake.noProcess [S])
     | otherwise          = {name: S, args: concat (zipWith (argument ρ) args (P.params S))}
 argument ρ arg shape = fitLeaves (expr arg ρ) shape misfit.argument

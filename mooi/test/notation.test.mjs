@@ -67,6 +67,20 @@ twice n = n * 2
     expect(answers(source, calls)).toEqual([3, 'less', 'not less', 8]);
   });
 
+  it('an argument the heading names is left out of the clauses, and has that name in each', () => {
+    const source = `${LEGEND}
+scaled : (Number as by) → Sum → Number
+  ⟦ n ⟧     = n * by
+  ⟦ x ⟧     = by
+  ⟦ a + b ⟧ = scaled by a + scaled by b
+`;
+    expect(answers(source, [['scaled', [10, add(num(2), x)]]])).toEqual([30]);
+  });
+
+  it('refuses a heading that names an argument after one it does not name', () => {
+    expect(refusal('scaled : Sum → (Number as by) → Number\n  x = by\n')).toThrow(/the heading of 'scaled' names 'by' after an argument it does not name/);
+  });
+
   it('a heading with its clauses at the margin below it is passed over, as before', () => {
     const source = `${LEGEND}
 size : Sum → Number

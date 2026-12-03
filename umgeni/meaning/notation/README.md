@@ -89,9 +89,24 @@ suggestion, 2026-12-03). The indented lines under it are the clauses of
 the ways of writing an expression. A line indented further than the first
 clause is more of the clause above it, so guards and long right-hand sides
 go below their clause. The heading ends at the next line that starts at the
-margin. What comes after the colon is for the reader: mooi checks nothing
-of it. With its clauses at the margin below it, written in full, the line
+margin. With its clauses at the margin below it, written in full, the line
 is passed over as it was before.
+
+A heading may also name its first arguments, and then the clauses leave
+them out:
+
+```
+stage : (Scope as here) → Stage → Stream → Stages and a Stream
+  ⟦ (→) ⟧ stream     = {stages: [identity{}], stream: stream}
+  ⟦ S ⟧ stream       = named here S [] stream
+```
+
+`here` is the first argument of `stage` in every clause. Only the first
+arguments can be named, as the names are put at the front of each clause;
+mooi refuses a name given after an argument that has none. So `exec` says
+`io` once and still says `ρ` on each line, where it comes after the
+statement. Apart from the arrows and the names, what follows the colon is
+for the reader, and mooi checks nothing of it.
 
 What I like: `syntax.mooi` is Nile's syntax on a page, grouped as a kernel,
 statements, expressions and stages, and `nile.mooi` is then equations about
