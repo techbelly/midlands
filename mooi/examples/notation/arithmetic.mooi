@@ -1,8 +1,9 @@
 -- A language of sums and products of x, and what it means.
 --
--- This is examples/arithmetic.mooi again, with the language on the page.
 -- First the letters used for its pieces, then the ways of writing a sum
--- with them; from then on a sum is written as a sum.
+-- with them. From then on a sum is written as a sum, between ⟦ and ⟧.
+-- (examples/arithmetic.mooi is the same without them: there a sum is
+-- written as the tree it is, add{left, right}.)
 
 m, n ∈ Number
 a, b ∈ Sum
