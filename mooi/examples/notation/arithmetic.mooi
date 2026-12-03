@@ -34,7 +34,9 @@ text =
   , mul: \a b -> a ++ " * " ++ b }
 
 -- Read with pairs, a value and how fast it changes as x does,
--- they are the derivative.
+-- they are the derivative. Nobody differentiated anything: the
+-- rule for a sum and the rule for a product are all there is
+-- to say.
 
 slopes x =
   { num: \n -> [n, 0]

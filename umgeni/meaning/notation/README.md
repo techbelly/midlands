@@ -5,10 +5,15 @@ code that describes expressions look like, and how can you glance at a mooi
 file and see that it is Nile's equations?
 
 The files in this directory are candidate A below, written out in full
-beside the real equations in `umgeni/meaning/`. They run:
-`umgeni/test/notation.test.mjs` reads them in place of the originals and
-gets the recorded output for every library. Nothing uses them otherwise.
-B and C are sketches and do not run.
+beside the real equations in `umgeni/meaning/` (`nile.mooi` and
+`pipelines.mooi`). They run: `umgeni/test/notation.test.mjs` reads them in
+place of the originals and gets the recorded output for every library, and
+the same answers from the interpreter. Nothing uses them otherwise. B and C
+are sketches and do not run.
+
+An independent critic scored the equations as they are at 3 on the rubric's
+scale and the first cut of A at 5. What it faulted is fixed below where it
+could be without changing mooi further; what is left is listed.
 
 All the samples are the same eight equations: what a Nile expression means.
 
@@ -63,14 +68,41 @@ lines.
 The line `expr : Expression → Environment → Value` is for the reader. mooi
 passes over it and checks nothing.
 
-What I like: the top of `nile.mooi` becomes a table of Nile's syntax, which
-answers the glance question. Statements come out especially well:
+What I like: `nile.mooi` now opens with a table of Nile's syntax, grouped
+as a kernel, statements, expressions and stages, which goes most of the way
+to the glance question. A bracket may run over several lines, so the legend
+shows a kernel, a ∀ and an `if` laid out as Nile lays them out:
+
+```
+⟦ ∀ p
+      body ⟧   = forAll{pattern: p, body: body}
+
+⟦ if c
+      yes
+  else
+      no ⟧     = if{cond: c, then: yes, else: no}
+```
+
+Statements come out especially well:
 
 ```
 exec io ⟦ x = e ⟧ ρ   = bind ρ x (share x (expr e ρ))
-exec io ⟦ x' = e ⟧ ρ  = assignTo ρ (x ++ "'") (expr e ρ)
-exec io ⟦ >> es ⟧ ρ   = send D.emit io.output "…" es ρ
+exec io ⟦ x' = e ⟧ ρ  = assignTo ρ (prime x) (expr e ρ)
+exec io ⟦ >> es ⟧ ρ   = each (\e -> D.emit (fitLeaves (expr e ρ) io.output misfit.out)) es; ρ
 ```
+
+The legend cannot drift from the parser: the test takes a piece of real Nile
+for every entry, parses it, and checks that the node is the one the legend
+says.
+
+Two things the first cut got wrong and this one does not. `⟦ x : T = e ⟧`
+used to stand for an untyped `x = e` as well, because `T` fitted a missing
+type; now each has its own equation. And an `if` with no `else` has its own
+entry and equation, so the page no longer suggests `else` is required.
+
+The right-hand sides changed a little too: the sentences that say what did
+not fit are gathered at the foot of the file as `misfit`, so an equation is
+not interrupted by English.
 
 Where it falls short:
 
@@ -79,14 +111,20 @@ Where it falls short:
   says it could be either. A use can rename places only when one notation
   has that shape.
 - **No nesting.** A place holds a name or a number, not another bracket. So
-  `{ s if on ∧ key = last, identity }` cannot be written in one go, and
-  `sugar.mooi`, which builds Nile, gains little: its small builders become
-  `bin op a b = ⟦ a op b ⟧`, but the bodies it assembles are still calls to
-  those builders.
+  `{ s if on ∧ key = last, identity }` cannot be written in one go.
+  `sugar.mooi`, which builds Nile, gained so little that I took its
+  candidate out: thirteen lines of legend to rewrite eleven one-line
+  builders.
+- **Places are told from literal words only by the right-hand side.**
+  `yes`, `no`, `body` and `arms` are places; `if` and `else` are not; nothing
+  in the type shows which. A textbook would declare its letters
+  (`e, a, b ∈ Expression`), and mooi has nowhere to do that yet.
+- **Each file has its own legend.** `pipelines.mooi` repeats three entries
+  from `nile.mooi`, because the equation files are loaded separately.
 - **Nile's patterns collide with its expressions.** A name is written the
   same in both, so `varPat{name}` and `tuplePat{elements}` stay as nodes.
-- **`⟦ if c yes else no ⟧`** is not how Nile writes an `if` (it uses
-  indentation), and I could not find a one-line form that is.
+- In an equation an `if` is written on one line, `⟦ if c yes else no ⟧`,
+  which reads oddly. The legend shows it as Nile lays it out.
 - The node names are still there, once each, in the legend.
 
 ## A, in a table (sketch)
@@ -152,5 +190,11 @@ lines where A takes one.
 
 A as it stands, for `nile.mooi` and `pipelines.mooi`, and leave `sugar.mooi`
 and `values.mooi` alone. It is small, it changes nothing underneath, and the
-legend at the top of the file is the thing you asked for. B is the one worth
-talking about before doing anything more.
+legend at the top of the file is the thing you asked for.
+
+The critic's view of what would take it further, in its order: declare the
+places with their kinds, in a legend laid out as a grammar and shared
+between the files; the table form; then B. It also pointed out that B is
+bigger than my sketch makes it look: there are seven functions over the same
+syntax here, not one meaning per rule, and a real grammar with the offside
+rule and precedence is noisier than a legend.

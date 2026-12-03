@@ -22,7 +22,7 @@ findings for that area. On notation, a first candidate is built and runs.
 | middle | 4 | 4 | Elaborate and Substitute sit at 3 (116-line `assembleFamily`, a counter threaded by hand, names like `mi` and `rx`); Ir, Run, Dual and the Ir readers are near 6. |
 | back | 5 | 5 | A low 5: seven functions take six to eight positional parameters, three `andThen` pyramids, helpers written two to four times within the area. |
 | figures | 6 | 6 | No function over 36 lines and the asked-for layout everywhere; held down by a button written three times, a picture four times, `askAll` nesting five deep. |
-| notation | 3 | 3 | Not yet judged. Candidate A (below) is built. |
+| notation | 3 | 5 | Candidate A's first cut: "a stranger sees `⟦ >> es ⟧`, `⟦ x' = e ⟧` in a column and knows each line is about a construct"; not 7 because the kernel and ∀ were not on the page, two vocabularies remained, and the legend's rule for places was false. Second cut (kernel, ∀ and `if` in the legend; honest decl and if; legend checked against the parser) awaits the critic. |
 
 Measured (`python3 tools/shape.py`), at baseline:
 
@@ -60,6 +60,8 @@ the margin is allowed and passed over, for the reader.
   middle 4, back 5, figures 6.
 - Notation candidate A built and running; committed as an addition.
 - Pass 1 iteration 1 started: four workers.
+- Notation critic: before 3, candidate A 5. Its faults taken up in a second
+  cut; `sugar.mooi`'s candidate dropped as churn, as the critic judged it.
 
 ## Note on pushing
 
