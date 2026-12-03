@@ -14,7 +14,8 @@ mistake in the equations or in the host, not in the Nile).
 
 import Dict exposing (Dict)
 import Mooi exposing (Value(..))
-import Umgeni.Ir exposing (ScalarExpr(..), Stage(..), Stmt(..))
+import Umgeni.Ir exposing (ForwardStage(..), ScalarExpr(..), Stage(..), Stmt(..))
+import Umgeni.Results as Results
 
 
 field : String -> Dict String (Value s) -> Value s
@@ -46,7 +47,7 @@ listOf : (Value s -> Result String a) -> Value s -> Result String (List a)
 listOf item v =
     case v of
         List values ->
-            List.foldr (\x rest -> Result.map2 (::) (item x) rest) (Ok []) values
+            Results.all item values
 
         _ ->
             Err ("the IR has " ++ Mooi.describe v ++ " where a list should be")
@@ -95,7 +96,7 @@ expr v =
 
 stmts : List (Value s) -> Result String (List Stmt)
 stmts values =
-    List.foldr (\x rest -> Result.map2 (::) (stmt x) rest) (Ok []) values
+    Results.all stmt values
 
 
 stmt : Value s -> Result String Stmt
@@ -138,14 +139,14 @@ stmt v =
             Err ("the IR has " ++ Mooi.describe v ++ " where a statement should be")
 
 
-forwarded : Value s -> Result String (Maybe ( String, List ScalarExpr ))
+forwarded : Value s -> Result String ForwardStage
 forwarded v =
     case v of
         Null ->
-            Ok Nothing
+            Ok PassOn
 
         Rec has ->
-            Result.map2 (\name args -> Just ( name, args )) (text (field "name" has)) (listOf expr (field "args" has))
+            Result.map2 (\name args -> Invoke { name = name, args = args }) (text (field "name" has)) (listOf expr (field "args" has))
 
         _ ->
             Err "a stage of a mid-stream ⇒ is neither a process nor (→)"

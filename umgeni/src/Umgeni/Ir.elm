@@ -1,9 +1,10 @@
 module Umgeni.Ir exposing
     ( Module, Process(..), Kernel, Pipeline, Fused, Host, Access(..)
+    , Signature, RecordLayout, FieldLayout
     , Stage(..), Run(..), FusedStage
-    , Stmt(..), ScalarExpr(..)
+    , Stmt(..), ForwardStage(..), Call, ScalarExpr(..)
     , processName, mapKernels, mapRegions, inputWidthOf, paramReads
-    , allStmts, stmtExprs, mapStmts, localReads
+    , allStmts, stmtExprs, mapStmts, localReads, calls, mapArguments
     , operands, mapOperands, mapLeaves, allNodes, opCount
     )
 
@@ -52,7 +53,21 @@ type Stmt
     | Feed (List ScalarExpr)
     | TailFeed (List ScalarExpr) -- a feed that nothing follows: simply the stage's next token (Umgeni.Pass.Tail)
     | SetState Int ScalarExpr
-    | Forward (List (Maybe ( String, List ScalarExpr ))) -- a mid-stream ⇒, as staging leaves it: gone before a kernel is done
+    | Forward (List ForwardStage) -- a mid-stream ⇒, as staging leaves it: gone before a kernel is done
+
+
+{-| A stage of a mid-stream ⇒: a process with its arguments, or `(→)`,
+which passes the stream on as it is.
+-}
+type ForwardStage
+    = Invoke Call
+    | PassOn
+
+
+type alias Call =
+    { name : String
+    , args : List ScalarExpr
+    }
 
 
 type alias Kernel =
@@ -69,11 +84,12 @@ type alias Kernel =
 
 
 {-| What a kernel was written with, for a back end that would lower it
-another way: a running reduction within key groups, or a window.
+another way: a running reduction within key groups, or a window. A key is
+a field of the token, known by its offset there.
 -}
 type Access
-    = Scan Int String Float -- the key's offset, the operator, its identity
-    | Window (Maybe Int) -- the segment key's offset, if segmented
+    = Scan { key : Int, operator : String, identity : Float }
+    | Window (Maybe Int) -- the segment key, if segmented
 
 
 type alias Pipeline =
@@ -134,11 +150,40 @@ type alias Host =
     }
 
 
+{-| A process's parameters by name, each with how many numbers it is: what
+a host needs to call it.
+-}
+type alias Signature =
+    { name : String
+    , params : List { name : String, width : Int }
+    }
+
+
+{-| A named record type as a token holds it, for a host that makes tokens:
+how many numbers wide, and where each named field is.
+-}
+type alias RecordLayout =
+    { name : String
+    , width : Int
+    , fields : List FieldLayout
+    }
+
+
+{-| A field by its path (dotted, for a field of a nested record): where it
+starts in the token, and how wide it is.
+-}
+type alias FieldLayout =
+    { path : String
+    , at : Int
+    , width : Int
+    }
+
+
 type alias Module =
     { processes : List Process
     , host : List Host
-    , signatures : List ( String, List ( String, Int ) ) -- each process's parameters by name, with their widths
-    , types : List ( String, ( Int, List ( String, ( Int, Int ) ) ) ) -- each named record's layout
+    , signatures : List Signature
+    , types : List RecordLayout
     }
 
 
@@ -311,7 +356,7 @@ stmtExprs st =
             [ e ]
 
         Forward stages ->
-            List.concatMap (\stage -> Maybe.withDefault [] (Maybe.map Tuple.second stage)) stages
+            List.concatMap .args (calls stages)
 
 
 {-| The same statements with every expression rewritten, in the branches of
@@ -347,7 +392,33 @@ mapStmt f st =
             SetState index (f e)
 
         Forward stages ->
-            Forward (List.map (Maybe.map (Tuple.mapSecond (List.map f))) stages)
+            Forward (List.map (mapArguments f) stages)
+
+
+{-| The processes a ⇒ names, in order; `(→)` names none.
+-}
+calls : List ForwardStage -> List Call
+calls stages =
+    List.filterMap
+        (\stage ->
+            case stage of
+                Invoke call ->
+                    Just call
+
+                PassOn ->
+                    Nothing
+        )
+        stages
+
+
+mapArguments : (ScalarExpr -> ScalarExpr) -> ForwardStage -> ForwardStage
+mapArguments f stage =
+    case stage of
+        Invoke call ->
+            Invoke { call | args = List.map f call.args }
+
+        PassOn ->
+            PassOn
 
 
 {-| How many times each local is read: what tells a pass that a `let` is

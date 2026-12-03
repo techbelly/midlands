@@ -30,8 +30,10 @@ import Dict exposing (Dict)
 import Mooi exposing (M, Value(..), fn1, succeed)
 import Mooi.Prelude
 import Nile.Ast as A
+import Umgeni.Data as Data
 import Umgeni.Elaborate as Elaborate
 import Umgeni.Meaning as Meaning exposing (Domain, Meaning)
+import Umgeni.Results as Results
 import Umgeni.Scalar as Scalar
 import Umgeni.Shape as Shape exposing (ParamGroup, Shape, Stream)
 
@@ -220,7 +222,7 @@ load numbers sources modules =
                         (\meaning ->
                             { numbers = numbers
                             , meaning = meaning
-                            , kernels = Dict.fromList (List.map (\( name, c ) -> ( name, { syntax = Mooi.plain c.kernel, params = c.params, stream = c.stream } )) found.kernels)
+                            , kernels = Dict.fromList (List.map (\context -> ( context.name, { syntax = Mooi.plain context.kernel, params = context.params, stream = context.stream } )) found.kernels)
                             }
                         )
             )
@@ -247,11 +249,11 @@ kernels sources everything modules =
         |> Result.map
             (\found ->
                 List.map
-                    (\( name, c ) ->
-                        { name = name
-                        , paramWidth = Shape.paramWidth c.params
-                        , inputWidth = Shape.width c.stream.input
-                        , outputWidth = Shape.width c.stream.output
+                    (\context ->
+                        { name = context.name
+                        , paramWidth = Shape.paramWidth context.params
+                        , inputWidth = Shape.width context.stream.input
+                        , outputWidth = Shape.width context.stream.output
                         }
                     )
                     found.kernels
@@ -273,12 +275,14 @@ type alias Machine =
 
 
 {-| What a phase did: the tokens it emitted and those it fed back, in the
-order it said them, and the stages it became, if it met a `⇒`.
+order it said them, and the stages it became, if it met a `⇒`. And the
+kernel as the phase left it.
 -}
 type alias Did =
     { out : List (List V)
     , fed : List (List V)
     , became : Maybe V
+    , machine : Machine
     }
 
 
@@ -291,50 +295,44 @@ start library name params =
         Nothing ->
             Err ("there is no kernel '" ++ name ++ "' to run")
 
-        Just k ->
-            if List.length params < Shape.paramWidth k.params then
-                Err ("'" ++ name ++ "' takes " ++ String.fromInt (Shape.paramWidth k.params) ++ " numbers as its parameters, and was given " ++ String.fromInt (List.length params))
+        Just kernel ->
+            if List.length params < Shape.paramWidth kernel.params then
+                Err ("'" ++ name ++ "' takes " ++ String.fromInt (Shape.paramWidth kernel.params) ++ " numbers as its parameters, and was given " ++ String.fromInt (List.length params))
 
             else
                 let
-                    ( bound, _ ) =
-                        Shape.paramEnv k.params (\shape at -> Shape.fromScalars shape (List.drop at params))
+                    bound =
+                        Shape.paramEnv kernel.params (\shape at -> Shape.fromScalars shape (List.drop at params))
                 in
-                case Meaning.kernel library.meaning { kernel = k.syntax, params = bound, stream = k.stream } idle of
-                    Ok ( made, st ) ->
-                        let
-                            (Running work) =
-                                st.host
-                        in
-                        Ok { kernel = made, input = k.stream.input, st = { st | host = Running { work | state = Array.fromList made.initial } } }
+                Meaning.kernel library.meaning { kernel = kernel.syntax, params = bound, stream = kernel.stream } idle
+                    |> Result.mapError (complaint name)
+                    |> Result.map (\( made, st ) -> { kernel = made, input = kernel.stream.input, st = working (\work -> { work | state = Array.fromList made.initial }) st })
 
-                    Err why ->
-                        Err (complaint name why)
+
+working : (Work -> Work) -> Mooi.St Running -> Mooi.St Running
+working to st =
+    let
+        (Running work) =
+            st.host
+    in
+    { st | host = Running (to work) }
 
 
 {-| One of a kernel's three functions, called. What it emitted, fed back
 and became is gathered as it runs and handed over when it is done; the
 state it leaves is the machine's from then on.
 -}
-phase : V -> V -> Machine -> Result Mooi.Error ( Did, Machine )
+phase : V -> V -> Machine -> Result Mooi.Error Did
 phase function argument machine =
-    let
-        (Running before) =
-            machine.st.host
-
-        st =
-            machine.st
-    in
-    case Mooi.apply function argument { st | host = Running { before | cells = Array.empty, out = [], fed = [], became = Nothing } } of
-        Ok ( _, after ) ->
-            let
-                (Running work) =
-                    after.host
-            in
-            Ok ( { out = List.reverse work.out, fed = List.reverse work.fed, became = work.became }, { machine | st = after } )
-
-        Err why ->
-            Err why
+    Mooi.apply function argument (working (\work -> { work | cells = Array.empty, out = [], fed = [], became = Nothing }) machine.st)
+        |> Result.map
+            (\( _, after ) ->
+                let
+                    (Running work) =
+                        after.host
+                in
+                { out = List.reverse work.out, fed = List.reverse work.fed, became = work.became, machine = { machine | st = after } }
+            )
 
 
 complaint : String -> Mooi.Error -> String
@@ -383,31 +381,34 @@ run library name params input =
 
 over : Library -> Machine -> List Token -> Result Mooi.Error Ran
 over library machine input =
-    case phase machine.kernel.prologue Null machine of
-        Err why ->
-            Err why
+    phase machine.kernel.prologue Null machine
+        |> Result.andThen (afterPrologue library input)
 
-        Ok ( did, seeded ) ->
-            let
-                out =
-                    written library did.out
-            in
-            case ( did.became, input ) of
-                ( Just stages, _ ) ->
-                    -- the stream goes to the pipeline as it arrives, and what the prologue fed back after it
-                    pipeline library stages (input ++ written library (List.reverse did.fed))
-                        |> Result.map (\rest -> { output = out ++ rest, mostWaiting = 0 })
 
-                ( Nothing, first :: rest ) ->
-                    case library.numbers.read first of
-                        Ok token ->
-                            steps library seeded { waiting = token :: List.reverse did.fed, arriving = rest, out = List.reverse out, most = 0 }
+{-| The first token of the stream is taken ahead of what the prologue fed
+back.
+-}
+afterPrologue : Library -> List Token -> Did -> Result Mooi.Error Ran
+afterPrologue library input did =
+    let
+        emitted =
+            written library did.out
 
-                        Err why ->
-                            Err (Mooi.Refused why)
+        fedBack =
+            List.reverse did.fed
 
-                ( Nothing, [] ) ->
-                    steps library seeded { waiting = List.reverse did.fed, arriving = [], out = List.reverse out, most = 0 }
+        beginning waiting arriving =
+            steps library did.machine { waiting = waiting, arriving = arriving, out = List.reverse emitted, most = 0 }
+    in
+    case ( did.became, input ) of
+        ( Just stages, _ ) ->
+            become library stages { emitted = emitted, toCome = input ++ written library fedBack, mostWaiting = 0 }
+
+        ( Nothing, first :: rest ) ->
+            taken library first |> Result.andThen (\token -> beginning (token :: fedBack) rest)
+
+        ( Nothing, [] ) ->
+            beginning fedBack []
 
 
 {-| A stream part way through a kernel: the tokens waiting (the next to be
@@ -422,57 +423,97 @@ type alias Passing =
     }
 
 
+type Step
+    = Going Machine Passing
+    | Done Ran
+
+
+{-| One step after another until the stream is done. (The call of itself is
+the last thing done, with no `Result.andThen` around it, so that Elm makes
+a loop of it: a stream can be long.)
+-}
 steps : Library -> Machine -> Passing -> Result Mooi.Error Ran
 steps library machine passing =
-    case passing.waiting of
-        token :: waiting ->
-            case phase machine.kernel.step (Shape.fromScalars machine.input token) machine of
-                Err why ->
-                    Err why
+    case step library machine passing of
+        Ok (Going after next) ->
+            steps library after next
 
-                Ok ( did, after ) ->
-                    let
-                        out =
-                            List.foldl (\t so -> library.numbers.write t :: so) passing.out did.out
+        Ok (Done ran) ->
+            Ok ran
 
-                        most =
-                            max passing.most (List.length waiting)
-                    in
-                    case did.became of
-                        Nothing ->
-                            steps library after { passing | waiting = List.reverse did.fed ++ waiting, out = out, most = most }
+        Err why ->
+            Err why
 
-                        Just stages ->
-                            pipeline library stages (written library (List.reverse did.fed ++ waiting) ++ passing.arriving)
-                                |> Result.map (\rest -> { output = List.reverse out ++ rest, mostWaiting = most })
 
-        [] ->
-            case passing.arriving of
-                token :: rest ->
-                    case library.numbers.read token of
-                        Ok scalars ->
-                            steps library machine { passing | waiting = [ scalars ], arriving = rest }
+{-| A token that is waiting is taken, and the kernel's step done for it. If
+none is waiting the next of the stream arrives. If there are no more of
+those either, the flush, and that is all.
+-}
+step : Library -> Machine -> Passing -> Result Mooi.Error Step
+step library machine passing =
+    case ( passing.waiting, passing.arriving ) of
+        ( token :: waiting, _ ) ->
+            phase machine.kernel.step (Shape.fromScalars machine.input token) machine
+                |> Result.andThen (afterToken library { passing | waiting = waiting })
 
-                        Err why ->
-                            Err (Mooi.Refused why)
+        ( [], token :: rest ) ->
+            taken library token
+                |> Result.map (\scalars -> Going machine { passing | waiting = [ scalars ], arriving = rest })
 
-                [] ->
-                    case phase machine.kernel.flush Null machine of
-                        Err why ->
-                            Err why
+        ( [], [] ) ->
+            phase machine.kernel.flush Null machine
+                |> Result.andThen (afterFlush library passing)
+                |> Result.map Done
 
-                        Ok ( did, _ ) ->
-                            let
-                                out =
-                                    List.reverse passing.out ++ written library did.out
-                            in
-                            case did.became of
-                                Nothing ->
-                                    Ok { output = out, mostWaiting = passing.most }
 
-                                Just stages ->
-                                    pipeline library stages []
-                                        |> Result.map (\rest -> { output = out ++ rest, mostWaiting = passing.most })
+afterToken : Library -> Passing -> Did -> Result Mooi.Error Step
+afterToken library passing did =
+    let
+        out =
+            List.reverse (written library did.out) ++ passing.out
+
+        waiting =
+            List.reverse did.fed ++ passing.waiting
+
+        most =
+            max passing.most (List.length passing.waiting)
+    in
+    case did.became of
+        Nothing ->
+            Ok (Going did.machine { passing | waiting = waiting, out = out, most = most })
+
+        Just stages ->
+            become library stages { emitted = List.reverse out, toCome = written library waiting ++ passing.arriving, mostWaiting = most }
+                |> Result.map Done
+
+
+afterFlush : Library -> Passing -> Did -> Result Mooi.Error Ran
+afterFlush library passing did =
+    let
+        emitted =
+            List.reverse passing.out ++ written library did.out
+    in
+    case did.became of
+        Nothing ->
+            Ok { output = emitted, mostWaiting = passing.most }
+
+        Just stages ->
+            become library stages { emitted = emitted, toCome = [], mostWaiting = passing.most }
+
+
+{-| The process became a pipeline. What it has emitted stands, the
+pipeline is given everything still to come, and the pipeline's output is
+the rest of this process's.
+-}
+become : Library -> V -> { emitted : List Token, toCome : List Token, mostWaiting : Int } -> Result Mooi.Error Ran
+become library stages so =
+    pipeline library stages so.toCome
+        |> Result.map (\rest -> { output = so.emitted ++ rest, mostWaiting = so.mostWaiting })
+
+
+taken : Library -> Token -> Result Mooi.Error (List V)
+taken library token =
+    Result.mapError Mooi.Refused (library.numbers.read token)
 
 
 written : Library -> List (List V) -> List Token
@@ -496,37 +537,28 @@ pipeline library stages tokens =
 
 stageOver : Library -> V -> List Token -> Result Mooi.Error (List Token)
 stageOver library stage tokens =
-    case stage of
-        Null ->
+    case ( stage, named stage ) of
+        ( Null, _ ) ->
             Ok tokens
 
-        _ ->
-            case named stage of
-                Just ( name, args ) ->
-                    case start library name args of
-                        Ok machine ->
-                            Result.map .output (over library machine tokens)
+        ( _, Just call ) ->
+            start library call.name call.args
+                |> Result.mapError (\why -> Mooi.Refused ("⇒ to " ++ why))
+                |> Result.andThen (\machine -> over library machine tokens)
+                |> Result.map .output
 
-                        Err why ->
-                            Err (Mooi.Refused ("⇒ to " ++ why))
-
-                Nothing ->
-                    Err (Mooi.Broken "a stage of a ⇒ is neither a process nor (→)")
+        ( _, Nothing ) ->
+            Err (Mooi.Broken "a stage of a ⇒ is neither a process nor (→)")
 
 
 {-| A stage as the equations say it: a process's name and its arguments,
 each a number.
 -}
-named : Value s -> Maybe ( String, List (Value s) )
+named : Value s -> Maybe { name : String, args : List (Value s) }
 named stage =
-    case stage of
-        Rec fields ->
-            case ( Dict.get "name" fields, Dict.get "args" fields ) of
-                ( Just (Str name), Just (List args) ) ->
-                    Just ( name, args )
-
-                _ ->
-                    Nothing
+    case ( Data.field "name" stage, Data.field "args" stage ) of
+        ( Str name, List args ) ->
+            Just { name = name, args = args }
 
         _ ->
             Nothing
@@ -547,10 +579,10 @@ byStreams : String -> Library -> String -> Token -> List Token -> Result String 
 byStreams equations library name params input =
     let
         tokens =
-            List.foldr (\token rest -> Result.map2 (\scalars more -> List (List.map Mooi.plain scalars) :: more) (library.numbers.read token) rest) (Ok []) input
+            Results.all (\token -> Result.map tokenValue (library.numbers.read token)) input
 
         begin program scalars stream =
-            (startAsValue library (Rec (Dict.fromList [ ( "name", Str name ), ( "args", List (List.map Mooi.plain scalars) ) ]))
+            (startAsValue library (Data.record [ ( "name", Str name ), ( "args", List (List.map Mooi.plain scalars) ) ])
                 |> Mooi.andThen (\machine -> Mooi.global program "process" |> Mooi.andThen (\process -> Mooi.call process [ machine, List stream ]))
             )
                 { host = Machines Dict.empty, once = Dict.empty }
@@ -587,33 +619,38 @@ startAsValue library stage =
         Nothing ->
             Mooi.broken "start was given something that is not a stage"
 
-        Just ( name, args ) ->
-            case start library name (List.map Mooi.plain args) of
+        Just call ->
+            case start library call.name (List.map Mooi.plain call.args) of
                 Err why ->
                     Mooi.refuse ("⇒ to " ++ why)
 
                 Ok machine ->
-                    \st ->
-                        let
-                            (Machines running) =
-                                st.host
+                    started machine
 
-                            id =
-                                Dict.size running
 
-                            token value =
-                                Shape.fromScalars machine.input (asScalars value)
-                        in
-                        Ok
-                            ( Rec
-                                (Dict.fromList
-                                    [ ( "prologue", Fn 0 [] (\_ -> phaseOf id .prologue Null) )
-                                    , ( "step", fn1 (\value -> phaseOf id .step (token value)) )
-                                    , ( "flush", Fn 0 [] (\_ -> phaseOf id .flush Null) )
-                                    ]
-                                )
-                            , { st | host = Machines (Dict.insert id machine running) }
-                            )
+{-| A machine kept among those running, and the three functions that run
+its phases, for the equations to call.
+-}
+started : Machine -> M Machines (Value Machines)
+started machine st =
+    let
+        (Machines running) =
+            st.host
+
+        id =
+            Dict.size running
+
+        token value =
+            Shape.fromScalars machine.input (asScalars value)
+    in
+    Ok
+        ( Data.record
+            [ ( "prologue", Fn 0 [] (\_ -> phaseOf id .prologue Null) )
+            , ( "step", fn1 (\value -> phaseOf id .step (token value)) )
+            , ( "flush", Fn 0 [] (\_ -> phaseOf id .flush Null) )
+            ]
+        , { st | host = Machines (Dict.insert id machine running) }
+        )
 
 
 {-| A phase of one of the kernels the equations started, and what it did,
@@ -630,21 +667,24 @@ phaseOf id which argument st =
             Err (Mooi.Broken "a kernel that was never started was asked to run")
 
         Just machine ->
-            case phase (which machine.kernel) argument machine of
-                Err why ->
-                    Err why
-
-                Ok ( did, after ) ->
-                    Ok
-                        ( Rec
-                            (Dict.fromList
-                                [ ( "out", List (List.map (\token -> List (List.map Mooi.plain token)) did.out) )
-                                , ( "fed", List (List.map (\token -> List (List.map Mooi.plain token)) did.fed) )
-                                , ( "became", Maybe.withDefault Null (Maybe.map Mooi.plain did.became) )
-                                ]
-                            )
-                        , { st | host = Machines (Dict.insert id after running) }
+            phase (which machine.kernel) argument machine
+                |> Result.map
+                    (\did ->
+                        ( Data.record
+                            [ ( "out", List (List.map tokenValue did.out) )
+                            , ( "fed", List (List.map tokenValue did.fed) )
+                            , ( "became", Maybe.withDefault Null (Maybe.map Mooi.plain did.became) )
+                            ]
+                        , { st | host = Machines (Dict.insert id did.machine running) }
                         )
+                    )
+
+
+{-| A token of this kernel's numbers, as the stream equations hold one.
+-}
+tokenValue : List V -> Value Machines
+tokenValue scalars =
+    List (List.map Mooi.plain scalars)
 
 
 {-| A token of the stream equations, as this kernel's numbers.

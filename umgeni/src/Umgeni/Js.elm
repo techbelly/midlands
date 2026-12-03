@@ -721,7 +721,7 @@ signatures : Module -> E.Value
 signatures m =
     E.object
         (List.map
-            (\( name, params ) -> ( name, E.list (\( param, width ) -> E.object [ ( "name", E.string param ), ( "width", E.int width ) ]) params ))
+            (\signature -> ( signature.name, E.list (\param -> E.object [ ( "name", E.string param.name ), ( "width", E.int param.width ) ]) signature.params ))
             m.signatures
         )
 
@@ -730,11 +730,11 @@ types : Module -> E.Value
 types m =
     E.object
         (List.map
-            (\( name, ( width, fields ) ) ->
-                ( name
+            (\layout ->
+                ( layout.name
                 , E.object
-                    [ ( "width", E.int width )
-                    , ( "fields", E.object (List.map (\( path, ( at, w ) ) -> ( path, E.object [ ( "at", E.int at ), ( "width", E.int w ) ] )) fields) )
+                    [ ( "width", E.int layout.width )
+                    , ( "fields", E.object (List.map (\field -> ( field.path, E.object [ ( "at", E.int field.at ), ( "width", E.int field.width ) ] )) layout.fields) )
                     ]
                 )
             )

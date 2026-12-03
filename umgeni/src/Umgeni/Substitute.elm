@@ -19,11 +19,40 @@ Nile:
 So a process with a mid-stream ⇒ compiles to the ordinary pipeline
 `P#head → P#gen`, the head's own `>>` outputs travelling as frames tagged 0.
 
+An example. This process passes its first token on and from then on is
+`Swap`:
+
+    FirstThenSwap : Point >> Point
+        ∀ (x, y)
+            >> (x, y)
+            ⇒ Swap
+
+Its family has two members, itself (member 0) and Swap (member 1), and no
+generators. These are the two kernels it becomes, written out as Nile. A
+frame is a tag and a Point, and `which` is the head's state, 0 to begin
+with:
+
+    FirstThenSwap#head : Point >> Frame
+        ∀ (x, y)
+            if which = -1       >> (0, x, y)
+            else if which = 0   >> (0, x, y)
+                                which' = 1
+            else if which = 1   >> (0, y, x)
+
+    FirstThenSwap#gen : Frame >> Point
+        ∀ (tag, x, y)
+            if tag = 0          >> (x, y)
+
+This module reads top down: the two kernels, the layout they share, a
+member's statements as the head does them, a generator's as the `gen`
+kernel does them.
+
 -}
 
-import Dict exposing (Dict)
 import Mooi exposing (Error(..))
-import Umgeni.Ir as Ir exposing (Kernel, Pipeline, Process(..), ScalarExpr(..), Stage(..), Stmt(..))
+import Umgeni.Ir as Ir exposing (Call, ForwardStage(..), Kernel, Process(..), ScalarExpr(..), Stage(..), Stmt(..))
+import Umgeni.Results as Results
+import Umgeni.Substitute.Lowering as Lowering exposing (Lowering)
 
 
 type alias Generator =
@@ -47,59 +76,177 @@ type alias Family =
 the elaborator, which should have compiled it as a family.
 -}
 plainKernel : Kernel -> Result Error Kernel
-plainKernel k =
-    if List.any hasForward [ k.prologue, k.body, k.flush ] then
-        Err (Broken ("'" ++ k.name ++ "': a mid-stream ⇒ in a kernel not compiled as a family"))
+plainKernel kernel =
+    if List.any isForward (Ir.allStmts (kernel.prologue ++ kernel.body ++ kernel.flush)) then
+        Err (Broken ("'" ++ kernel.name ++ "': a mid-stream ⇒ in a kernel not compiled as a family"))
 
     else
-        Ok k
+        Ok kernel
 
 
-hasForward : List Stmt -> Bool
-hasForward stmts =
-    List.any
-        (\s ->
-            case s of
-                Forward _ ->
-                    True
+isForward : Stmt -> Bool
+isForward stmt =
+    case stmt of
+        Forward _ ->
+            True
 
-                If _ t f ->
-                    hasForward t || hasForward f
-
-                _ ->
-                    False
-        )
-        stmts
+        _ ->
+            False
 
 
-{-| Substitution chains (a member becoming a member becoming…) are inlined,
-so they end somewhere: this deep.
+
+-- THE TWO KERNELS
+
+
+{-| A family as ordinary processes: the head kernel, the `gen` kernel, and
+under the root's own name the pipeline of the two.
 -}
-maxDepth : Int
-maxDepth =
-    8
+assembleFamily : Family -> Result Error (List Process)
+assembleFamily family =
+    let
+        layout =
+            layoutOf family
+    in
+    Result.map2
+        (\head generator ->
+            [ KernelProcess head
+            , KernelProcess generator
+            , PipelineProcess { name = family.root, paramWidth = family.paramWidth, stages = [ Named head.name [ slots Param family.paramWidth ], Named generator.name [] ] }
+            ]
+        )
+        (headKernel layout)
+        (generatorKernel layout)
 
 
-pass : Float
-pass =
-    -1
+{-| The head is whichever member the process is now: for each token it does
+that member's body, and at the end that member's flush. Once it is the
+identity it passes its input on.
+-}
+headKernel : Layout -> Result Error Kernel
+headKernel layout =
+    Results.all (forwardsComeLast layout.family) layout.family.members
+        |> Result.andThen (\_ -> Lowering.run (loweredHead layout))
 
 
-c : Float -> ScalarExpr
-c =
-    Const
+loweredHead : Layout -> Lowering Kernel
+loweredHead layout =
+    let
+        family =
+            layout.family
+
+        passInputOn =
+            ( theIdentity, [ Emit (frame layout outputTag (slots Input family.inputWidth)) ] )
+    in
+    Lowering.map3
+        (\prologue bodies flushes ->
+            { name = family.root ++ "#head"
+            , paramWidth = family.paramWidth
+            , inputWidth = family.inputWidth
+            , outputWidth = layout.frameWidth
+            , stateInit = headState layout
+            , prologue = prologue
+            , body = dispatch whichMember (passInputOn :: bodies)
+            , flush = dispatch whichMember flushes
+            , access = Nothing
+            }
+        )
+        (headPrologue layout)
+        (ofEachMember layout .body { atEndOfStream = False })
+        (ofEachMember layout .flush { atEndOfStream = True })
 
 
-block : List Stmt -> Stmt
-block stmts =
-    If (c 1) stmts []
+forwardsComeLast : Family -> Kernel -> Result Error ()
+forwardsComeLast family member =
+    Results.all (checkTail (inFamily family member) True) [ member.prologue, member.body, member.flush ]
+        |> Result.map (always ())
+
+
+{-| The head starts as the root, the family's parameters being the root's.
+A root that is a generator is called by the head's prologue, and the head
+starts as the identity.
+-}
+headState : Layout -> List ScalarExpr
+headState layout =
+    let
+        zeros member =
+            List.repeat (slotsOf member.kernel) (Const 0)
+    in
+    case ( generatorTag layout layout.family.root, layout.members ) of
+        ( Nothing, root :: others ) ->
+            Const (toFloat root.index)
+                :: slots Param layout.family.paramWidth
+                ++ List.map (relocate root) root.kernel.stateInit
+                ++ List.concatMap zeros others
+
+        _ ->
+            Const (toFloat theIdentity) :: List.concatMap zeros layout.members
+
+
+headPrologue : Layout -> Lowering (List Stmt)
+headPrologue layout =
+    case ( generatorTag layout layout.family.root, layout.members ) of
+        ( Just tag, _ ) ->
+            Lowering.succeed [ Emit (frame layout tag (slots Param layout.family.paramWidth)) ]
+
+        ( Nothing, root :: _ ) ->
+            lower (asItself layout { atEndOfStream = False } root) root.kernel.prologue
+
+        ( Nothing, [] ) ->
+            Lowering.fail (Broken ("'" ++ layout.family.root ++ "' is a family of nothing"))
+
+
+{-| Each member's part of the head (its body, or its flush), in the order
+the members are in, for the head to choose among.
+-}
+ofEachMember : Layout -> (Kernel -> List Stmt) -> { atEndOfStream : Bool } -> Lowering (List ( Int, List Stmt ))
+ofEachMember layout part when =
+    Lowering.traverse
+        (\member -> lower (asItself layout when member) (part member.kernel) |> Lowering.map (Tuple.pair member.index))
+        layout.members
+
+
+{-| The `gen` kernel takes frames. One tagged as an output token it emits,
+without the tag. One that calls a generator it answers with that
+generator's body.
+-}
+generatorKernel : Layout -> Result Error Kernel
+generatorKernel layout =
+    let
+        emitPayload =
+            ( outputTag, [ Emit (slots (\i -> Input (1 + i)) layout.family.outputWidth) ] )
+    in
+    Results.all (generatorBody layout) layout.generators
+        |> Result.map
+            (\bodies ->
+                { name = layout.family.root ++ "#gen"
+                , paramWidth = 0
+                , inputWidth = layout.frameWidth
+                , outputWidth = layout.family.outputWidth
+                , stateInit = []
+                , prologue = []
+                , body = dispatch (Input 0) (emitPayload :: bodies)
+                , flush = []
+                , access = Nothing
+                }
+            )
+
+
+generatorBody : Layout -> Tagged -> Result Error ( Int, List Stmt )
+generatorBody layout { tag, generator } =
+    let
+        where_ =
+            "generator '" ++ generator.name ++ "'"
+    in
+    checkTail where_ True generator.body
+        |> Result.andThen (\_ -> toFeeds layout where_ generator.body)
+        |> Result.map (Tuple.pair tag)
 
 
 {-| if (tag = k0) … else if (tag = k1) …: one dispatch a token.
 -}
-dispatch : ScalarExpr -> List ( Float, List Stmt ) -> List Stmt
+dispatch : ScalarExpr -> List ( Int, List Stmt ) -> List Stmt
 dispatch tag arms =
-    List.foldr (\( key, stmts ) rest -> [ If (Bin "eq" tag (c key)) stmts rest ]) [] arms
+    List.foldr (\( key, stmts ) rest -> [ If (Bin "eq" tag (Const (toFloat key))) stmts rest ]) [] arms
 
 
 {-| `⇒` ends the process, so nothing may follow it: it must be the last
@@ -133,258 +280,351 @@ checkTail where_ tail stmts =
                 |> Result.andThen (\_ -> checkTail where_ tail rest)
 
 
-{-| The family laid out in the head kernel's state: slot 0 is which member
-the process is (or that it has become the identity), then each member's
-parameters and own state from its base; and in the frames the head emits:
-slot 0 a tag (0: an output token; g: a call of generator g), then the
-payload.
+inFamily : Family -> Kernel -> String
+inFamily family member =
+    "'" ++ member.name ++ "' in '" ++ family.root ++ "'"
+
+
+{-| So many slots of one kind, from the first.
+-}
+slots : (Int -> ScalarExpr) -> Int -> List ScalarExpr
+slots kind width =
+    List.map kind (List.range 0 (width - 1))
+
+
+
+-- THE LAYOUT
+
+
+{-| How a family lies in the head kernel's state and in the frames the head
+emits.
+
+The state: slot 0 says which member the process is now, by its index, or
+that it has become the identity. After it come the members, each with its
+parameters and then its own state.
+
+A frame: slot 0 is a tag, 0 for an output token or a generator's own tag
+for a call of it, and after it the token or the call's arguments. Every
+frame is as wide as the widest.
+
 -}
 type alias Layout =
     { family : Family
-    , genIndex : Dict String Int
-    , memberIndex : Dict String Int
+    , members : List Member
+    , generators : List Tagged
     , frameWidth : Int
-    , bases : List Int
+    }
+
+
+type alias Member =
+    { index : Int
+    , kernel : Kernel
+    , base : Int -- where its parameters start in the head's state
+    }
+
+
+type alias Tagged =
+    { tag : Int
+    , generator : Generator
     }
 
 
 layoutOf : Family -> Layout
-layoutOf f =
-    { family = f
-    , genIndex = Dict.fromList (List.indexedMap (\i g -> ( g.name, i + 1 )) f.generators)
-    , memberIndex = Dict.fromList (List.indexedMap (\i m -> ( m.name, i )) f.members)
-    , frameWidth = 1 + List.foldl max f.outputWidth (List.map .paramWidth f.generators)
-    , bases =
-        List.foldl (\m ( at, bases ) -> ( at + m.paramWidth + List.length m.stateInit, at :: bases )) ( 1, [] ) f.members
-            |> Tuple.second
-            |> List.reverse
+layoutOf family =
+    { family = family
+    , members =
+        List.indexedMap
+            (\index kernel -> { index = index, kernel = kernel, base = 1 + List.sum (List.map slotsOf (List.take index family.members)) })
+            family.members
+    , generators = List.indexedMap (\index generator -> { tag = outputTag + 1 + index, generator = generator }) family.generators
+    , frameWidth = 1 + List.foldl max family.outputWidth (List.map .paramWidth family.generators)
     }
 
 
-nth : Int -> List a -> Maybe a
-nth i list =
-    List.head (List.drop i list)
-
-
-baseOf : Layout -> Int -> Int
-baseOf layout mi =
-    Maybe.withDefault 0 (nth mi layout.bases)
-
-
-{-| A frame: its tag, the values, padded with zeros to the frame's width.
+{-| How much of the head's state a member takes.
 -}
-frame : Layout -> Float -> List ScalarExpr -> List ScalarExpr
-frame layout tag values =
-    c tag :: values ++ List.repeat (layout.frameWidth - 1 - List.length values) (c 0)
+slotsOf : Kernel -> Int
+slotsOf kernel =
+    kernel.paramWidth + List.length kernel.stateInit
 
 
-{-| A generator's call as a frame; only a generator may be called this way.
+whichMember : ScalarExpr
+whichMember =
+    State 0
+
+
+nowIs : Int -> Stmt
+nowIs index =
+    SetState 0 (Const (toFloat index))
+
+
+theIdentity : Int
+theIdentity =
+    -1
+
+
+outputTag : Int
+outputTag =
+    0
+
+
+memberNamed : Layout -> String -> Maybe Member
+memberNamed layout name =
+    List.head (List.filter (\member -> member.kernel.name == name) layout.members)
+
+
+generatorTag : Layout -> String -> Maybe Int
+generatorTag layout name =
+    List.head (List.filter (\tagged -> tagged.generator.name == name) layout.generators)
+        |> Maybe.map .tag
+
+
+{-| A member's own state, as slots of the head's.
 -}
-genFrame : Layout -> String -> ( String, List ScalarExpr ) -> Result Error (List ScalarExpr)
-genFrame layout where_ ( name, args ) =
-    case Dict.get name layout.genIndex of
-        Just tag ->
-            Ok (frame layout (toFloat tag) args)
-
-        Nothing ->
-            Err (Refused (where_ ++ ": '" ++ name ++ "' is not a generator, so only the first stage of a mid-stream ⇒ may name it"))
+ownState : Member -> Int -> Int
+ownState member index =
+    member.base + member.kernel.paramWidth + index
 
 
-{-| Member mi's parameters and state as slots of the head's state.
+{-| A member's parameters and state as slots of the head's state.
 -}
-relocate : Layout -> Int -> Kernel -> ScalarExpr -> ScalarExpr
-relocate layout mi member =
+relocate : Member -> ScalarExpr -> ScalarExpr
+relocate member =
     Ir.mapLeaves
         (\leaf ->
             case leaf of
                 Param index ->
-                    State (baseOf layout mi + index)
+                    State (member.base + index)
 
                 State index ->
-                    State (baseOf layout mi + member.paramWidth + index)
+                    State (ownState member index)
 
                 _ ->
                     leaf
         )
 
 
-{-| What is being lowered, and the number the next become will have (for
-the names of its temporaries and inlined locals).
+{-| A frame: its tag, the values, padded with zeros to the frame's width.
 -}
-type alias Lowering a =
-    Int -> Result Error ( a, Int )
+frame : Layout -> Int -> List ScalarExpr -> List ScalarExpr
+frame layout tag values =
+    Const (toFloat tag) :: values ++ List.repeat (layout.frameWidth - 1 - List.length values) (Const 0)
 
 
-inOrder : (a -> Lowering (List b)) -> List a -> Lowering (List b)
-inOrder f list fresh =
-    case list of
-        [] ->
-            Ok ( [], fresh )
-
-        x :: rest ->
-            f x fresh
-                |> Result.andThen
-                    (\( first, next ) ->
-                        inOrder f rest next |> Result.map (\( more, last ) -> ( first ++ more, last ))
-                    )
-
-
-{-| Member mi's statements rewritten into the head's space: its slots
-relocated, its emits as frames, each ⇒ as the generator frames it emits and
-what it becomes. Inlined code gets new local names, so that it cannot shadow
-the code it is spliced into; `atEnd` says the statements run at the end of
-the stream, so a member become then is flushed at once.
+{-| A generator's call as a frame; only a generator may be called this way.
 -}
-lower : Layout -> Int -> Bool -> Int -> (String -> String) -> List Stmt -> Lowering (List Stmt)
-lower layout mi atEnd depth rename stmts =
-    case nth mi layout.family.members of
+callFrame : Layout -> String -> Call -> Result Error (List ScalarExpr)
+callFrame layout where_ call =
+    case generatorTag layout call.name of
+        Just tag ->
+            Ok (frame layout tag call.args)
+
         Nothing ->
-            \_ -> Err (Broken "a family has no such member")
+            Err (Refused (where_ ++ ": '" ++ call.name ++ "' is not a generator, so only the first stage of a mid-stream ⇒ may name it"))
 
-        Just member ->
-            let
-                rx e =
-                    Ir.mapLeaves
-                        (\leaf ->
-                            case leaf of
-                                Local name ->
-                                    Local (rename name)
 
-                                _ ->
-                                    leaf
-                        )
-                        (relocate layout mi member e)
 
-                where_ =
-                    "'" ++ member.name ++ "' in '" ++ layout.family.root ++ "'"
+-- A MEMBER'S STATEMENTS, AS THE HEAD DOES THEM
 
-                one s fresh =
-                    case s of
-                        Let name e ->
-                            Ok ( [ Let (rename name) (rx e) ], fresh )
 
-                        Assign name e ->
-                            Ok ( [ Assign (rename name) (rx e) ], fresh )
+{-| Where lowering stands: in which member's statements, and whether they
+run at the end of the stream (a member become then is flushed at once).
+A member's statements written in where another becomes it are so many
+becomings deep, and their locals are renamed so that they cannot shadow
+the code they are written into.
+-}
+type alias Place =
+    { layout : Layout
+    , member : Member
+    , atEndOfStream : Bool
+    , depth : Int
+    , rename : String -> String
+    }
 
-                        SetState index e ->
-                            Ok ( [ SetState (baseOf layout mi + member.paramWidth + index) (rx e) ], fresh )
 
-                        Emit values ->
-                            Ok ( [ Emit (frame layout 0 (List.map rx values)) ], fresh )
+{-| A member's statements where the head does them as that member.
+-}
+asItself : Layout -> { atEndOfStream : Bool } -> Member -> Place
+asItself layout when member =
+    { layout = layout
+    , member = member
+    , atEndOfStream = when.atEndOfStream
+    , depth = 0
+    , rename = identity
+    }
 
-                        Feed values ->
-                            Ok ( [ Feed (List.map rx values) ], fresh )
 
-                        TailFeed values ->
-                            Ok ( [ TailFeed (List.map rx values) ], fresh )
+{-| Substitution chains (a member becoming a member becoming…) are inlined,
+so they end somewhere: this deep.
+-}
+maxDepth : Int
+maxDepth =
+    8
 
-                        If cond t f ->
-                            lower layout mi atEnd depth rename t fresh
-                                |> Result.andThen
-                                    (\( thens, next ) ->
-                                        lower layout mi atEnd depth rename f next
-                                            |> Result.map (\( elses, last ) -> ( [ If (rx cond) thens elses ], last ))
-                                    )
 
-                        Forward stages ->
-                            forward layout where_ atEnd depth (List.map (Maybe.map (\( name, args ) -> ( name, List.map rx args ))) stages) fresh
-            in
-            inOrder one stmts
+{-| A member's statements rewritten into the head's space: its slots
+relocated, its emits as frames, each ⇒ as the generator frames it emits and
+what it becomes.
+-}
+lower : Place -> List Stmt -> Lowering (List Stmt)
+lower place stmts =
+    Lowering.traverse (lowerStmt place) stmts |> Lowering.map List.concat
+
+
+lowerStmt : Place -> Stmt -> Lowering (List Stmt)
+lowerStmt place stmt =
+    let
+        expr =
+            lowerExpr place
+    in
+    case stmt of
+        Let name e ->
+            Lowering.succeed [ Let (place.rename name) (expr e) ]
+
+        Assign name e ->
+            Lowering.succeed [ Assign (place.rename name) (expr e) ]
+
+        SetState index e ->
+            Lowering.succeed [ SetState (ownState place.member index) (expr e) ]
+
+        Emit values ->
+            Lowering.succeed [ Emit (frame place.layout outputTag (List.map expr values)) ]
+
+        Feed values ->
+            Lowering.succeed [ Feed (List.map expr values) ]
+
+        TailFeed values ->
+            Lowering.succeed [ TailFeed (List.map expr values) ]
+
+        If condition then_ else_ ->
+            Lowering.map2 (\thens elses -> [ If (expr condition) thens elses ]) (lower place then_) (lower place else_)
+
+        Forward stages ->
+            forward place (List.map (Ir.mapArguments expr) stages)
+
+
+lowerExpr : Place -> ScalarExpr -> ScalarExpr
+lowerExpr place e =
+    relocate place.member e
+        |> Ir.mapLeaves
+            (\leaf ->
+                case leaf of
+                    Local name ->
+                        Local (place.rename name)
+
+                    _ ->
+                        leaf
+            )
 
 
 {-| `⇒ S1 → G2 → … → Gn`: the downstream generators' frames first, the last
-stage first (the worklist runs them in order); then the head becomes S1, or
-passes its input through when S1 is `(→)` or itself a generator.
+stage first (the worklist runs them in order); then the head becomes S1.
 -}
-forward : Layout -> String -> Bool -> Int -> List (Maybe ( String, List ScalarExpr )) -> Lowering (List Stmt)
-forward layout where_ atEnd depth stages fresh =
-    if depth > maxDepth then
-        Err (Refused (where_ ++ ": substitution chain too deep"))
+forward : Place -> List ForwardStage -> Lowering (List Stmt)
+forward place stages =
+    if place.depth > maxDepth then
+        Lowering.fail (Refused (whereIs place ++ ": substitution chain too deep"))
 
     else
         case stages of
             [] ->
-                Err (Broken (where_ ++ ": a mid-stream ⇒ names nothing"))
+                Lowering.fail (Broken (whereIs place ++ ": a mid-stream ⇒ names nothing"))
 
-            head :: downstream ->
-                List.foldl
-                    (\stage so ->
-                        case stage of
-                            Nothing ->
-                                so
-
-                            Just g ->
-                                Result.map2 (\out values -> out ++ [ Emit values ]) so (genFrame layout where_ g)
-                    )
-                    (Ok [])
-                    (List.reverse downstream)
-                    |> Result.andThen
-                        (\out ->
-                            case head of
-                                Nothing ->
-                                    Ok ( out ++ [ SetState 0 (c pass) ], fresh )
-
-                                Just ( name, args ) ->
-                                    if Dict.member name layout.genIndex then
-                                        genFrame layout where_ ( name, args )
-                                            |> Result.map (\values -> ( out ++ [ Emit values, SetState 0 (c pass) ], fresh ))
-
-                                    else
-                                        case Dict.get name layout.memberIndex of
-                                            Nothing ->
-                                                Err (Refused (where_ ++ ": unknown substitution target '" ++ name ++ "'"))
-
-                                            Just ni ->
-                                                become layout ni args atEnd depth fresh
-                                                    |> Result.map (\( stmts, next ) -> ( out ++ stmts, next ))
-                        )
+            first :: downstream ->
+                Lowering.map2 (++)
+                    (Lowering.fromResult (callsOf place (List.reverse downstream)))
+                    (turnInto place first)
 
 
-{-| Become member ni: bind its parameters (by way of temporaries: the
-arguments may read the very slots being overwritten), give its state its
-first values, run its prologue; at the end of the stream it is flushed at
-once too.
+callsOf : Place -> List ForwardStage -> Result Error (List Stmt)
+callsOf place stages =
+    Results.all (callFrame place.layout (whereIs place)) (Ir.calls stages)
+        |> Result.map (List.map Emit)
+
+
+{-| What the head is from here on: the first stage of a ⇒. It becomes a
+member; or it passes its input on, when the stage is `(→)`, or is a
+generator, which is called first.
 -}
-become : Layout -> Int -> List ScalarExpr -> Bool -> Int -> Lowering (List Stmt)
-become layout ni args atEnd depth fresh =
-    case nth ni layout.family.members of
-        Nothing ->
-            Err (Broken "a family has no such member")
+turnInto : Place -> ForwardStage -> Lowering (List Stmt)
+turnInto place stage =
+    case stage of
+        PassOn ->
+            Lowering.succeed [ nowIs theIdentity ]
 
-        Just m ->
-            let
-                n =
-                    String.fromInt fresh
+        Invoke call ->
+            case ( generatorTag place.layout call.name, memberNamed place.layout call.name ) of
+                ( Just tag, _ ) ->
+                    Lowering.succeed [ Emit (frame place.layout tag call.args), nowIs theIdentity ]
 
-                temporary i =
-                    "b#" ++ n ++ "#" ++ String.fromInt i
+                ( Nothing, Just member ) ->
+                    become place member call.args
 
-                inner x =
-                    x ++ "#i" ++ n
+                ( Nothing, Nothing ) ->
+                    Lowering.fail (Refused (whereIs place ++ ": unknown substitution target '" ++ call.name ++ "'"))
 
-                base =
-                    baseOf layout ni
-            in
-            lower layout ni atEnd (depth + 1) inner m.prologue (fresh + 1)
-                |> Result.andThen
-                    (\( prologue, afterPrologue ) ->
-                        (if atEnd then
-                            lower layout ni True (depth + 1) inner m.flush afterPrologue |> Result.map (\( flush, last ) -> ( [ block flush ], last ))
 
-                         else
-                            Ok ( [], afterPrologue )
-                        )
-                            |> Result.map
-                                (\( flushed, last ) ->
-                                    ( List.indexedMap (\i a -> Let (temporary i) a) args
-                                        ++ List.indexedMap (\i _ -> SetState (base + i) (Local (temporary i))) args
-                                        ++ List.indexedMap (\i e -> SetState (base + m.paramWidth + i) (relocate layout ni m e)) m.stateInit
-                                        ++ [ block prologue, SetState 0 (c (toFloat ni)) ]
-                                        ++ flushed
-                                    , last
-                                    )
-                                )
-                    )
+whereIs : Place -> String
+whereIs place =
+    inFamily place.layout.family place.member.kernel
+
+
+{-| Become a member: bind its parameters, give its state its first values,
+run its prologue; at the end of the stream it is flushed at once too.
+-}
+become : Place -> Member -> List ScalarExpr -> Lowering (List Stmt)
+become from member args =
+    Lowering.nextNumber |> Lowering.andThen (becomeNumbered from member args)
+
+
+becomeNumbered : Place -> Member -> List ScalarExpr -> Int -> Lowering (List Stmt)
+becomeNumbered from member args number =
+    let
+        writtenIn =
+            { from | member = member, depth = from.depth + 1, rename = \name -> name ++ "#i" ++ String.fromInt number }
+    in
+    Lowering.map2
+        (\prologue flush ->
+            bindParams number member args
+                ++ List.indexedMap (\i e -> SetState (ownState member i) (relocate member e)) member.kernel.stateInit
+                ++ [ scoped prologue, nowIs member.index ]
+                ++ flush
+        )
+        (lower writtenIn member.kernel.prologue)
+        (flushedAtOnce writtenIn)
+
+
+{-| A member's parameters set from the arguments, by way of temporaries:
+the arguments may read the very slots being overwritten.
+-}
+bindParams : Int -> Member -> List ScalarExpr -> List Stmt
+bindParams number member args =
+    let
+        temporary i =
+            "b#" ++ String.fromInt number ++ "#" ++ String.fromInt i
+    in
+    List.indexedMap (\i arg -> Let (temporary i) arg) args
+        ++ List.indexedMap (\i _ -> SetState (member.base + i) (Local (temporary i))) args
+
+
+flushedAtOnce : Place -> Lowering (List Stmt)
+flushedAtOnce place =
+    if place.atEndOfStream then
+        lower place place.member.kernel.flush |> Lowering.map (\flush -> [ scoped flush ])
+
+    else
+        Lowering.succeed []
+
+
+{-| Statements with a scope of their own for the locals they declare.
+-}
+scoped : List Stmt -> Stmt
+scoped stmts =
+    If (Const 1) stmts []
+
+
+
+-- A GENERATOR'S STATEMENTS, AS THE GEN KERNEL DOES THEM
 
 
 {-| A generator's ⇒ feeds its stages back first to last, so the worklist
@@ -392,162 +632,17 @@ runs them last to first.
 -}
 toFeeds : Layout -> String -> List Stmt -> Result Error (List Stmt)
 toFeeds layout where_ stmts =
-    List.foldr
-        (\s rest ->
-            case s of
-                Forward stages ->
-                    Result.map2 (++)
-                        (List.foldr
-                            (\stage so ->
-                                case stage of
-                                    Nothing ->
-                                        so
-
-                                    Just g ->
-                                        Result.map2 (\values more -> Feed values :: more) (genFrame layout where_ g) so
-                            )
-                            (Ok [])
-                            stages
-                        )
-                        rest
-
-                If cond t f ->
-                    Result.map3 (\thens elses more -> If cond thens elses :: more) (toFeeds layout where_ t) (toFeeds layout where_ f) rest
-
-                _ ->
-                    Result.map ((::) s) rest
-        )
-        (Ok [])
-        stmts
+    Results.all (feedsOf layout where_) stmts |> Result.map List.concat
 
 
-assembleFamily : Family -> Result Error (List Process)
-assembleFamily f =
-    let
-        layout =
-            layoutOf f
+feedsOf : Layout -> String -> Stmt -> Result Error (List Stmt)
+feedsOf layout where_ stmt =
+    case stmt of
+        Forward stages ->
+            Results.all (callFrame layout where_) (Ir.calls stages) |> Result.map (List.map Feed)
 
-        inputs =
-            List.map Input (List.range 0 (f.inputWidth - 1))
+        If condition then_ else_ ->
+            Result.map2 (\thens elses -> [ If condition thens elses ]) (toFeeds layout where_ then_) (toFeeds layout where_ else_)
 
-        params =
-            List.map Param (List.range 0 (f.paramWidth - 1))
-
-        rootIsGenerator =
-            Dict.member f.root layout.genIndex
-
-        checked =
-            List.foldl
-                (\m so -> List.foldl (\part ok -> ok |> Result.andThen (\_ -> checkTail ("'" ++ m.name ++ "' in '" ++ f.root ++ "'") True part)) so [ m.prologue, m.body, m.flush ])
-                (Ok ())
-                f.members
-
-        stateInit =
-            c
-                (if rootIsGenerator then
-                    pass
-
-                 else
-                    0
-                )
-                :: List.concat
-                    (List.indexedMap
-                        (\mi m ->
-                            if mi == 0 && not rootIsGenerator then
-                                params ++ List.map (relocate layout 0 m) m.stateInit
-
-                            else
-                                List.repeat (m.paramWidth + List.length m.stateInit) (c 0)
-                        )
-                        f.members
-                    )
-
-        -- each member's part of the head, in the order the members are in
-        arms part atEnd fresh =
-            List.foldl
-                (\( mi, m ) so ->
-                    so
-                        |> Result.andThen
-                            (\( done, next ) ->
-                                lower layout mi atEnd 0 identity (part m) next |> Result.map (\( stmts, last ) -> ( done ++ [ ( toFloat mi, stmts ) ], last ))
-                            )
-                )
-                (Ok ( [], fresh ))
-                (List.indexedMap Tuple.pair f.members)
-
-        prologue fresh =
-            if rootIsGenerator then
-                Ok ( [ Emit (frame layout (toFloat (Maybe.withDefault 0 (Dict.get f.root layout.genIndex))) params) ], fresh )
-
-            else
-                case f.members of
-                    first :: _ ->
-                        lower layout 0 False 0 identity first.prologue fresh
-
-                    [] ->
-                        Err (Broken ("'" ++ f.root ++ "' is a family of nothing"))
-    in
-    checked
-        |> Result.andThen (\_ -> prologue 0)
-        |> Result.andThen
-            (\( headPrologue, afterPrologue ) ->
-                arms .body False afterPrologue
-                    |> Result.andThen
-                        (\( bodies, afterBodies ) ->
-                            arms .flush True afterBodies
-                                |> Result.andThen
-                                    (\( flushes, _ ) ->
-                                        let
-                                            head =
-                                                { name = f.root ++ "#head"
-                                                , paramWidth = f.paramWidth
-                                                , inputWidth = f.inputWidth
-                                                , outputWidth = layout.frameWidth
-                                                , stateInit = stateInit
-                                                , prologue = headPrologue
-                                                , body = dispatch (State 0) (( pass, [ Emit (frame layout 0 inputs) ] ) :: bodies)
-                                                , flush = dispatch (State 0) flushes
-                                                , access = Nothing
-                                                }
-
-                                            payload =
-                                                List.map (\i -> Input (1 + i)) (List.range 0 (f.outputWidth - 1))
-
-                                            generated =
-                                                List.foldr
-                                                    (\( i, g ) rest ->
-                                                        let
-                                                            where_ =
-                                                                "generator '" ++ g.name ++ "'"
-                                                        in
-                                                        Result.map2 (\stmts more -> ( toFloat (i + 1), stmts ) :: more)
-                                                            (checkTail where_ True g.body |> Result.andThen (\_ -> toFeeds layout where_ g.body))
-                                                            rest
-                                                    )
-                                                    (Ok [])
-                                                    (List.indexedMap Tuple.pair f.generators)
-                                        in
-                                        generated
-                                            |> Result.map
-                                                (\calls ->
-                                                    let
-                                                        gen =
-                                                            { name = f.root ++ "#gen"
-                                                            , paramWidth = 0
-                                                            , inputWidth = layout.frameWidth
-                                                            , outputWidth = f.outputWidth
-                                                            , stateInit = []
-                                                            , prologue = []
-                                                            , body = dispatch (Input 0) (( 0, [ Emit payload ] ) :: calls)
-                                                            , flush = []
-                                                            , access = Nothing
-                                                            }
-                                                    in
-                                                    [ KernelProcess head
-                                                    , KernelProcess gen
-                                                    , PipelineProcess { name = f.root, paramWidth = f.paramWidth, stages = [ Named head.name [ params ], Named gen.name [] ] }
-                                                    ]
-                                                )
-                                    )
-                        )
-            )
+        _ ->
+            Ok [ stmt ]

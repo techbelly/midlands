@@ -151,8 +151,8 @@ admit pipeline key k =
                         Nothing ->
                             refuse "carries state across tokens without declaring a scan or window by the grid's major key"
 
-                        Just (Scan by _ _) ->
-                            if by /= major then
+                        Just (Scan scan) ->
+                            if scan.key /= major then
                                 refuse "scans by a field that is not the grid's major key"
 
                             else

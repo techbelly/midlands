@@ -34,9 +34,11 @@ That is the kernel's body.
 import Dict
 import Mooi exposing (Error(..), M, Value(..), andThen, succeed)
 import Set exposing (Set)
-import Umgeni.Ir.Read as Read
+import Umgeni.Data as Data exposing (node)
 import Umgeni.Ir as Ir
-import Umgeni.Meaning as Meaning exposing (Domain, ProgramInfo)
+import Umgeni.Ir.Read as Read
+import Umgeni.Meaning as Meaning exposing (Domain, ProgramInfo, andMap)
+import Umgeni.Results as Results
 import Umgeni.Shape as Shape exposing (ParamGroup, Stream)
 
 
@@ -64,11 +66,6 @@ fresh =
 run : M Staging a -> Result Error a
 run m =
     Result.map Tuple.first (m fresh)
-
-
-node : String -> List ( String, V ) -> V
-node k fields =
-    Rec (Dict.fromList (( "kind", Str k ) :: fields))
 
 
 
@@ -136,31 +133,22 @@ domain =
     , bin = \op a b -> node "bin" [ ( "op", Str op ), ( "a", a ), ( "b", b ) ]
     , un = \op a -> node "un" [ ( "op", Str op ), ( "a", a ) ]
     , select = \cond then_ else_ -> node "select" [ ( "cond", cond ), ( "then", then_ ), ( "else", else_ ) ]
-    , share =
-        \name expr ->
-            freshName name
-                |> andThen (\n -> push (node "let" [ ( "name", Str n ), ( "expr", expr ) ]) |> Mooi.map (\_ -> local n))
+    , share = \name expr -> declared name expr |> Mooi.map local
     , cell =
         \name initial ->
-            freshName name
-                |> andThen
-                    (\n ->
-                        push (node "let" [ ( "name", Str n ), ( "expr", initial ) ])
-                            |> Mooi.map
-                                (\_ ->
-                                    { get = succeed (local n)
-                                    , set = \expr -> push (node "assign" [ ( "name", Str n ), ( "expr", expr ) ])
-                                    }
-                                )
+            declared name initial
+                |> Mooi.map
+                    (\unique ->
+                        { get = succeed (local unique)
+                        , set = \expr -> push (node "assign" [ ( "name", Str unique ), ( "expr", expr ) ])
+                        }
                     )
     , branch =
         \cond then_ else_ ->
-            recording then_
-                |> andThen
-                    (\thens ->
-                        recording else_
-                            |> andThen (\elses -> push (node "if" [ ( "cond", cond ), ( "then", List thens ), ( "else", List elses ) ]))
-                    )
+            succeed (\thens elses -> node "if" [ ( "cond", cond ), ( "then", List thens ), ( "else", List elses ) ])
+                |> andMap (recording then_)
+                |> andMap (recording else_)
+                |> andThen push
     , emit = \values -> push (node "emit" [ ( "values", List values ) ])
     , feed = \values -> push (node "feed" [ ( "values", List values ) ])
     , state =
@@ -170,6 +158,15 @@ domain =
             }
     , forward = \stages -> push (node "forward" [ ( "stages", stages ) ])
     }
+
+
+{-| A local declared, under a name no local of this kernel has yet; the
+name it was given is the answer.
+-}
+declared : String -> V -> M Staging String
+declared name expr =
+    freshName name
+        |> andThen (\unique -> push (node "let" [ ( "name", Str unique ), ( "expr", expr ) ]) |> Mooi.map (\_ -> unique))
 
 
 
@@ -197,51 +194,54 @@ scalars. Its parameters, its state and its token are slots to be read, so
 each phase is run once, and what it wrote down is that phase's code. A ⇒
 in it is still a statement (a family's member).
 -}
-stageKernel : Semantics -> { kernel : V, name : String, params : List ParamGroup, stream : Stream } -> Maybe Ir.Access -> Result Error Ir.Kernel
-stageKernel semantics context access =
+stageKernel : Semantics -> { kernel : V, name : String, params : List ParamGroup, stream : Stream, access : Maybe Ir.Access } -> Result Error Ir.Kernel
+stageKernel semantics context =
     let
-        ( params, paramWidth ) =
+        params =
             Shape.paramEnv context.params (\shape at -> Shape.fromSlots shape "param" at)
 
-        staged =
-            Meaning.kernel semantics { kernel = context.kernel, params = params, stream = context.stream }
-                |> andThen
-                    (\sem ->
-                        recording (Mooi.apply sem.prologue Null)
-                            |> andThen
-                                (\prologue ->
-                                    recording (Mooi.apply sem.step (Shape.fromSlots context.stream.input "input" 0))
-                                        |> andThen
-                                            (\body ->
-                                                recording (Mooi.apply sem.flush Null)
-                                                    |> Mooi.map (\flush -> { initial = sem.initial, prologue = prologue, body = body, flush = flush })
-                                            )
-                                )
-                    )
+        kernel initial prologue body flush =
+            { name = context.name
+            , paramWidth = Shape.paramWidth context.params
+            , inputWidth = Shape.width context.stream.input
+            , outputWidth = Shape.width context.stream.output
+            , stateInit = initial
+            , prologue = prologue
+            , body = body
+            , flush = flush
+            , access = context.access
+            }
     in
-    run staged
+    run (Meaning.kernel semantics { kernel = context.kernel, params = params, stream = context.stream } |> andThen (recorded context.stream))
         |> Result.andThen
-            (\parts ->
+            (\phases ->
                 decoded
-                    (Result.map4
-                        (\initial prologue body flush ->
-                            { name = context.name
-                            , paramWidth = paramWidth
-                            , inputWidth = Shape.width context.stream.input
-                            , outputWidth = Shape.width context.stream.output
-                            , stateInit = initial
-                            , prologue = prologue
-                            , body = body
-                            , flush = flush
-                            , access = access
-                            }
-                        )
-                        (List.foldr (\x rest -> Result.map2 (::) (Read.expr x) rest) (Ok []) parts.initial)
-                        (Read.stmts parts.prologue)
-                        (Read.stmts parts.body)
-                        (Read.stmts parts.flush)
+                    (Result.map4 kernel
+                        (Results.all Read.expr phases.initial)
+                        (Read.stmts phases.prologue)
+                        (Read.stmts phases.body)
+                        (Read.stmts phases.flush)
                     )
             )
+
+
+{-| What each phase of a kernel wrote down, still as the equations left
+it. The step is given a token that reads the input's slots.
+-}
+type alias Recorded =
+    { initial : List V
+    , prologue : List V
+    , body : List V
+    , flush : List V
+    }
+
+
+recorded : Stream -> Meaning.Kernel Staging -> M Staging Recorded
+recorded stream made =
+    succeed (Recorded made.initial)
+        |> andMap (recording (Mooi.apply made.prologue Null))
+        |> andMap (recording (Mooi.apply made.step (Shape.fromSlots stream.input "input" 0)))
+        |> andMap (recording (Mooi.apply made.flush Null))
 
 
 {-| A generator's prologue, for the frame interpreter (Umgeni.Substitute):
@@ -250,15 +250,15 @@ its parameters are the frame's slots after the tag.
 stageGenerator : Semantics -> { prologue : V, name : String, params : List ParamGroup, stream : Stream } -> Result Error { name : String, paramWidth : Int, body : List Ir.Stmt }
 stageGenerator semantics context =
     let
-        ( params, paramWidth ) =
+        params =
             Shape.paramEnv context.params (\shape at -> Shape.fromSlots shape "input" (1 + at))
 
         io =
-            Rec (Dict.fromList [ ( "input", Shape.encode context.stream.input ), ( "output", Shape.encode context.stream.output ), ( "flush", Bool True ) ])
+            Data.record [ ( "input", Shape.encode context.stream.input ), ( "output", Shape.encode context.stream.output ), ( "flush", Bool True ) ]
     in
-    run (recording (Meaning.call semantics "execs" [ io, context.prologue, Rec (Dict.fromList params) ]))
+    run (recording (Meaning.call semantics "execs" [ io, context.prologue, Data.record params ]))
         |> Result.andThen (\stmts -> decoded (Read.stmts stmts))
-        |> Result.map (\body -> { name = context.name, paramWidth = paramWidth, body = body })
+        |> Result.map (\body -> { name = context.name, paramWidth = Shape.paramWidth context.params, body = body })
 
 
 {-| A pure expression (an argument of a pipeline or a template): its value.

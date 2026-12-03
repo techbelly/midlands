@@ -10,6 +10,7 @@ whoever makes tokens of it, and values that read consecutive slots.
 
 import Dict
 import Mooi exposing (Value(..))
+import Umgeni.Data exposing (node, record)
 
 
 type Shape
@@ -53,28 +54,22 @@ width shape =
 -- AS THE EQUATIONS SEE THEM
 
 
-record : List ( String, Value s ) -> Value s
-record fields =
-    Rec (Dict.fromList fields)
-
-
-text : Maybe String -> Value s
-text name =
-    Maybe.withDefault Null (Maybe.map Str name)
-
-
 encode : Shape -> Value s
 encode shape =
     case shape of
         Real ->
-            record [ ( "kind", Str "real" ) ]
+            node "real" []
 
         Record name fields ->
-            record
-                [ ( "kind", Str "record" )
-                , ( "name", text name )
-                , ( "fields", List (List.map (\f -> record [ ( "name", text f.name ), ( "shape", encode f.shape ) ]) fields) )
+            node "record"
+                [ ( "name", optional name )
+                , ( "fields", List (List.map (\f -> record [ ( "name", optional f.name ), ( "shape", encode f.shape ) ]) fields) )
                 ]
+
+
+optional : Maybe String -> Value s
+optional name =
+    Maybe.withDefault Null (Maybe.map Str name)
 
 
 decode : Value s -> Maybe Shape
@@ -125,15 +120,15 @@ decodeField v =
 -- LAYOUTS
 
 
-{-| A record's layout as tokens: its width, and each named field by path
-(dotted for nested records) with its offset and width.
+{-| A record's named fields as a token holds them: each by its path (dotted
+for a field of a nested record), with where it starts and how wide it is.
 -}
-tokenLayout : Shape -> ( Int, List ( String, ( Int, Int ) ) )
+tokenLayout : Shape -> List { path : String, at : Int, width : Int }
 tokenLayout shape =
-    ( width shape, layoutFrom "" 0 shape )
+    layoutFrom "" 0 shape
 
 
-layoutFrom : String -> Int -> Shape -> List ( String, ( Int, Int ) )
+layoutFrom : String -> Int -> Shape -> List { path : String, at : Int, width : Int }
 layoutFrom prefix base shape =
     case shape of
         Real ->
@@ -144,7 +139,7 @@ layoutFrom prefix base shape =
                 (\f ( at, found ) ->
                     case f.name of
                         Just n ->
-                            ( at + width f.shape, found ++ (( prefix ++ n, ( at, width f.shape ) ) :: layoutFrom (prefix ++ n ++ ".") at f.shape) )
+                            ( at + width f.shape, found ++ ({ path = prefix ++ n, at = at, width = width f.shape } :: layoutFrom (prefix ++ n ++ ".") at f.shape) )
 
                         Nothing ->
                             ( at + width f.shape, found )
@@ -156,7 +151,7 @@ layoutFrom prefix base shape =
 
 {-| Where a named field is among a shape's leaves, and its shape.
 -}
-fieldInfo : Shape -> String -> Result String ( Int, Shape )
+fieldInfo : Shape -> String -> Result String { offset : Int, shape : Shape }
 fieldInfo shape field =
     case shape of
         Real ->
@@ -171,7 +166,7 @@ fieldInfo shape field =
 
                         f :: more ->
                             if f.name == Just field then
-                                Ok ( at, f.shape )
+                                Ok { offset = at, shape = f.shape }
 
                             else
                                 find (at + width f.shape) more
@@ -186,9 +181,9 @@ realField : Shape -> String -> String -> Result String Int
 realField shape field what =
     fieldInfo shape field
         |> Result.andThen
-            (\( at, found ) ->
-                if found == Real then
-                    Ok at
+            (\found ->
+                if found.shape == Real then
+                    Ok found.offset
 
                 else
                     Err (what ++ " '@" ++ field ++ "' must be a Real field")
@@ -206,12 +201,11 @@ fromSlots : Shape -> String -> Int -> Value s
 fromSlots shape kind base =
     case shape of
         Real ->
-            record [ ( "kind", Str "scalar" ), ( "expr", record [ ( "kind", Str kind ), ( "index", Num (toFloat base) ) ] ) ]
+            node "scalar" [ ( "expr", node kind [ ( "index", Num (toFloat base) ) ] ) ]
 
         Record _ fields ->
-            record
-                [ ( "kind", Str "agg" )
-                , ( "shape", encode shape )
+            node "agg"
+                [ ( "shape", encode shape )
                 , ( "parts"
                   , List
                         (List.foldl (\f ( at, parts ) -> ( at + width f.shape, fromSlots f.shape kind at :: parts )) ( base, [] ) fields
@@ -229,12 +223,11 @@ fromScalars : Shape -> List (Value s) -> Value s
 fromScalars shape scalars =
     case shape of
         Real ->
-            record [ ( "kind", Str "scalar" ), ( "expr", Maybe.withDefault Null (List.head scalars) ) ]
+            node "scalar" [ ( "expr", Maybe.withDefault Null (List.head scalars) ) ]
 
         Record _ fields ->
-            record
-                [ ( "kind", Str "agg" )
-                , ( "shape", encode shape )
+            node "agg"
+                [ ( "shape", encode shape )
                 , ( "parts"
                   , List
                         (List.foldl (\f ( rest, parts ) -> ( List.drop (width f.shape) rest, fromScalars f.shape rest :: parts )) ( scalars, [] ) fields
@@ -250,13 +243,14 @@ paramWidth groups =
     List.sum (List.map (\g -> List.length g.names * width g.shape) groups)
 
 
-{-| The parameters as names and values, each over its own slots, and the
-slots they take in all.
+{-| The parameters as names and values, each over its own slots: `part`
+makes the value of a shape that starts at a slot.
 -}
-paramEnv : List ParamGroup -> (Shape -> Int -> Value s) -> ( List ( String, Value s ), Int )
+paramEnv : List ParamGroup -> (Shape -> Int -> Value s) -> List ( String, Value s )
 paramEnv groups part =
     List.foldl
         (\g so -> List.foldl (\n ( env, at ) -> ( ( n, part g.shape at ) :: env, at + width g.shape )) so g.names)
         ( [], 0 )
         groups
-        |> Tuple.mapFirst List.reverse
+        |> Tuple.first
+        |> List.reverse

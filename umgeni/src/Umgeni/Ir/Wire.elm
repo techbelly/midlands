@@ -12,7 +12,7 @@ is written
 -}
 
 import Json.Encode as E
-import Umgeni.Ir exposing (Access(..), Kernel, Module, Process(..), Run(..), ScalarExpr(..), Stage(..), Stmt(..))
+import Umgeni.Ir exposing (Access(..), ForwardStage(..), Kernel, Module, Process(..), Run(..), ScalarExpr(..), Stage(..), Stmt(..))
 
 
 module_ : Module -> E.Value
@@ -25,16 +25,16 @@ module_ m =
                 m.host
           )
         , ( "signatures"
-          , E.object (List.map (\( name, params ) -> ( name, E.list (\( n, w ) -> E.object [ ( "name", E.string n ), ( "width", E.int w ) ]) params )) m.signatures)
+          , E.object (List.map (\signature -> ( signature.name, E.list (\param -> E.object [ ( "name", E.string param.name ), ( "width", E.int param.width ) ]) signature.params )) m.signatures)
           )
         , ( "types"
           , E.object
                 (List.map
-                    (\( name, ( width, fields ) ) ->
-                        ( name
+                    (\layout ->
+                        ( layout.name
                         , E.object
-                            [ ( "width", E.int width )
-                            , ( "fields", E.object (List.map (\( path, ( at, w ) ) -> ( path, E.object [ ( "at", E.int at ), ( "width", E.int w ) ] )) fields) )
+                            [ ( "width", E.int layout.width )
+                            , ( "fields", E.object (List.map (\field -> ( field.path, E.object [ ( "at", E.int field.at ), ( "width", E.int field.width ) ] )) layout.fields) )
                             ]
                         )
                     )
@@ -87,8 +87,8 @@ kernel k =
                     Nothing ->
                         []
 
-                    Just (Scan key op identity) ->
-                        [ ( "access", E.object [ ( "scan", E.object [ ( "key", E.int key ), ( "op", E.string op ), ( "identity", E.float identity ) ] ) ] ) ]
+                    Just (Scan scan) ->
+                        [ ( "access", E.object [ ( "scan", E.object [ ( "key", E.int scan.key ), ( "op", E.string scan.operator ), ( "identity", E.float scan.identity ) ] ) ] ) ]
 
                     Just (Window key) ->
                         [ ( "access", E.object [ ( "window", E.object [ ( "key", Maybe.withDefault E.null (Maybe.map E.int key) ) ] ) ] ) ]
@@ -159,11 +159,11 @@ stmt st =
                   , E.list
                         (\forwarded ->
                             case forwarded of
-                                Nothing ->
+                                PassOn ->
                                     E.null
 
-                                Just ( name, args ) ->
-                                    E.object [ ( "name", E.string name ), ( "args", exprs args ) ]
+                                Invoke call ->
+                                    E.object [ ( "name", E.string call.name ), ( "args", exprs call.args ) ]
                         )
                         stages
                   )

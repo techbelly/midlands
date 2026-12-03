@@ -1,6 +1,8 @@
 module Umgeni.Meaning exposing
     ( Domain, Cell, ProgramInfo, OpEntry, Meaning, Kernel
-    , load, kernel, call, member, items, hostFunction
+    , load, kernel, call
+    , hostFunction, shapeAsked, noNames, bind, lookup
+    , andMap
     )
 
 {-| What Nile means, ready to be read.
@@ -28,6 +30,7 @@ import Mooi.Prelude
 import Nile.Ast as A
 import Nile.Decode
 import Nile.Encode
+import Umgeni.Data exposing (record, text)
 import Umgeni.Shape as Shape exposing (Shape, Stream)
 
 
@@ -165,30 +168,12 @@ hostFunction r =
 program : ProgramInfo -> Value s
 program info =
     let
-        -- each operator as the equations take it, made once
-        ops =
-            Dict.map
-                (\_ entry ->
-                    record
-                        [ ( "params", List (List.map (\( name, shape ) -> record [ ( "name", Str name ), ( "shape", Shape.encode shape ) ]) entry.params) )
-                        , ( "result", Shape.encode entry.result )
-                        , ( "body", Nile.Encode.expr entry.body )
-                        ]
-                )
-                info.ops
+        operators =
+            Dict.map (\_ entry -> operator entry) info.ops
     in
     record
-        [ ( "type"
-          , fn1
-                (\t ->
-                    hostFunction
-                        (Result.fromMaybe "the semantics asked about something that is not a type" (Nile.Decode.type_ t)
-                            |> Result.andThen info.resolve
-                            |> Result.map Shape.encode
-                        )
-                )
-          )
-        , ( "op", pure1 (\key -> Maybe.withDefault Null (Dict.get (text key) ops)) )
+        [ ( "type", fn1 (\type_ -> hostFunction (Result.map Shape.encode (shapeAsked info.resolve type_))) )
+        , ( "op", pure1 (\key -> Maybe.withDefault Null (Dict.get (text key) operators)) )
         , ( "params"
           , fn1
                 (\name ->
@@ -203,6 +188,24 @@ program info =
         ]
 
 
+operator : OpEntry -> Value s
+operator entry =
+    record
+        [ ( "params", List (List.map (\( name, shape ) -> record [ ( "name", Str name ), ( "shape", Shape.encode shape ) ]) entry.params) )
+        , ( "result", Shape.encode entry.result )
+        , ( "body", Nile.Encode.expr entry.body )
+        ]
+
+
+{-| The shape of a type the equations ask about: they hand over a piece of
+the syntax tree.
+-}
+shapeAsked : (A.Type -> Result String Shape) -> Value s -> Result String Shape
+shapeAsked resolve type_ =
+    Result.fromMaybe "the semantics asked about something that is not a type" (Nile.Decode.type_ type_)
+        |> Result.andThen resolve
+
+
 
 -- NAMES BOUND TO VALUES
 
@@ -211,52 +214,60 @@ program info =
 -}
 environments : List ( String, Value s )
 environments =
-    [ ( "empty", Rec Dict.empty )
-    , ( "bind"
-      , pure3
-            (\env name v ->
-                case env of
-                    Rec bound ->
-                        Rec (Dict.insert (text name) v bound)
-
-                    _ ->
-                        env
-            )
-      )
-    , ( "bindAll"
-      , pure3
-            (\env names values ->
-                case ( env, names, values ) of
-                    ( Rec bound, List ns, List vs ) ->
-                        Rec (List.foldl (\( n, v ) so -> Dict.insert (text n) v so) bound (List.map2 Tuple.pair ns (vs ++ List.repeat (List.length ns) Null)))
-
-                    _ ->
-                        env
-            )
-      )
-    , ( "bound"
-      , pure2
-            (\env name ->
-                case env of
-                    Rec bound ->
-                        Bool (Dict.member (text name) bound)
-
-                    _ ->
-                        Bool False
-            )
-      )
-    , ( "get"
-      , pure2
-            (\env name ->
-                case env of
-                    Rec bound ->
-                        Maybe.withDefault Null (Dict.get (text name) bound)
-
-                    _ ->
-                        Null
-            )
-      )
+    [ ( "empty", noNames )
+    , ( "bind", pure3 bind )
+    , ( "bindAll", pure3 bindAll )
+    , ( "bound", pure2 (\environment name -> Bool (isBound environment name)) )
+    , ( "get", pure2 lookup )
     ]
+
+
+noNames : Value s
+noNames =
+    Rec Dict.empty
+
+
+bind : Value s -> Value s -> Value s -> Value s
+bind environment name value =
+    case environment of
+        Rec bound ->
+            Rec (Dict.insert (text name) value bound)
+
+        _ ->
+            environment
+
+
+{-| Names bound to values, one for one; a name with no value to go with it
+is bound to the missing value.
+-}
+bindAll : Value s -> Value s -> Value s -> Value s
+bindAll environment names values =
+    case ( names, values ) of
+        ( List first, List theirs ) ->
+            List.foldl (\( name, value ) so -> bind so name value) environment (List.map2 Tuple.pair first (theirs ++ List.repeat (List.length first) Null))
+
+        _ ->
+            environment
+
+
+isBound : Value s -> Value s -> Bool
+isBound environment name =
+    case environment of
+        Rec bound ->
+            Dict.member (text name) bound
+
+        _ ->
+            False
+
+
+lookup : Value s -> Value s -> Value s
+lookup environment name =
+    case environment of
+        Rec bound ->
+            Maybe.withDefault Null (Dict.get (text name) bound)
+
+        _ ->
+            Null
 
 
 
@@ -317,46 +328,35 @@ kernel meaning context =
     call meaning
         "kernel"
         [ context.kernel
-        , Rec (Dict.fromList context.params)
+        , record context.params
         , record [ ( "input", Shape.encode context.stream.input ), ( "output", Shape.encode context.stream.output ), ( "flush", Bool False ) ]
         ]
-        |> andThen
-            (\made ->
-                member "initial" made
-                    |> andThen items
-                    |> andThen
-                        (\initial ->
-                            member "prologue" made
-                                |> andThen
-                                    (\prologue ->
-                                        member "step" made
-                                            |> andThen
-                                                (\step ->
-                                                    member "flush" made
-                                                        |> Mooi.map (\flush -> { initial = initial, prologue = prologue, step = step, flush = flush })
-                                                )
-                                    )
-                        )
-            )
+        |> andThen kernelMade
+
+
+kernelMade : Value s -> M s (Kernel s)
+kernelMade made =
+    succeed Kernel
+        |> andMap (member "initial" made |> andThen items)
+        |> andMap (member "prologue" made)
+        |> andMap (member "step" made)
+        |> andMap (member "flush" made)
 
 
 
 -- HELPERS
 
 
-record : List ( String, Value s ) -> Value s
-record fields =
-    Rec (Dict.fromList fields)
+{-| One thing more, done next, for a function that is waiting for it:
 
+    succeed Kernel
+        |> andMap (member "initial" made |> andThen items)
+        |> andMap (member "prologue" made)
 
-text : Value s -> String
-text v =
-    case v of
-        Str s ->
-            s
-
-        _ ->
-            Mooi.toStr v
+-}
+andMap : M s a -> M s (a -> b) -> M s b
+andMap next function =
+    function |> andThen (\f -> Mooi.map f next)
 
 
 number : Value s -> M s Float
