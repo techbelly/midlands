@@ -108,7 +108,7 @@ writeBack update = eachi (\cell i -> (D.state (update.slot.base + i)).set (cell.
 prime x = x ++ "'"
 
 -- A statement does something, and gives the environment that follows it.
-exec : (Streams as io) → Statement → Environment → Environment
+exec (io : Streams) : Statement → Environment → Environment
   ⟦ x = e ⟧ ρ       = bind ρ x (share x (expr e ρ))
   ⟦ x : T = e ⟧ ρ   = bind ρ x (share x (ascribe (expr e ρ) T))
   ⟦ p = e ⟧ ρ       = foldl assignOrBind ρ (destructure p (share "#pat" (expr e ρ)))
@@ -140,7 +140,7 @@ assignTo ρ name value
       in eachi (\leaf i -> (at target.cells i).set leaf) given; ρ
 
 -- A stage of a mid-stream ⇒: its process and its arguments, fitted.
-stage : (Environment as ρ) → Stage → Becoming
+stage (ρ : Environment) : Stage → Becoming
   ⟦ (→) ⟧ = null
   ⟦ S ⟧   = {name: S, args: []}
   ⟦ S ( args ) ⟧

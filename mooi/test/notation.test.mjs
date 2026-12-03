@@ -67,9 +67,9 @@ twice n = n * 2
     expect(answers(source, calls)).toEqual([3, 'less', 'not less', 8]);
   });
 
-  it('an argument the heading names is left out of the clauses, and has that name in each', () => {
+  it('a parameter in the heading is left out of the clauses, and is in scope in each', () => {
     const source = `${LEGEND}
-scaled : (Number as by) → Sum → Number
+scaled (by : Number) : Sum → Number
   ⟦ n ⟧     = n * by
   ⟦ x ⟧     = by
   ⟦ a + b ⟧ = scaled by a + scaled by b
@@ -77,8 +77,16 @@ scaled : (Number as by) → Sum → Number
     expect(answers(source, [['scaled', [10, add(num(2), x)]]])).toEqual([30]);
   });
 
-  it('refuses a heading that names an argument after one it does not name', () => {
-    expect(refusal('scaled : Sum → (Number as by) → Number\n  x = by\n')).toThrow(/the heading of 'scaled' names 'by' after an argument it does not name/);
+  it('a heading may have several parameters', () => {
+    const source = `${LEGEND}
+between (low : Number) (high : Number) : Sum → Text
+  ⟦ n ⟧
+    | n < low   = "under"
+    | n > high  = "over"
+    | otherwise = "within"
+  _ = "not a number"
+`;
+    expect(answers(source, [['between', [1, 5, num(7)]], ['between', [1, 5, num(3)]], ['between', [1, 5, x]]])).toEqual(['over', 'within', 'not a number']);
   });
 
   it('a heading with its clauses at the margin below it is passed over, as before', () => {

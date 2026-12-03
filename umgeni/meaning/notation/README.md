@@ -92,21 +92,21 @@ go below their clause. The heading ends at the next line that starts at the
 margin. With its clauses at the margin below it, written in full, the line
 is passed over as it was before.
 
-A heading may also name its first arguments, and then the clauses leave
-them out:
+A heading may also have parameters, written as Nile writes a kernel's
+(`UniformColor (C : Color) : Texture`), and then the clauses leave them
+out:
 
 ```
-stage : (Scope as here) → Stage → Stream → Stages and a Stream
+stage (here : Scope) : Stage → Stream → Stages and a Stream
   ⟦ (→) ⟧ stream     = {stages: [identity{}], stream: stream}
   ⟦ S ⟧ stream       = named here S [] stream
 ```
 
-`here` is the first argument of `stage` in every clause. Only the first
-arguments can be named, as the names are put at the front of each clause;
-mooi refuses a name given after an argument that has none. So `exec` says
-`io` once and still says `ρ` on each line, where it comes after the
-statement. Apart from the arrows and the names, what follows the colon is
-for the reader, and mooi checks nothing of it.
+`here` is the first argument of `stage`, and is in scope in every clause.
+Parameters come before what the clauses take. So `exec` has `io` as a
+parameter and still says `ρ` on each line, where it comes after the
+statement. What follows the colon, and a parameter's kind, are for the
+reader: mooi checks nothing of them.
 
 What I like: `syntax.mooi` is Nile's syntax on a page, grouped as a kernel,
 statements, expressions and stages, and `nile.mooi` is then equations about

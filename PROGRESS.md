@@ -98,8 +98,8 @@ Also in the prototype: a line `expr : Expression → Environment → Value` at
 the margin is allowed and passed over, for the reader. From the evening of
 2026-12-03, at Ben's suggestion, it is also a heading: clauses indented
 under it are clauses of `expr`, written without the name, and a heading
-may name its first arguments (`(Scope as here) → Stage → …`), which the
-clauses then leave out. The candidate files and the arithmetic example use
+may have parameters, written as a Nile kernel's are
+(`stage (here : Scope) : Stage → …`), which the clauses then leave out. The candidate files and the arithmetic example use
 it. Not scored by a critic.
 
 ## Log

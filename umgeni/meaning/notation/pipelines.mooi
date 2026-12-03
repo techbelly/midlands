@@ -46,7 +46,7 @@ stages here [element, ...rest] stream =
 -- Every one but the first five reads tokens in the order they arrive, so
 -- each checks `ordered` before it makes its stage (`;` does the check,
 -- which refuses or passes, and then gives what is on its right).
-stage : (Scope as here) → Stage → Stream → Stages and a Stream
+stage (here : Scope) : Stage → Stream → Stages and a Stream
   ⟦ (→) ⟧ stream                        = {stages: [identity{}], stream: stream}
   ⟦ GroupBy ( keys ) ⟧ stream           = grouped keys false stream
   ⟦ GroupBy stable ( keys ) ⟧ stream    = grouped keys true stream
