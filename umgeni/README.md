@@ -127,8 +127,10 @@ the order they run:
 
 - [Concrete](src/Umgeni/Concrete.elm): the equations read with numbers. The
   interpreter, and what the compiler is held to.
-  [Dual](src/Umgeni/Dual.elm) is numbers that carry derivatives, for the
-  same reading.
+  [Dual](src/Umgeni/Dual.elm) is the rules for numbers that carry
+  derivatives, written once over whatever a number is made of.
+  [Dual/Numbers](src/Umgeni/Dual/Numbers.elm) makes them of numbers, for
+  the same reading; the derivative pass makes them of expressions.
 - [Run](src/Umgeni/Run.elm): the IR done a statement at a time. Slow, and
   enough for a page to show a curve.
 

@@ -25,7 +25,7 @@ import Nile.Encode
 import Nile.Parse
 import Umgeni.Compile exposing (Target(..))
 import Umgeni.Concrete
-import Umgeni.Dual
+import Umgeni.Dual.Numbers
 import Umgeni.Elaborate
 import Umgeni.Gpu.Lower
 import Umgeni.Gpu.Sink
@@ -201,7 +201,7 @@ run asked =
 numbers : Int -> Umgeni.Concrete.Numbers s
 numbers directions =
     if directions > 0 then
-        Umgeni.Dual.duals directions
+        Umgeni.Dual.Numbers.duals directions
 
     else
         Umgeni.Concrete.reals

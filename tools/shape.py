@@ -9,7 +9,7 @@ import glob, re, sys
 
 AREAS = {
     'front': ['umgeni/src/Nile/*.elm', 'mooi/src/*.elm', 'mooi/src/Mooi/*.elm'],
-    'middle': ['umgeni/src/Umgeni/' + f for f in ['Elaborate*.elm', 'Elaborate/*.elm', 'Meaning.elm', 'Staged.elm', 'Substitute*.elm', 'Substitute/*.elm', 'Shape.elm', 'Results.elm', 'Ir.elm', 'Ir/*.elm', 'Concrete.elm', 'Dual.elm', 'Run.elm']],
+    'middle': ['umgeni/src/Umgeni/' + f for f in ['Elaborate*.elm', 'Elaborate/*.elm', 'Meaning.elm', 'Staged.elm', 'Substitute*.elm', 'Substitute/*.elm', 'Shape.elm', 'Results.elm', 'Ir.elm', 'Ir/*.elm', 'Concrete.elm', 'Dual.elm', 'Dual/*.elm', 'Run.elm']],
     'back': ['umgeni/src/Umgeni/Pass/*.elm', 'umgeni/src/Umgeni/Js*.elm', 'umgeni/src/Umgeni/Js/*.elm', 'umgeni/src/Umgeni/CLike.elm', 'umgeni/src/Umgeni/CLike/*.elm', 'umgeni/src/Umgeni/Scalar.elm', 'umgeni/src/Umgeni/Lists.elm', 'umgeni/src/Umgeni/Wasm.elm', 'umgeni/src/Umgeni/Wasm/*.elm', 'umgeni/src/Umgeni/Gpu/*.elm', 'umgeni/src/Umgeni/Compile.elm', 'umgeni/src/Main.elm'],
     'figures': ['site/src/Figure/*.elm', 'site/src/Page/*.elm'],
 }

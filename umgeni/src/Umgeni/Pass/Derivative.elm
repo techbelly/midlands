@@ -12,8 +12,10 @@ is by the derivatives it puts in the tokens it sends.
 
 So every expression becomes n + 1 expressions: its value, and how far the
 value moves along each direction. The rules are the ones in a calculus
-book, and there are six of them: + − × / negation and √. Everything else
-stands still. A comparison, a truth value, ⌊ ⌋ and ⌈ ⌉ do not move
+book, and there are six of them: + − × / negation and √. They are written
+once, in Umgeni.Dual, for the interpreter and for this pass alike: there a
+value is a number, and here it is an expression. Everything else stands
+still. A comparison, a truth value, ⌊ ⌋ and ⌈ ⌉ do not move
 wherever they have a derivative at all, and a choice moves as the branch
 that was taken moves.
 
@@ -56,6 +58,7 @@ process the host supplies (nobody knows its derivative).
 
 import Dict exposing (Dict)
 import Set exposing (Set)
+import Umgeni.Dual as Dual
 import Umgeni.Ir as Ir exposing (Kernel, Module, Process(..), Refusal, ScalarExpr(..), Stage(..), Stmt(..))
 import Umgeni.Results as Results
 
@@ -355,7 +358,7 @@ statement taking bound stmt =
         -- the derivatives first: they read the value as it was
         derivativesThenValue assignAlong assign value =
             dual taking bound value
-                |> Result.map (\x -> unchanged (List.indexedMap assignAlong x.d ++ [ assign x.v ]))
+                |> Result.map (\x -> unchanged (List.indexedMap assignAlong x.derivatives ++ [ assign x.value ]))
     in
     case stmt of
         Let name value ->
@@ -392,11 +395,11 @@ that does not move, and never will, needs no local to say so.
 bind : Taking -> Bound -> String -> Dual -> ( List Stmt, Bound )
 bind taking bound name x =
     let
-        still dx =
+        stands dx =
             isZero dx && not (Set.member name taking.written)
 
         directions =
-            List.indexedMap (\j dx -> { local = moving name j, moves = not (still dx), by = dx }) x.d
+            List.indexedMap (\j dx -> { local = moving name j, moves = not (stands dx), by = dx }) x.derivatives
 
         derivativeAlong direction =
             if direction.moves then
@@ -405,8 +408,8 @@ bind taking bound name x =
             else
                 zero
     in
-    ( Let name x.v :: List.map (\direction -> Let direction.local direction.by) (List.filter .moves directions)
-    , Dict.insert name { v = Local name, d = List.map derivativeAlong directions } bound
+    ( Let name x.value :: List.map (\direction -> Let direction.local direction.by) (List.filter .moves directions)
+    , Dict.insert name { value = Local name, derivatives = List.map derivativeAlong directions } bound
     )
 
 
@@ -430,7 +433,7 @@ each direction's derivatives.
 wide : Taking -> Bound -> List ScalarExpr -> Result String (List ScalarExpr)
 wide taking bound values =
     Results.traverse (dual taking bound) values
-        |> Result.map (\duals -> List.map .v duals ++ List.concat (byDirection taking.directions duals))
+        |> Result.map (\duals -> List.map .value duals ++ List.concat (byDirection taking.directions duals))
 
 
 {-| Each direction's derivatives of every value, where what is to hand is
@@ -438,7 +441,7 @@ each value's derivatives along every direction.
 -}
 byDirection : Int -> List Dual -> List (List ScalarExpr)
 byDirection directions duals =
-    List.foldr (\x rest -> List.map2 (::) x.d rest) (List.repeat directions []) duals
+    List.foldr (\x rest -> List.map2 (::) x.derivatives rest) (List.repeat directions []) duals
 
 
 {-| An expression with its derivatives. A slot's derivatives are the slots
@@ -448,17 +451,17 @@ dual : Taking -> Bound -> ScalarExpr -> Result String Dual
 dual taking bound expression =
     let
         copies slot width index =
-            { v = expression, d = List.map (\copy -> slot (copy * width + index)) (List.range 1 taking.directions) }
+            { value = expression, derivatives = List.map (\copy -> slot (copy * width + index)) (List.range 1 taking.directions) }
 
         unbound name =
             "derivative of '" ++ taking.name ++ "': '" ++ name ++ "' is read before it is bound"
     in
     case expression of
         Const _ ->
-            Ok (constant taking.directions expression)
+            Ok (still taking.directions expression)
 
         Param _ ->
-            Ok (constant taking.directions expression)
+            Ok (still taking.directions expression)
 
         Input index ->
             Ok (copies Input taking.inputWidth index)
@@ -470,112 +473,55 @@ dual taking bound expression =
             Result.fromMaybe (unbound name) (Dict.get name bound)
 
         Bin op a b ->
-            Result.map2 (binary taking.directions op) (dual taking bound a) (dual taking bound b)
+            Result.map2 ((rules taking.directions).bin op) (dual taking bound a) (dual taking bound b)
 
         Un op a ->
-            Result.map (unary taking.directions op) (dual taking bound a)
+            Result.map ((rules taking.directions).un op) (dual taking bound a)
 
         Select condition then_ else_ ->
-            Result.map3 select (dual taking bound condition) (dual taking bound then_) (dual taking bound else_)
+            Result.map3 (rules taking.directions).select (dual taking bound condition) (dual taking bound then_) (dual taking bound else_)
 
 
 
--- THE RULES: a value and how far it moves along each direction
+-- THE RULES: Umgeni.Dual's, where a value is an expression
 
 
-{-| As in Umgeni.Dual, and in a calculus book: `v` is the value and `d` its
-derivatives, one for each direction. In the rules below `a` and `b` are an
-operator's operands, and `da` and `db` their derivatives along one
-direction.
+{-| An expression and how far it moves along each direction: more
+expressions.
 -}
 type alias Dual =
-    { v : ScalarExpr
-    , d : List ScalarExpr
+    Dual.Dual ScalarExpr
+
+
+{-| The rules for an operator, a number and a choice (Umgeni.Dual), in so
+many directions.
+-}
+rules : Int -> Dual.Arithmetic ScalarExpr
+rules directions =
+    Dual.arithmetic directions expressions
+
+
+{-| What does not move: a constant, a parameter.
+-}
+still : Int -> ScalarExpr -> Dual
+still directions value =
+    Dual.still directions expressions value
+
+
+{-| Expressions as what a dual is made of. One is known to be zero, before
+anything runs, if it is a literal 0, and the rules leave out what would
+only add that or multiply by it.
+-}
+expressions : Dual.Base ScalarExpr
+expressions =
+    { num = Const
+    , bin = Bin
+    , un = Un
+    , select = Select
+    , zero = isZero
     }
 
 
-{-| What does not move.
--}
-constant : Int -> ScalarExpr -> Dual
-constant directions v =
-    { v = v, d = List.repeat directions zero }
-
-
-binary : Int -> String -> Dual -> Dual -> Dual
-binary directions op a b =
-    let
-        v =
-            Bin op a.v b.v
-    in
-    case op of
-        "add" ->
-            { v = v, d = List.map2 add a.d b.d }
-
-        "sub" ->
-            { v = v, d = List.map2 sub a.d b.d }
-
-        "mul" ->
-            { v = v, d = List.map2 (\da db -> add (mul da b.v) (mul a.v db)) a.d b.d }
-
-        "div" ->
-            -- (a / b)' = (a' − (a / b) b') / b
-            { v = v, d = List.map2 (\da db -> div (sub da (mul v db)) b.v) a.d b.d }
-
-        _ ->
-            constant directions v
-
-
-unary : Int -> String -> Dual -> Dual
-unary directions op a =
-    let
-        v =
-            Un op a.v
-
-        -- (√a)' = a' / 2√a; and nothing, if a' turns out to be nothing as the code runs
-        ofRoot da =
-            Select (Bin "eq" da zero) zero (Bin "div" da (Bin "mul" (Const 2) v))
-    in
-    case op of
-        "neg" ->
-            { v = v, d = List.map (whereItMoves (Un "neg")) a.d }
-
-        "sqrt" ->
-            { v = v, d = List.map (whereItMoves ofRoot) a.d }
-
-        _ ->
-            constant directions v
-
-
-{-| A rule for a derivative, kept from one that is known to be zero: what
-stands still goes on standing still.
--}
-whereItMoves : (ScalarExpr -> ScalarExpr) -> ScalarExpr -> ScalarExpr
-whereItMoves rule da =
-    if isZero da then
-        zero
-
-    else
-        rule da
-
-
-{-| A choice moves as the branch taken moves.
--}
-select : Dual -> Dual -> Dual -> Dual
-select condition a b =
-    let
-        chosen da db =
-            if isZero da && isZero db then
-                zero
-
-            else
-                Select condition.v da db
-    in
-    { v = Select condition.v a.v b.v, d = List.map2 chosen a.d b.d }
-
-
-{-| The arithmetic of the rules, which leaves out what is known to be zero
-before anything runs: a literal 0.
--}
 zero : ScalarExpr
 zero =
     Const 0
@@ -589,42 +535,3 @@ isZero expression =
 
         _ ->
             False
-
-
-add : ScalarExpr -> ScalarExpr -> ScalarExpr
-add x y =
-    if isZero x then
-        y
-
-    else if isZero y then
-        x
-
-    else
-        Bin "add" x y
-
-
-sub : ScalarExpr -> ScalarExpr -> ScalarExpr
-sub x y =
-    if isZero y then
-        x
-
-    else
-        Bin "sub" x y
-
-
-mul : ScalarExpr -> ScalarExpr -> ScalarExpr
-mul x y =
-    if isZero x || isZero y then
-        zero
-
-    else
-        Bin "mul" x y
-
-
-div : ScalarExpr -> ScalarExpr -> ScalarExpr
-div x y =
-    if isZero x then
-        zero
-
-    else
-        Bin "div" x y
