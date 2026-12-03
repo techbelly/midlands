@@ -20,8 +20,10 @@ ways. In short:
   `expr : Expression → Environment → Value` with the clauses indented under
   it, written without `expr`. The candidate files now use it. **Ben,
   2026-12-03: "I like these changes - they feel Nile-ish, fewer tokens same
-  meaning."** That settles the heading form. He has not yet said whether
-  the candidate files replace the real ones.
+  meaning."** That settles the heading form. Later: he finds `plus` and
+  `times` "very readable" as tables, so they stay, and takes a mis-indented
+  clause as the usual price of significant whitespace. He has not yet said
+  whether the candidate files replace the real ones.
 - **B**: the grammar and the meaning in one file, the parser made from it.
   Sketch only; a few days' work and a change of direction.
 
