@@ -246,11 +246,15 @@ name chars =
             Ok ( Name (String.fromList letters), after )
 
 
-{-| Longest first where one starts another, as the first that fits is taken.
+{-| The longer before the shorter, as the first that fits is taken.
 -}
 symbols : List String
 symbols =
-    [ "...", "->", "|>", "??", "||", "&&", "==", "!=", "<=", ">=", "++", "(", ")", "[", "]", "{", "}", ",", "=", "|", "@", "\\", ";", "<", ">", "+", "-", "*", "/", ".", ":" ]
+    List.concat
+        [ [ "..." ]
+        , [ "->", "|>", "??", "||", "&&", "==", "!=", "<=", ">=", "++" ]
+        , [ "(", ")", "[", "]", "{", "}", ",", "=", "|", "@", "\\", ";", "<", ">", "+", "-", "*", "/", ".", ":" ]
+        ]
 
 
 {-| The first of the candidates that the text starts with.

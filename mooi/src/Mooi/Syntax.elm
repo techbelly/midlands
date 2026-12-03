@@ -1,4 +1,4 @@
-module Mooi.Syntax exposing (Clause, Expr(..), FieldInit(..), Lit(..), Pat(..))
+module Mooi.Syntax exposing (Binding, Clause, Expr(..), FieldInit(..), Lit(..), Pat(..))
 
 {-| What a mooi program is made of: definitions are clauses, a clause is
 patterns, perhaps a guard, and an expression.
@@ -23,7 +23,7 @@ type Pat
 
 type Expr
     = Lam (List Pat) Expr
-    | Let (List ( Pat, Expr )) Expr
+    | Let (List Binding) Expr
     | If Expr Expr Expr
     | Bin String Expr Expr
     | App Expr Expr
@@ -32,6 +32,14 @@ type Expr
     | Record (Maybe String) (List FieldInit)
     | Lit Lit
     | Var String
+
+
+{-| `pattern = expression`, in a `let`.
+-}
+type alias Binding =
+    { pat : Pat
+    , value : Expr
+    }
 
 
 type FieldInit

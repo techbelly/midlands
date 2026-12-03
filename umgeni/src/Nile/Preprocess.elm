@@ -1,4 +1,4 @@
-module Nile.Preprocess exposing (Prepared, dedent, eol, indent, preprocess)
+module Nile.Preprocess exposing (Prepared, dedent, eol, indent, isMark, preprocess)
 
 {-| Nile's layout made plain for the grammar: physical lines are joined into
 logical ones (inside brackets, or after a line that ends with →), `--`
@@ -49,8 +49,8 @@ dedent =
 grammar sees past the end of its text.
 -}
 isMark : Char -> Bool
-isMark c =
-    Char.toCode c <= 3
+isMark char =
+    Char.toCode char <= 3
 
 
 marks : Int -> Char -> String
@@ -151,7 +151,7 @@ opened : String -> Int
 opened text =
     let
         count brackets =
-            String.length (String.filter (\c -> List.member c brackets) text)
+            String.length (String.filter (\char -> List.member char brackets) text)
     in
     count [ '(', '[', '{' ] - count [ ')', ']', '}' ]
 
@@ -167,8 +167,8 @@ uncommented line =
 
 
 whitespace : Char -> Bool
-whitespace c =
-    c == ' ' || c == '\t' || c == '\u{000D}' || c == '\u{000C}' || c == '\u{000B}' || c == '\u{00A0}'
+whitespace char =
+    char == ' ' || char == '\t' || char == '\u{000D}' || char == '\u{000C}' || char == '\u{000B}' || char == '\u{00A0}'
 
 
 trimLeft : String -> String
@@ -254,8 +254,8 @@ foldOrStop step state items =
 dropWhile : (a -> Bool) -> List a -> List a
 dropWhile drop list =
     case list of
-        x :: rest ->
-            if drop x then
+        first :: rest ->
+            if drop first then
                 dropWhile drop rest
 
             else

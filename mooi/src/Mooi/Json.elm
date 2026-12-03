@@ -11,25 +11,25 @@ import Mooi exposing (Value(..))
 
 
 encode : Value s -> E.Value
-encode v =
-    case v of
+encode value =
+    case value of
         Null ->
             E.null
 
-        Bool b ->
-            E.bool b
+        Bool truth ->
+            E.bool truth
 
-        Num n ->
-            E.float n
+        Num number ->
+            E.float number
 
-        Str s ->
-            E.string s
+        Str text ->
+            E.string text
 
-        List xs ->
-            E.list encode xs
+        List items ->
+            E.list encode items
 
         Rec fields ->
-            E.object (List.map (\( k, x ) -> ( k, encode x )) (Dict.toList fields))
+            E.object (List.map (Tuple.mapSecond encode) (Dict.toList fields))
 
         Fn _ ->
             E.string "<function>"

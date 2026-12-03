@@ -1,4 +1,11 @@
-module Nile.Ast exposing (Cons(..), Expr(..), Fixity(..), ForAll, Module, OpDef, Param, Pattern(..), PipelineElem(..), Process, ProcessType(..), Scan, StageArg(..), Stmt(..), TopLevel(..), Type(..))
+module Nile.Ast exposing
+    ( Module, TopLevel(..)
+    , Type(..), Param, ProcessType(..)
+    , Fixity(..), OpDef, Operand, Process, ForAll, Cons(..), Scan
+    , Stmt(..), Pattern(..)
+    , PipelineElem(..), Reduction, StageArg(..)
+    , Expr(..), Case
+    )
 
 {-| Nile's syntax tree: what a source file says, before anything is asked
 about what it means.
@@ -53,9 +60,17 @@ type alias OpDef =
     { fixity : Fixity
     , op : String -- for outfix, the opening glyphs
     , closeOp : Maybe String
-    , params : List ( String, Type )
+    , params : List Operand
     , resultType : Type
     , body : Expr
+    }
+
+
+{-| What an operator is applied to, as its definition names it: `(a : Point)`.
+-}
+type alias Operand =
+    { name : String
+    , type_ : Type
     }
 
 
@@ -121,10 +136,19 @@ type Pattern
 
 type PipelineElem
     = GroupBy (List String) Bool
-    | ReduceBy (List String) (List ( String, String ))
+    | ReduceBy (List String) (List Reduction)
     | StageApp String (List StageArg)
     | StageRef String
     | IdentityPipeline
+
+
+{-| `a ⊕ +`: a field of the items grouped together, and the operator that
+makes one value of all theirs.
+-}
+type alias Reduction =
+    { name : String
+    , op : String
+    }
 
 
 type StageArg
@@ -142,8 +166,16 @@ type Expr
     | Var String
     | BinOp String Expr Expr
     | UnOp String Expr -- the whole shape: -_ √_ |_| ⌊_⌋
-    | Cond (List ( Expr, Expr )) Expr -- value if condition, …, otherwise
+    | Cond (List Case) Expr -- value if condition, …, otherwise
     | Tuple (List Expr)
     | Field Expr String
     | Typed Expr Type
     | Offset String
+
+
+{-| One `value if condition` of a conditional.
+-}
+type alias Case =
+    { value : Expr
+    , condition : Expr
+    }

@@ -3,7 +3,8 @@ module Nile.Parse exposing (parseProgram)
 {-| Nile source to its syntax tree. The grammar is the one in
 umgeni/nile.ohm, read as that reads it: a rule's alternatives
 are tried in order and the first to fit is taken; spaces may come before
-anything a rule of the syntax names, and never inside a word.
+anything a rule of the syntax names, and never inside a word. The rules
+here have the names that grammar gives them.
 
 A program's prefix and outfix operators have to be known before its
 expressions can be read (`|x|` and `-x` are otherwise anybody's), so the
@@ -13,12 +14,12 @@ operator definitions' headers are found first, a line at a time.
 
 import Array exposing (Array)
 import Nile.Ast as A exposing (Expr(..), Pattern(..), PipelineElem(..), Stmt(..), Type(..))
-import Nile.Preprocess as Pre
+import Nile.Preprocess as Preprocess
 
 
 {-| The operators a program has declared so far, in the order declared.
 -}
-type alias OpTable =
+type alias Operators =
     { prefix : List String
     , outfix : List Outfix
     }
@@ -32,172 +33,212 @@ type alias Outfix =
     }
 
 
-emptyOps : OpTable
-emptyOps =
+noOperators : Operators
+noOperators =
     { prefix = [], outfix = [] }
 
 
 {-| What a rule reads from: the text, the operators that may be used in it,
 and for each logical line of the text the line of the source it starts on.
 -}
-type alias Ctx =
-    { src : Array Char
-    , ops : OpTable
+type alias Input =
+    { text : Array Char
+    , operators : Operators
     , lineStarts : List Int
     }
 
 
+inputFrom : Operators -> Preprocess.Prepared -> Input
+inputFrom operators prepared =
+    { text = Array.fromList (String.toList prepared.text)
+    , operators = operators
+    , lineStarts = prepared.lineStarts
+    }
+
+
 {-| A rule: from a place in the text, what it read and where it stopped.
+
+Elm will not have a value defined by way of itself. So in each ring of
+rules that lead back to one another, one is written as a function of the
+text and the place: `aType`, `pattern`, `ifStmt`, `stageArg`, `unExpr`.
+(`primExpr` is written so too, to read the declared operators.)
+
 -}
-type alias P a =
-    Ctx -> Int -> Maybe ( a, Int )
+type alias Rule a =
+    Input -> Int -> Maybe ( a, Int )
 
 
 
 -- COMBINING RULES
 
 
-succeed : a -> P a
-succeed a _ i =
-    Just ( a, i )
+succeed : a -> Rule a
+succeed value _ at =
+    Just ( value, at )
 
 
-keep : P a -> P (a -> b) -> P b
-keep pa pf ctx i =
-    case pf ctx i of
-        Just ( f, j ) ->
-            case pa ctx j of
-                Just ( a, k ) ->
-                    Just ( f a, k )
-
-                Nothing ->
-                    Nothing
-
-        Nothing ->
-            Nothing
+map : (a -> b) -> Rule a -> Rule b
+map function rule input at =
+    Maybe.map (Tuple.mapFirst function) (rule input at)
 
 
-skip : P x -> P a -> P a
-skip px pa ctx i =
-    case pa ctx i of
-        Just ( a, j ) ->
-            case px ctx j of
-                Just ( _, k ) ->
-                    Just ( a, k )
-
-                Nothing ->
-                    Nothing
+andThen : (a -> Rule b) -> Rule a -> Rule b
+andThen next rule input at =
+    case rule input at of
+        Just ( value, after ) ->
+            next value input after
 
         Nothing ->
             Nothing
 
 
-map : (a -> b) -> P a -> P b
-map f pa ctx i =
-    Maybe.map (\( a, j ) -> ( f a, j )) (pa ctx i)
+keep : Rule a -> Rule (a -> b) -> Rule b
+keep rule function input at =
+    case function input at of
+        Just ( build, after ) ->
+            map build rule input after
+
+        Nothing ->
+            Nothing
 
 
-oneOf : List (P a) -> P a
-oneOf rules ctx i =
+skip : Rule skipped -> Rule a -> Rule a
+skip skipped rule input at =
+    case rule input at of
+        Just ( value, after ) ->
+            map (always value) skipped input after
+
+        Nothing ->
+            Nothing
+
+
+oneOf : List (Rule a) -> Rule a
+oneOf rules input at =
     case rules of
         [] ->
             Nothing
 
-        rule :: rest ->
-            case rule ctx i of
+        rule :: others ->
+            case rule input at of
                 Nothing ->
-                    oneOf rest ctx i
+                    oneOf others input at
 
                 found ->
                     found
 
 
-many : P a -> P (List a)
-many rule ctx i =
-    manyHelp rule ctx i []
+optional : Rule a -> Rule (Maybe a)
+optional rule =
+    oneOf [ map Just rule, succeed Nothing ]
 
 
-manyHelp : P a -> Ctx -> Int -> List a -> Maybe ( List a, Int )
-manyHelp rule ctx i done =
-    case rule ctx i of
-        Just ( a, j ) ->
-            if j == i then
-                Just ( List.reverse (a :: done), j )
+many : Rule a -> Rule (List a)
+many rule input at =
+    manyHelp rule input at []
+
+
+manyHelp : Rule a -> Input -> Int -> List a -> Maybe ( List a, Int )
+manyHelp rule input at done =
+    case rule input at of
+        Just ( value, after ) ->
+            if after == at then
+                -- a rule that reads nothing would be read here for ever
+                Just ( List.reverse (value :: done), after )
 
             else
-                manyHelp rule ctx j (a :: done)
+                manyHelp rule input after (value :: done)
 
         Nothing ->
-            Just ( List.reverse done, i )
+            Just ( List.reverse done, at )
 
 
-some : P a -> P (List a)
-some rule ctx i =
-    case many rule ctx i of
+{-| One or more.
+-}
+some : Rule a -> Rule (List a)
+some rule input at =
+    case many rule input at of
         Just ( [], _ ) ->
             Nothing
 
-        other ->
-            other
+        found ->
+            found
 
 
-optional : P a -> P (Maybe a)
-optional rule ctx i =
-    case rule ctx i of
-        Just ( a, j ) ->
-            Just ( Just a, j )
-
-        Nothing ->
-            Just ( Nothing, i )
-
-
-{-| One or more, with a separator between.
+{-| One or more, with a separator between each two.
 -}
-sepBy1 : String -> P a -> P (List a)
-sepBy1 sep rule =
+separatedBy : String -> Rule a -> Rule (List a)
+separatedBy separator rule =
     succeed (::)
         |> keep rule
-        |> keep (many (succeed identity |> skip (lit sep) |> keep rule))
+        |> keep (many (succeed identity |> skip (symbol separator) |> keep rule))
+
+
+{-| One or more between parentheses, with commas between them.
+-}
+inParentheses : Rule a -> Rule (List a)
+inParentheses rule =
+    succeed identity |> skip (symbol "(") |> keep (separatedBy "," rule) |> skip (symbol ")")
+
+
+ignored : Rule a -> Rule ()
+ignored rule =
+    map (always ()) rule
 
 
 
 -- WORDS: no spaces inside these
 
 
-charAt : Ctx -> Int -> Char
-charAt ctx i =
-    Maybe.withDefault '\u{0000}' (Array.get i ctx.src)
-
-
-spaces : Ctx -> Int -> Int
-spaces ctx i =
-    let
-        c =
-            charAt ctx i
-    in
-    if c == ' ' || c == '\t' then
-        spaces ctx (i + 1)
-
-    else
-        i
-
-
-{-| The text exactly, where we are.
+{-| The character at a place. Past the end of the text it is the null
+character, which is no letter, no digit and no part of an operator.
 -}
-exactly : String -> Ctx -> Int -> Maybe Int
-exactly text ctx i =
-    exactlyChars (String.toList text) ctx i
+charAt : Input -> Int -> Char
+charAt input at =
+    Maybe.withDefault '\u{0000}' (Array.get at input.text)
 
 
-exactlyChars : List Char -> Ctx -> Int -> Maybe Int
-exactlyChars chars ctx i =
-    case chars of
+{-| The first place, from here on, whose character is not of a kind.
+-}
+past : (Char -> Bool) -> Input -> Int -> Int
+past isOfKind input at =
+    case Array.get at input.text of
+        Just char ->
+            if isOfKind char then
+                past isOfKind input (at + 1)
+
+            else
+                at
+
+        Nothing ->
+            at
+
+
+pastSpaces : Input -> Int -> Int
+pastSpaces input at =
+    past (\char -> char == ' ' || char == '\t') input at
+
+
+slice : Input -> Int -> Int -> String
+slice input from to =
+    String.fromList (Array.toList (Array.slice from to input.text))
+
+
+{-| Where a text ends, if it is exactly what is here.
+-}
+exactly : String -> Input -> Int -> Maybe Int
+exactly wanted input at =
+    exactlyChars (String.toList wanted) input at
+
+
+exactlyChars : List Char -> Input -> Int -> Maybe Int
+exactlyChars wanted input at =
+    case wanted of
         [] ->
-            Just i
+            Just at
 
-        c :: rest ->
-            if Array.get i ctx.src == Just c then
-                exactlyChars rest ctx (i + 1)
+        first :: rest ->
+            if Array.get at input.text == Just first then
+                exactlyChars rest input (at + 1)
 
             else
                 Nothing
@@ -205,281 +246,279 @@ exactlyChars chars ctx i =
 
 {-| The text, after any spaces.
 -}
-lit : String -> P ()
-lit text ctx i =
-    Maybe.map (\j -> ( (), j )) (exactly text ctx (spaces ctx i))
+symbol : String -> Rule String
+symbol text input at =
+    Maybe.map (Tuple.pair text) (exactly text input (pastSpaces input at))
+
+
+{-| A word of the grammar's own, which is not the start of a longer word.
+-}
+keyword : String -> Rule String
+keyword name input at =
+    case symbol name input at of
+        Just ( _, end ) ->
+            if isAlphaNum (charAt input end) then
+                Nothing
+
+            else
+                Just ( name, end )
+
+        Nothing ->
+            Nothing
+
+
+{-| After any spaces, the characters up to where `endOf` says the word that
+starts there ends, if one does start there.
+-}
+word : (Input -> Int -> Int) -> Rule String
+word endOf input at =
+    let
+        start =
+            pastSpaces input at
+
+        end =
+            endOf input start
+    in
+    if end == start then
+        Nothing
+
+    else
+        Just ( slice input start end, end )
+
+
+ident : Rule String
+ident =
+    word identEnd
+
+
+{-| A name is a letter, then letters and digits, then `'` if it likes.
+-}
+identEnd : Input -> Int -> Int
+identEnd input start =
+    if isLetter (charAt input start) then
+        let
+            afterLetters =
+                past isAlphaNum input (start + 1)
+        in
+        if charAt input afterLetters == '\'' then
+            afterLetters + 1
+
+        else
+            afterLetters
+
+    else
+        start
+
+
+number : Rule Float
+number input at =
+    case word numberEnd input at of
+        Just ( digits, end ) ->
+            Maybe.map (\value -> ( value, end )) (String.toFloat digits)
+
+        Nothing ->
+            Nothing
+
+
+{-| A number is digits, and may go on with a point and more digits. A point
+with no digit after it is no part of the number.
+-}
+numberEnd : Input -> Int -> Int
+numberEnd input start =
+    let
+        afterWhole =
+            past Char.isDigit input start
+    in
+    if afterWhole == start then
+        start
+
+    else if charAt input afterWhole == '.' && Char.isDigit (charAt input (afterWhole + 1)) then
+        past Char.isDigit input (afterWhole + 1)
+
+    else
+        afterWhole
+
+
+opSeq : Rule String
+opSeq =
+    word (past isOpChar)
 
 
 {-| A letter of any alphabet. `Char.isAlpha` knows only A to Z; beyond
 those, a letter is taken to be what has an upper and a lower case.
 -}
 isLetter : Char -> Bool
-isLetter c =
-    Char.isAlpha c || (Char.toCode c > 127 && Char.toUpper c /= Char.toLower c)
+isLetter char =
+    Char.isAlpha char || (Char.toCode char > 127 && Char.toUpper char /= Char.toLower char)
 
 
-isAlnum : Char -> Bool
-isAlnum c =
-    isLetter c || Char.isDigit c
+isAlphaNum : Char -> Bool
+isAlphaNum char =
+    isLetter char || Char.isDigit char
 
 
-{-| What an operator can be made of: anything but space, brackets, the
-punctuation the grammar keeps for itself, letters and digits.
+{-| What an operator can be made of: anything but letters, digits, and what
+the grammar and the preprocessor keep for themselves.
 -}
 isOpChar : Char -> Bool
-isOpChar c =
-    not
-        (Char.toCode c
-            <= 3
-            || List.member c [ ' ', '\t', '\n', '\u{000D}', '(', ')', '{', '}', '[', ']', ',', ':', '@', '_', '"', '\\' ]
-            || isLetter c
-            || Char.isDigit c
-        )
+isOpChar char =
+    not (isAlphaNum char || Preprocess.isMark char || List.member char keptFromOperators)
 
 
-while : (Char -> Bool) -> Ctx -> Int -> Int
-while ok ctx i =
-    case Array.get i ctx.src of
-        Just c ->
-            if ok c then
-                while ok ctx (i + 1)
-
-            else
-                i
-
-        Nothing ->
-            i
+keptFromOperators : List Char
+keptFromOperators =
+    [ ' ', '\t', '\n', '\u{000D}', '(', ')', '{', '}', '[', ']', ',', ':', '@', '_', '"', '\\' ]
 
 
-slice : Ctx -> Int -> Int -> String
-slice ctx from to =
-    String.fromList (Array.toList (Array.slice from to ctx.src))
-
-
-ident : P String
-ident ctx i0 =
-    let
-        i =
-            spaces ctx i0
-    in
-    if isLetter (charAt ctx i) && Array.get i ctx.src /= Nothing then
-        let
-            j =
-                while isAlnum ctx (i + 1)
-
-            k =
-                if Array.get j ctx.src == Just '\'' then
-                    j + 1
-
-                else
-                    j
-        in
-        Just ( slice ctx i k, k )
-
-    else
-        Nothing
-
-
-{-| A word that is not the start of a longer one.
+{-| The first of the candidates that is exactly what is here, and where it
+ends.
 -}
-keyword : String -> P ()
-keyword word ctx i =
-    case exactly word ctx (spaces ctx i) of
-        Just j ->
-            if isAlnum (charAt ctx j) && Array.get j ctx.src /= Nothing then
+firstOf : List String -> Input -> Int -> Maybe ( String, Int )
+firstOf candidates input at =
+    case candidates of
+        [] ->
+            Nothing
+
+        candidate :: others ->
+            case exactly candidate input at of
+                Just end ->
+                    Just ( candidate, end )
+
+                Nothing ->
+                    firstOf others input at
+
+
+{-| The first of the candidates that is here, if it stands alone: if no
+more of an operator runs on from it. The grammar's own operators are read
+so, which leaves `a +. b` for whoever defines `+.`.
+-}
+standingAlone : List String -> Rule String
+standingAlone candidates input at =
+    case firstOf candidates input (pastSpaces input at) of
+        Just ( candidate, end ) ->
+            if isOpChar (charAt input end) then
                 Nothing
 
             else
-                Just ( (), j )
+                Just ( candidate, end )
 
         Nothing ->
             Nothing
 
 
-number : P Float
-number ctx i0 =
-    let
-        i =
-            spaces ctx i0
-
-        j =
-            while Char.isDigit ctx i
-    in
-    if j == i then
-        Nothing
-
-    else
-        let
-            k =
-                if Array.get j ctx.src == Just '.' && Char.isDigit (charAt ctx (j + 1)) then
-                    while Char.isDigit ctx (j + 1)
-
-                else
-                    j
-        in
-        Maybe.map (\n -> ( n, k )) (String.toFloat (slice ctx i k))
-
-
-opSeq : P String
-opSeq ctx i0 =
-    let
-        i =
-            spaces ctx i0
-
-        j =
-            while isOpChar ctx i
-    in
-    if j == i then
-        Nothing
-
-    else
-        Just ( slice ctx i j, j )
-
-
-{-| One of these and then no more operator: the builtin operators.
+{-| What the grammar keeps for itself, in the order nile.ohm lists them.
+The first that fits is the one taken, so `>>` comes before `>`.
 -}
-builtinOp : List String -> P String
-builtinOp ops ctx i0 =
-    let
-        i =
-            spaces ctx i0
-
-        try candidates =
-            case candidates of
-                [] ->
-                    Nothing
-
-                op :: rest ->
-                    case exactly op ctx i of
-                        Just j ->
-                            if isOpChar (charAt ctx j) && Array.get j ctx.src /= Nothing then
-                                Nothing
-
-                            else
-                                Just ( op, j )
-
-                        Nothing ->
-                            try rest
-    in
-    try ops
-
-
 reserved : List String
 reserved =
-    [ ">>", "<<", "<:", "::", "→", "⇒", "∀", "∷", "×", "/", "+", "-", "≤", "≥", "<", ">", "=", "≠", "∧", "∨", "√", "¬", ".", "⌊", "⌋", "⌈", "⌉" ]
+    List.concat
+        [ [ ">>", "<<", "<:", "::", "→", "⇒", "∀", "∷" ]
+        , [ "×", "/", "+", "-", "≤", "≥", "<", ">" ]
+        , [ "=", "≠", "∧", "∨", "√", "¬", "." ]
+        , [ "⌊", "⌋", "⌈", "⌉" ]
+        ]
 
 
-{-| A run of operator glyphs that is not one of the grammar's own (or a
+{-| A run of operator glyphs, unless it is one of the grammar's own (or a
 declared prefix or outfix operator) standing alone.
 -}
-userInfixOp : P String
-userInfixOp ctx i0 =
+userInfixOp : Rule String
+userInfixOp input at =
+    case standingAlone (reserved ++ signsOf input.operators) input at of
+        Just _ ->
+            Nothing
+
+        Nothing ->
+            opSeq input at
+
+
+signsOf : Operators -> List String
+signsOf operators =
+    operators.prefix ++ List.concatMap (\outfix -> [ outfix.open, outfix.close ]) operators.outfix
+
+
+{-| One of the preprocessor's marks.
+-}
+mark : Char -> Rule ()
+mark wanted input at =
     let
-        i =
-            spaces ctx i0
-
-        extra =
-            ctx.ops.prefix ++ List.concatMap (\outfix -> [ outfix.open, outfix.close ]) ctx.ops.outfix
-
-        firstReserved candidates =
-            case candidates of
-                [] ->
-                    Nothing
-
-                tok :: rest ->
-                    case exactly tok ctx i of
-                        Just j ->
-                            Just j
-
-                        Nothing ->
-                            firstReserved rest
-
-        standsAlone =
-            case firstReserved (reserved ++ extra) of
-                Just j ->
-                    not (isOpChar (charAt ctx j) && Array.get j ctx.src /= Nothing)
-
-                Nothing ->
-                    False
+        start =
+            pastSpaces input at
     in
-    if standsAlone then
-        Nothing
-
-    else
-        opSeq ctx i
-
-
-mark : Char -> P ()
-mark c ctx i0 =
-    let
-        i =
-            spaces ctx i0
-    in
-    if Array.get i ctx.src == Just c then
-        Just ( (), i + 1 )
+    if charAt input start == wanted then
+        Just ( (), start + 1 )
 
     else
         Nothing
 
 
-eol : P ()
+eol : Rule ()
 eol =
-    mark Pre.eol
+    mark Preprocess.eol
 
 
-indent : P ()
+indent : Rule ()
 indent =
-    mark Pre.indent
+    mark Preprocess.indent
 
 
-dedent : P ()
+dedent : Rule ()
 dedent =
-    mark Pre.dedent
+    mark Preprocess.dedent
 
 
 
 -- TYPES
 
 
-aType : P Type
-aType ctx i =
+aType : Rule Type
+aType input at =
     oneOf
-        [ succeed RecordType |> skip (lit "(") |> keep (sepBy1 "," fieldGroup) |> skip (lit ")")
-        , succeed TupleType |> skip (lit "(") |> keep (sepBy1 "," aType) |> skip (lit ")")
+        [ map RecordType (inParentheses fieldGroup)
+        , map TupleType (inParentheses aType)
         , map NamedType ident
         ]
-        ctx
-        i
+        input
+        at
 
 
-fieldGroup : P A.Param
-fieldGroup ctx i =
-    (succeed A.Param |> keep (sepBy1 "," ident) |> skip (lit ":") |> keep aType) ctx i
+fieldGroup : Rule A.Param
+fieldGroup =
+    succeed A.Param |> keep (separatedBy "," ident) |> skip (symbol ":") |> keep aType
 
 
-procType : P A.ProcessType
+procType : Rule A.ProcessType
 procType =
     oneOf
-        [ succeed A.StreamType |> keep aType |> skip (lit ">>") |> keep aType
+        [ succeed A.StreamType |> keep aType |> skip (symbol ">>") |> keep aType
         , map A.NamedProcess ident
         ]
 
 
+{-| What a process is declared to be: its parameters, if it has any, and
+its type.
+-}
+type alias Signature =
+    { params : Maybe (List A.Param)
+    , type_ : A.ProcessType
+    }
+
+
 {-| (params) : process type
 -}
-paramProcType : P ( List A.Param, A.ProcessType )
+paramProcType : Rule Signature
 paramProcType =
-    succeed Tuple.pair |> skip (lit "(") |> keep (sepBy1 "," fieldGroup) |> skip (lit ")") |> skip (lit ":") |> keep procType
+    succeed Signature |> keep (map Just (inParentheses fieldGroup)) |> skip (symbol ":") |> keep procType
 
 
-typeDef : P A.TopLevel
+typeDef : Rule A.TopLevel
 typeDef =
     oneOf
-        [ succeed A.TypeDef |> keep ident |> skip (lit "<:") |> keep aType |> skip eol
-        , succeed (\name ( params, t ) -> A.ProcessTypeDef name params t)
+        [ succeed A.TypeDef |> keep ident |> skip (symbol "<:") |> keep aType |> skip eol
+        , succeed (\name signature -> A.ProcessTypeDef name signature.params signature.type_)
             |> keep ident
-            |> skip (lit "::")
-            |> keep (oneOf [ map (\( params, t ) -> ( Just params, t )) paramProcType, map (\t -> ( Nothing, t )) procType ])
+            |> skip (symbol "::")
+            |> keep (oneOf [ paramProcType, map (Signature Nothing) procType ])
             |> skip eol
         ]
 
@@ -488,37 +527,52 @@ typeDef =
 -- OPERATOR DEFINITIONS
 
 
-typedName : P ( String, Type )
-typedName =
-    succeed Tuple.pair |> skip (lit "(") |> keep ident |> skip (lit ":") |> keep aType |> skip (lit ")")
+operand : Rule A.Operand
+operand =
+    succeed A.Operand |> skip (symbol "(") |> keep ident |> skip (symbol ":") |> keep aType |> skip (symbol ")")
 
 
 {-| An operator definition's first line: what it is but for its body.
 -}
-opDefHeader : P (Expr -> A.OpDef)
+opDefHeader : Rule (Expr -> A.OpDef)
 opDefHeader =
     oneOf
-        [ succeed (\a op b result -> A.OpDef A.Infix op Nothing [ a, b ] result)
-            |> keep typedName
+        [ succeed infixOperator
+            |> keep operand
             |> keep opSeq
-            |> keep typedName
-            |> skip (lit ":")
+            |> keep operand
+            |> skip (symbol ":")
             |> keep aType
-        , succeed (\open a close result -> A.OpDef A.Outfix open (Just close) [ a ] result)
+        , succeed outfixOperator
             |> keep opSeq
-            |> keep typedName
+            |> keep operand
             |> keep opSeq
-            |> skip (lit ":")
+            |> skip (symbol ":")
             |> keep aType
-        , succeed (\op a result -> A.OpDef A.Prefix op Nothing [ a ] result)
+        , succeed prefixOperator
             |> keep opSeq
-            |> keep typedName
-            |> skip (lit ":")
+            |> keep operand
+            |> skip (symbol ":")
             |> keep aType
         ]
 
 
-opDef : P A.TopLevel
+infixOperator : A.Operand -> String -> A.Operand -> Type -> Expr -> A.OpDef
+infixOperator left op right resultType body =
+    { fixity = A.Infix, op = op, closeOp = Nothing, params = [ left, right ], resultType = resultType, body = body }
+
+
+outfixOperator : String -> A.Operand -> String -> Type -> Expr -> A.OpDef
+outfixOperator open inside close resultType body =
+    { fixity = A.Outfix, op = open, closeOp = Just close, params = [ inside ], resultType = resultType, body = body }
+
+
+prefixOperator : String -> A.Operand -> Type -> Expr -> A.OpDef
+prefixOperator op after resultType body =
+    { fixity = A.Prefix, op = op, closeOp = Nothing, params = [ after ], resultType = resultType, body = body }
+
+
+opDef : Rule A.TopLevel
 opDef =
     succeed (\header body -> A.Operator (header body))
         |> keep opDefHeader
@@ -533,359 +587,449 @@ opDef =
 -- PROCESSES
 
 
-process : P A.TopLevel
+process : Rule A.TopLevel
 process =
-    succeed (\( name, ( params, t ) ) ( prologue, forAlls, flush ) -> A.ProcessDef { name = name, params = params, type_ = t, prologue = prologue, forAlls = forAlls, flush = flush })
+    succeed
+        (\header body ->
+            A.ProcessDef
+                { name = header.name
+                , params = header.signature.params
+                , type_ = header.signature.type_
+                , prologue = body.prologue
+                , forAlls = body.forAlls
+                , flush = body.flush
+                }
+        )
         |> keep processLine
-        |> keep (succeed (\a b c -> ( a, b, c )) |> skip indent |> keep (many stmt) |> keep (many forAll) |> keep (many stmt) |> skip dedent)
+        |> keep processBody
+
+
+type alias ProcessHeader =
+    { name : String
+    , signature : Signature
+    }
 
 
 {-| A process's first line: its name, its parameters if it has any, and
 its type.
 -}
-processLine : P ( String, ( Maybe (List A.Param), A.ProcessType ) )
+processLine : Rule ProcessHeader
 processLine =
-    succeed Tuple.pair
+    succeed ProcessHeader
         |> keep ident
-        |> keep
-            (oneOf
-                [ map (\( params, t ) -> ( Just params, t )) paramProcType
-                , succeed (\t -> ( Nothing, t )) |> skip (lit ":") |> keep procType
-                ]
-            )
+        |> keep (oneOf [ paramProcType, succeed (Signature Nothing) |> skip (symbol ":") |> keep procType ])
         |> skip eol
 
 
-forAll : P A.ForAll
+{-| What a process does: before its stream starts, for each item of the
+stream, and when the stream has ended.
+-}
+type alias ProcessBody =
+    { prologue : List Stmt
+    , forAlls : List A.ForAll
+    , flush : List Stmt
+    }
+
+
+processBody : Rule ProcessBody
+processBody =
+    succeed ProcessBody |> skip indent |> keep (many stmt) |> keep (many forAll) |> keep (many stmt) |> skip dedent
+
+
+forAll : Rule A.ForAll
 forAll =
-    succeed (\arm body -> { arm | body = Maybe.withDefault [] body })
+    succeed (\line body -> { line | body = body })
         |> keep forAllLine
-        |> keep (optional block)
+        |> keep (oneOf [ block, succeed [] ])
 
 
 {-| A ∀'s own line: what it takes from the stream, with no body yet.
 -}
-forAllLine : P A.ForAll
+forAllLine : Rule A.ForAll
 forAllLine =
-    succeed (\pat cons scan -> { pattern = pat, cons = Maybe.withDefault A.NoCons cons, scan = scan, body = [] })
-        |> skip (lit "∀")
+    succeed (\taken cons scan -> { pattern = taken, cons = cons, scan = scan, body = [] })
+        |> skip (symbol "∀")
         |> keep pattern
-        |> keep
-            (optional
-                (oneOf
-                    [ succeed A.ConsPattern
-                        |> skip (lit "∷")
-                        |> keep pattern
-                        |> keep (optional (succeed identity |> skip (keyword "by") |> skip (lit "@") |> keep ident))
-                    , succeed A.ConsEnd |> skip (lit "∷") |> skip (lit "∅")
-                    ]
-                )
-            )
-        |> keep
-            (optional
-                (succeed A.Scan
-                    |> skip (keyword "with")
-                    |> keep ident
-                    |> skip (lit "=")
-                    |> keep opSeq
-                    |> skip (lit "[")
-                    |> keep expr
-                    |> skip (lit "]")
-                    |> skip (keyword "by")
-                    |> skip (lit "@")
-                    |> keep ident
-                )
-            )
+        |> keep (oneOf [ consPart, succeed A.NoCons ])
+        |> keep (optional withClause)
         |> skip eol
 
 
-block : P (List Stmt)
-block ctx i =
-    (succeed identity |> skip indent |> keep (many stmt) |> skip dedent) ctx i
+{-| `∷ pattern`, perhaps `by @key`; or `∷ ∅`.
+-}
+consPart : Rule A.Cons
+consPart =
+    oneOf
+        [ succeed A.ConsPattern
+            |> skip (symbol "∷")
+            |> keep pattern
+            |> keep (optional (succeed identity |> skip (keyword "by") |> keep keyRef))
+        , succeed A.ConsEnd |> skip (symbol "∷") |> skip (symbol "∅")
+        ]
+
+
+{-| `with H = +[ h ] by @y`
+-}
+withClause : Rule A.Scan
+withClause =
+    succeed A.Scan
+        |> skip (keyword "with")
+        |> keep ident
+        |> skip (symbol "=")
+        |> keep opSeq
+        |> skip (symbol "[")
+        |> keep expr
+        |> skip (symbol "]")
+        |> skip (keyword "by")
+        |> keep keyRef
+
+
+block : Rule (List Stmt)
+block =
+    succeed identity |> skip indent |> keep (many stmt) |> skip dedent
 
 
 
 -- STATEMENTS
 
 
-stmt : P Stmt
-stmt ctx i =
-    oneOf (ifStmt :: oneLineStmts) ctx i
+stmt : Rule Stmt
+stmt =
+    oneOf (ifStmt :: oneLineStmts)
 
 
 {-| The statements that are a line each (an `if` has a block under it).
 -}
-oneLineStmts : List (P Stmt)
+oneLineStmts : List (Rule Stmt)
 oneLineStmts =
-    [ succeed Out |> keep (some (succeed identity |> skip (lit ">>") |> keep expr)) |> skip eol
-    , succeed In |> keep (some (succeed identity |> skip (lit "<<") |> keep expr)) |> skip eol
-    , succeed Forward |> skip (lit "⇒") |> keep (sepBy1 "→" stage) |> skip eol
-    , succeed (\name t value -> Decl name (Just t) value) |> keep ident |> skip (lit ":") |> keep aType |> skip (lit "=") |> keep expr |> skip eol
-    , succeed
-        (\name value ->
-            if String.endsWith "'" name then
-                Assign (String.dropRight 1 name) value
+    [ outStmt, inStmt, forwarding, typedDecl, decl, patAssign ]
 
-            else
-                Decl name Nothing value
-        )
+
+outStmt : Rule Stmt
+outStmt =
+    succeed Out |> keep (some (succeed identity |> skip (symbol ">>") |> keep expr)) |> skip eol
+
+
+inStmt : Rule Stmt
+inStmt =
+    succeed In |> keep (some (succeed identity |> skip (symbol "<<") |> keep expr)) |> skip eol
+
+
+forwarding : Rule Stmt
+forwarding =
+    succeed Forward |> skip (symbol "⇒") |> keep (separatedBy "→" stage) |> skip eol
+
+
+typedDecl : Rule Stmt
+typedDecl =
+    succeed (\name declared value -> Decl name (Just declared) value)
         |> keep ident
-        |> skip (lit "=")
+        |> skip (symbol ":")
+        |> keep aType
+        |> skip (symbol "=")
         |> keep expr
         |> skip eol
-    , succeed PatAssign |> keep pattern |> skip (lit "=") |> keep expr |> skip eol
-    ]
 
 
-ifStmt : P Stmt
-ifStmt ctx i =
+decl : Rule Stmt
+decl =
+    succeed declOrAssign |> keep ident |> skip (symbol "=") |> keep expr |> skip eol
+
+
+{-| `x = e` declares x. `x' = e` gives the x there already its next value.
+-}
+declOrAssign : String -> Expr -> Stmt
+declOrAssign name value =
+    if String.endsWith "'" name then
+        Assign (String.dropRight 1 name) value
+
+    else
+        Decl name Nothing value
+
+
+patAssign : Rule Stmt
+patAssign =
+    succeed PatAssign |> keep pattern |> skip (symbol "=") |> keep expr |> skip eol
+
+
+ifStmt : Rule Stmt
+ifStmt input at =
     (succeed If
         |> skip (keyword "if")
         |> keep expr
         |> skip eol
         |> keep block
-        |> keep
-            (optional
-                (oneOf
-                    [ succeed List.singleton |> skip (keyword "else") |> keep ifStmt
-                    , succeed identity |> skip (keyword "else") |> skip eol |> keep block
-                    ]
-                )
-            )
+        |> keep (optional elsePart)
     )
-        ctx
-        i
+        input
+        at
 
 
-pattern : P Pattern
-pattern ctx i =
+{-| `else if …`, which is an `if` alone in the else; or `else` and a block.
+-}
+elsePart : Rule (List Stmt)
+elsePart =
     oneOf
-        [ succeed TuplePat |> skip (lit "(") |> keep (sepBy1 "," pattern) |> skip (lit ")")
-        , succeed WildcardPat |> skip (lit "_")
+        [ succeed List.singleton |> skip (keyword "else") |> keep ifStmt
+        , succeed identity |> skip (keyword "else") |> skip eol |> keep block
+        ]
+
+
+pattern : Rule Pattern
+pattern input at =
+    oneOf
+        [ map TuplePat (inParentheses pattern)
+        , succeed WildcardPat |> skip (symbol "_")
         , map VarPat ident
         ]
-        ctx
-        i
+        input
+        at
 
 
 
 -- PIPELINES
 
 
-stage : P PipelineElem
-stage ctx i =
-    oneOf
-        [ succeed (\stable keys -> GroupBy keys (stable /= Nothing))
-            |> skip (keyword "GroupBy")
-            |> keep (optional (keyword "stable"))
-            |> skip (lit "(")
-            |> keep (sepBy1 "," keyRef)
-            |> skip (lit ")")
-        , succeed ReduceBy
-            |> skip (keyword "ReduceBy")
-            |> skip (lit "(")
-            |> keep (sepBy1 "," keyRef)
-            |> skip (lit ";")
-            |> keep (sepBy1 "," (succeed Tuple.pair |> keep ident |> skip (lit "⊕") |> keep opSeq))
-            |> skip (lit ")")
-        , stageApp
-        , identityStage
-        , map StageRef ident
-        ]
-        ctx
-        i
+stage : Rule PipelineElem
+stage =
+    oneOf [ groupBy, reduceBy, stageApp, identityStage, map StageRef ident ]
 
 
-keyRef : P String
+groupBy : Rule PipelineElem
+groupBy =
+    succeed (\stable keys -> GroupBy keys (stable /= Nothing))
+        |> skip (keyword "GroupBy")
+        |> keep (optional (keyword "stable"))
+        |> keep (inParentheses keyRef)
+
+
+reduceBy : Rule PipelineElem
+reduceBy =
+    succeed ReduceBy
+        |> skip (keyword "ReduceBy")
+        |> skip (symbol "(")
+        |> keep (separatedBy "," keyRef)
+        |> skip (symbol ";")
+        |> keep (separatedBy "," reduction)
+        |> skip (symbol ")")
+
+
+reduction : Rule A.Reduction
+reduction =
+    succeed A.Reduction |> keep ident |> skip (symbol "⊕") |> keep opSeq
+
+
+keyRef : Rule String
 keyRef =
-    succeed identity |> skip (lit "@") |> keep ident
+    succeed identity |> skip (symbol "@") |> keep ident
 
 
-stageApp : P PipelineElem
-stageApp ctx i =
-    (succeed StageApp |> keep ident |> skip (lit "(") |> keep (sepBy1 "," stageArg) |> skip (lit ")")) ctx i
+stageApp : Rule PipelineElem
+stageApp =
+    succeed StageApp |> keep ident |> keep (inParentheses stageArg)
 
 
-identityStage : P PipelineElem
+identityStage : Rule PipelineElem
 identityStage =
-    succeed IdentityPipeline |> skip (lit "(") |> skip (lit "→") |> skip (lit ")")
+    succeed IdentityPipeline |> skip (symbol "(") |> skip (symbol "→") |> skip (symbol ")")
 
 
-stageArg : P A.StageArg
-stageArg ctx i =
+stageArg : Rule A.StageArg
+stageArg input at =
     oneOf
-        [ succeed (\first rest -> A.ArgPipeline (first :: rest)) |> keep stage |> keep (some (succeed identity |> skip (lit "→") |> keep stage))
+        [ map A.ArgPipeline multiPipeline
         , map A.ArgStage stageApp
         , map A.ArgStage identityStage
         , map A.ArgExpr expr
         ]
-        ctx
-        i
+        input
+        at
+
+
+{-| Two stages or more, with → between.
+-}
+multiPipeline : Rule (List PipelineElem)
+multiPipeline =
+    succeed (::) |> keep stage |> keep (some (succeed identity |> skip (symbol "→") |> keep stage))
 
 
 
 -- EXPRESSIONS, loosest first
 
 
-expr : P Expr
-expr ctx i =
-    leftAssoc (map (always "∨") (lit "∨")) andExpr ctx i
+expr : Rule Expr
+expr =
+    chained (symbol "∨") andExpr
 
 
-andExpr : P Expr
-andExpr ctx i =
-    leftAssoc (map (always "∧") (lit "∧")) eqExpr ctx i
+andExpr : Rule Expr
+andExpr =
+    chained (symbol "∧") eqExpr
 
 
-{-| A comparison does not chain: one operator, or none.
+eqExpr : Rule Expr
+eqExpr =
+    once (standingAlone [ "=", "≠" ]) relExpr
+
+
+relExpr : Rule Expr
+relExpr =
+    once (standingAlone [ "≤", "≥", "<", ">" ]) addExpr
+
+
+addExpr : Rule Expr
+addExpr =
+    chained (oneOf [ standingAlone [ "+", "-" ], userInfixOp ]) mulExpr
+
+
+mulExpr : Rule Expr
+mulExpr =
+    chained (standingAlone [ "×", "/" ]) postExpr
+
+
+{-| Operands with an operator between each two, taken from the left:
+`a - b - c` is `(a - b) - c`.
 -}
-eqExpr : P Expr
-eqExpr ctx i =
-    once (builtinOp [ "=", "≠" ]) relExpr ctx i
+chained : Rule String -> Rule Expr -> Rule Expr
+chained operator side =
+    side |> andThen (more operator side)
 
 
-relExpr : P Expr
-relExpr ctx i =
-    once (builtinOp [ "≤", "≥", "<", ">" ]) addExpr ctx i
-
-
-addExpr : P Expr
-addExpr ctx i =
-    leftAssoc (oneOf [ builtinOp [ "+", "-" ], userInfixOp ]) mulExpr ctx i
-
-
-mulExpr : P Expr
-mulExpr ctx i =
-    leftAssoc (builtinOp [ "×", "/" ]) postExpr ctx i
-
-
-leftAssoc : P String -> P Expr -> P Expr
-leftAssoc op operand ctx i =
-    case operand ctx i of
-        Just ( left, j ) ->
-            leftMore op operand left ctx j
+{-| What is on the left, and each operator and right side that follow it.
+-}
+more : Rule String -> Rule Expr -> Expr -> Rule Expr
+more operator side left input at =
+    case operation operator side left input at of
+        Just ( joined, after ) ->
+            more operator side joined input after
 
         Nothing ->
-            Nothing
+            Just ( left, at )
 
 
-leftMore : P String -> P Expr -> Expr -> Ctx -> Int -> Maybe ( Expr, Int )
-leftMore op operand left ctx i =
-    case (succeed (\o right -> BinOp o left right) |> keep op |> keep operand) ctx i of
-        Just ( e, j ) ->
-            leftMore op operand e ctx j
-
-        Nothing ->
-            Just ( left, i )
+{-| One side alone, or two with an operator between. A comparison is read
+so: it does not chain.
+-}
+once : Rule String -> Rule Expr -> Rule Expr
+once operator side =
+    side |> andThen (\left -> oneOf [ operation operator side left, succeed left ])
 
 
-once : P String -> P Expr -> P Expr
-once op operand ctx i =
-    case operand ctx i of
-        Just ( left, j ) ->
-            case (succeed (\o right -> BinOp o left right) |> keep op |> keep operand) ctx j of
-                Nothing ->
-                    Just ( left, j )
-
-                found ->
-                    found
-
-        Nothing ->
-            Nothing
+{-| An operator and what is on its right, joined to what is on its left.
+-}
+operation : Rule String -> Rule Expr -> Expr -> Rule Expr
+operation operator side left =
+    succeed (\op right -> BinOp op left right) |> keep operator |> keep side
 
 
 {-| e.field, any number of times, after `e : Type` or e.
 -}
-postExpr : P Expr
-postExpr ctx i =
-    case unExpr ctx i of
-        Just ( e, j ) ->
-            let
-                ( seed, k ) =
-                    case (succeed (Typed e) |> skip (lit ":") |> keep aType) ctx j of
-                        Just typed ->
-                            typed
-
-                        Nothing ->
-                            ( e, j )
-            in
-            fieldsOf seed ctx k
-
-        Nothing ->
-            Nothing
+postExpr : Rule Expr
+postExpr =
+    unExpr |> andThen typed |> andThen fields
 
 
-fieldsOf : Expr -> Ctx -> Int -> Maybe ( Expr, Int )
-fieldsOf e ctx i =
-    case (succeed (Field e) |> skip (lit ".") |> keep ident) ctx i of
-        Just ( field, j ) ->
-            fieldsOf field ctx j
-
-        Nothing ->
-            Just ( e, i )
-
-
-unExpr : P Expr
-unExpr ctx i =
+typed : Expr -> Rule Expr
+typed value =
     oneOf
-        [ succeed (UnOp "√_") |> skip (lit "√") |> keep unExpr
-        , succeed (UnOp "-_") |> skip (builtinOp [ "-" ]) |> keep unExpr
-        , succeed (UnOp "¬_") |> skip (lit "¬") |> keep unExpr
-        , oneOf (List.map (\op -> succeed (UnOp (op ++ "_")) |> skip (lit op) |> keep unExpr) ctx.ops.prefix)
+        [ succeed (Typed value) |> skip (symbol ":") |> keep aType
+        , succeed value
+        ]
+
+
+fields : Expr -> Rule Expr
+fields object input at =
+    case (succeed (Field object) |> skip (symbol ".") |> keep ident) input at of
+        Just ( field, after ) ->
+            fields field input after
+
+        Nothing ->
+            Just ( object, at )
+
+
+unExpr : Rule Expr
+unExpr input at =
+    oneOf
+        [ succeed (UnOp "√_") |> skip (symbol "√") |> keep unExpr
+        , succeed (UnOp "-_") |> skip (standingAlone [ "-" ]) |> keep unExpr
+        , succeed (UnOp "¬_") |> skip (symbol "¬") |> keep unExpr
+        , oneOf (List.map userPrefix input.operators.prefix)
         , primExpr
         ]
-        ctx
-        i
+        input
+        at
 
 
-primExpr : P Expr
-primExpr ctx i =
+{-| A prefix operator the program declared, before what it applies to. The
+tree names a unary operator by its whole shape, with `_` where that goes.
+-}
+userPrefix : String -> Rule Expr
+userPrefix op =
+    succeed (UnOp (op ++ "_")) |> skip (symbol op) |> keep unExpr
+
+
+primExpr : Rule Expr
+primExpr input at =
     oneOf
-        [ succeed identity |> skip (lit "{") |> keep condExpr |> skip (lit "}")
-        , succeed (UnOp "⌊_⌋") |> skip (lit "⌊") |> keep expr |> skip (lit "⌋")
-        , succeed (UnOp "⌈_⌉") |> skip (lit "⌈") |> keep expr |> skip (lit "⌉")
-        , oneOf (List.map (\{ open, close } -> succeed (UnOp (open ++ "_" ++ close)) |> skip (lit open) |> keep expr |> skip (lit close)) ctx.ops.outfix)
-        , succeed
-            (\elements ->
-                case elements of
-                    [ only ] ->
-                        only
-
-                    _ ->
-                        Tuple elements
-            )
-            |> skip (lit "(")
-            |> keep (sepBy1 "," expr)
-            |> skip (lit ")")
-        , succeed Tuple |> skip (lit "[") |> keep (sepBy1 "," expr) |> skip (lit "]")
-        , succeed Offset |> skip (lit "@") |> keep ident
+        [ succeed identity |> skip (symbol "{") |> keep condExpr |> skip (symbol "}")
+        , succeed (UnOp "⌊_⌋") |> skip (symbol "⌊") |> keep expr |> skip (symbol "⌋")
+        , succeed (UnOp "⌈_⌉") |> skip (symbol "⌈") |> keep expr |> skip (symbol "⌉")
+        , oneOf (List.map userOutfix input.operators.outfix)
+        , map tupleUnlessOne (inParentheses expr)
+        , succeed Tuple |> skip (symbol "[") |> keep (separatedBy "," expr) |> skip (symbol "]")
+        , map Offset keyRef
         , map Num number
         , map Var ident
         ]
-        ctx
-        i
+        input
+        at
+
+
+userOutfix : Outfix -> Rule Expr
+userOutfix { open, close } =
+    succeed (UnOp (open ++ "_" ++ close)) |> skip (symbol open) |> keep expr |> skip (symbol close)
+
+
+{-| One expression in parentheses is itself. More are a tuple.
+-}
+tupleUnlessOne : List Expr -> Expr
+tupleUnlessOne elements =
+    case elements of
+        [ only ] ->
+            only
+
+        _ ->
+            Tuple elements
 
 
 {-| value if condition, …, otherwise
 -}
-condExpr : P Expr
-condExpr ctx i =
-    case expr ctx i of
-        Just ( value, j ) ->
-            case (succeed Tuple.pair |> skip (keyword "if") |> keep expr |> skip (lit ",") |> keep condExpr) ctx j of
-                Just ( ( cond, rest ), k ) ->
-                    case rest of
-                        Cond cases otherwise ->
-                            Just ( Cond (( value, cond ) :: cases) otherwise, k )
+condExpr : Rule Expr
+condExpr =
+    expr |> andThen conditional
 
-                        _ ->
-                            Just ( Cond [ ( value, cond ) ] rest, k )
 
-                Nothing ->
-                    Just ( value, j )
+{-| After a value: `if condition,` and the rest of the conditional. Or
+nothing more, and the value is what the conditional is otherwise.
+-}
+conditional : Expr -> Rule Expr
+conditional value =
+    oneOf
+        [ succeed (withCase value) |> skip (keyword "if") |> keep expr |> skip (symbol ",") |> keep condExpr
+        , succeed value
+        ]
 
-        Nothing ->
-            Nothing
+
+{-| A conditional with one more case in front of those it has.
+-}
+withCase : Expr -> Expr -> Expr -> Expr
+withCase value condition rest =
+    case rest of
+        Cond cases otherwise ->
+            Cond ({ value = value, condition = condition } :: cases) otherwise
+
+        _ ->
+            Cond [ { value = value, condition = condition } ] rest
 
 
 
@@ -896,10 +1040,10 @@ condExpr ctx i =
 -}
 parseProgram : List String -> Result String (List A.Module)
 parseProgram sources =
-    parseModules emptyOps sources
+    parseModules noOperators sources
 
 
-parseModules : OpTable -> List String -> Result String (List A.Module)
+parseModules : Operators -> List String -> Result String (List A.Module)
 parseModules earlier sources =
     case sources of
         [] ->
@@ -907,44 +1051,46 @@ parseModules earlier sources =
 
         source :: later ->
             let
-                ops =
+                operators =
                     declaredOps earlier source
             in
-            parseModule ops source
-                |> Result.andThen (\first -> Result.map ((::) first) (parseModules ops later))
+            parseModule operators source
+                |> Result.andThen (\first -> Result.map ((::) first) (parseModules operators later))
 
 
 {-| One source file, given the operators that it and the files before it
 declare.
 -}
-parseModule : OpTable -> String -> Result String A.Module
-parseModule ops source =
-    Pre.preprocess source
-        |> Result.andThen
-            (\prepared ->
-                topLevels { src = Array.fromList (String.toList prepared.text), ops = ops, lineStarts = prepared.lineStarts } 0 []
-            )
+parseModule : Operators -> String -> Result String A.Module
+parseModule operators source =
+    Preprocess.preprocess source
+        |> Result.andThen (\prepared -> topLevels (inputFrom operators prepared) 0 [])
 
 
-topLevels : Ctx -> Int -> List A.TopLevel -> Result String (List A.TopLevel)
-topLevels ctx i done =
-    if atEnd ctx i then
+topLevels : Input -> Int -> List A.TopLevel -> Result String (List A.TopLevel)
+topLevels input at done =
+    if atEnd input at then
         Ok (List.reverse done)
 
     else
-        case oneOf [ typeDef, opDef, process ] ctx i of
-            Just ( decl, j ) ->
-                topLevels ctx j (decl :: done)
+        case topLevel input at of
+            Just ( declaration, after ) ->
+                topLevels input after (declaration :: done)
 
             Nothing ->
-                Err (complaint ctx i)
+                Err (complaint input at)
+
+
+topLevel : Rule A.TopLevel
+topLevel =
+    oneOf [ typeDef, opDef, process ]
 
 
 {-| Whether nothing but spaces is left to read.
 -}
-atEnd : Ctx -> Int -> Bool
-atEnd ctx i =
-    spaces ctx i >= Array.length ctx.src
+atEnd : Input -> Int -> Bool
+atEnd input at =
+    pastSpaces input at >= Array.length input.text
 
 
 
@@ -955,7 +1101,7 @@ atEnd ctx i =
 declares one if it starts at the margin and is, whole, an operator
 definition's header.
 -}
-declaredOps : OpTable -> String -> OpTable
+declaredOps : Operators -> String -> Operators
 declaredOps earlier source =
     String.split "\n" source
         |> List.filter startsAtMargin
@@ -975,12 +1121,12 @@ none.
 wholeHeader : String -> Maybe A.OpDef
 wholeHeader line =
     let
-        ctx =
-            { src = Array.fromList (String.toList (String.trimRight line)), ops = emptyOps, lineStarts = [] }
+        input =
+            inputFrom noOperators { text = String.trimRight line, lineStarts = [] }
     in
-    case opDefHeader ctx 0 of
+    case opDefHeader input 0 of
         Just ( header, end ) ->
-            if atEnd ctx end then
+            if atEnd input end then
                 -- only the operator is wanted, so any body will do
                 Just (header (Num 0))
 
@@ -991,21 +1137,21 @@ wholeHeader line =
             Nothing
 
 
-declare : A.OpDef -> OpTable -> OpTable
-declare def ops =
-    case ( def.fixity, def.closeOp ) of
+declare : A.OpDef -> Operators -> Operators
+declare definition operators =
+    case ( definition.fixity, definition.closeOp ) of
         ( A.Prefix, _ ) ->
-            if List.member def.op ops.prefix then
-                ops
+            if List.member definition.op operators.prefix then
+                operators
 
             else
-                { ops | prefix = ops.prefix ++ [ def.op ] }
+                { operators | prefix = operators.prefix ++ [ definition.op ] }
 
         ( A.Outfix, Just close ) ->
-            { ops | outfix = withOutfix { open = def.op, close = close } ops.outfix }
+            { operators | outfix = withOutfix { open = definition.op, close = close } operators.outfix }
 
         _ ->
-            ops
+            operators
 
 
 {-| An outfix operator declared a second time keeps its place among the
@@ -1038,88 +1184,85 @@ of line Nile has; the first that cannot be read is the one named. If every
 line reads, they do not go together (a statement where a ∀ should be, a
 block under nothing), and the definition is named.
 -}
-complaint : Ctx -> Int -> String
-complaint ctx start =
+complaint : Input -> Int -> String
+complaint input start =
     let
         numbered at =
-            "line " ++ String.fromInt (lineAt ctx at) ++ ": "
+            "line " ++ String.fromInt (lineAt input at) ++ ": "
 
-        text at =
-            String.left 60 (slice ctx at (while (\c -> c /= Pre.eol) ctx at))
+        shown at =
+            String.left 60 (slice input at (past (\char -> char /= Preprocess.eol) input at))
     in
-    case firstUnreadable ctx (afterMarks ctx start) (definitionEnd ctx start) of
+    case firstUnreadable input (afterMarks input start) (definitionEnd input start) of
         Just at ->
-            numbered at ++ "this is not Nile: " ++ text at
+            numbered at ++ "this is not Nile: " ++ shown at
 
         Nothing ->
-            numbered start ++ "the lines of this definition can each be read, but not together: " ++ text start
+            numbered start ++ "the lines of this definition can each be read, but not together: " ++ shown start
 
 
 {-| The line of the source a place in the text is on. Every logical line
 ends in one end of line mark, so the marks before a place count the logical
 lines before it.
 -}
-lineAt : Ctx -> Int -> Int
-lineAt ctx at =
+lineAt : Input -> Int -> Int
+lineAt input at =
     let
         linesBefore =
-            List.length (List.filter (\c -> c == Pre.eol) (Array.toList (Array.slice 0 at ctx.src)))
+            Array.slice 0 at input.text
+                |> Array.filter (\char -> char == Preprocess.eol)
+                |> Array.length
     in
-    Maybe.withDefault 0 (List.head (List.drop linesBefore ctx.lineStarts))
+    Maybe.withDefault 0 (List.head (List.drop linesBefore input.lineStarts))
 
 
 {-| Where the definition that starts here ends: at the next line that
 starts at the margin, which is where no block is open.
 -}
-definitionEnd : Ctx -> Int -> Int
-definitionEnd ctx start =
-    let
-        walk at depth =
-            case Array.get at ctx.src of
-                Nothing ->
-                    at
-
-                Just c ->
-                    if c == Pre.indent then
-                        walk (at + 1) (depth + 1)
-
-                    else if c == Pre.dedent then
-                        walk (at + 1) (depth - 1)
-
-                    else if c == Pre.eol && depth == 0 && Array.get (at + 1) ctx.src /= Just Pre.indent then
-                        at + 1
-
-                    else
-                        walk (at + 1) depth
-    in
-    walk start 0
+definitionEnd : Input -> Int -> Int
+definitionEnd input start =
+    nextAtMargin input start 0
 
 
-afterMarks : Ctx -> Int -> Int
-afterMarks ctx at =
-    case Array.get at ctx.src of
-        Just c ->
-            if c == Pre.indent || c == Pre.dedent then
-                afterMarks ctx (at + 1)
-
-            else
-                at
-
+{-| The start of the next line at the margin, from a place where so many
+blocks are open.
+-}
+nextAtMargin : Input -> Int -> Int -> Int
+nextAtMargin input at open =
+    case Array.get at input.text of
         Nothing ->
             at
+
+        Just char ->
+            if char == Preprocess.indent then
+                nextAtMargin input (at + 1) (open + 1)
+
+            else if char == Preprocess.dedent then
+                nextAtMargin input (at + 1) (open - 1)
+
+            else if char == Preprocess.eol && open == 0 && charAt input (at + 1) /= Preprocess.indent then
+                at + 1
+
+            else
+                nextAtMargin input (at + 1) open
+
+
+afterMarks : Input -> Int -> Int
+afterMarks input at =
+    past (\char -> char == Preprocess.indent || char == Preprocess.dedent) input at
 
 
 {-| The first line from here to there that is no kind of line.
 -}
-firstUnreadable : Ctx -> Int -> Int -> Maybe Int
-firstUnreadable ctx at end =
+firstUnreadable : Input -> Int -> Int -> Maybe Int
+firstUnreadable input at end =
     if at >= end then
         Nothing
 
     else
-        case oneOf aLine ctx at of
+        case oneOf aLine input at of
             Just ( _, next ) ->
-                firstUnreadable ctx (afterMarks ctx next) end
+                firstUnreadable input (afterMarks input next) end
 
             Nothing ->
                 Just at
@@ -1127,19 +1270,15 @@ firstUnreadable ctx at end =
 
 {-| Every kind of line, each read to its end and no further.
 -}
-aLine : List (P ())
+aLine : List (Rule ())
 aLine =
-    let
-        ignored rule =
-            map (\_ -> ()) rule
-    in
     [ ignored typeDef
     , ignored (opDefHeader |> skip eol)
     , ignored processLine
     , ignored forAllLine
-    , ignored (succeed identity |> skip (keyword "if") |> keep expr |> skip eol)
-    , ignored (succeed identity |> skip (keyword "else") |> skip (keyword "if") |> keep expr |> skip eol)
-    , ignored (succeed () |> skip (keyword "else") |> skip eol)
+    , ignored (keyword "if" |> skip expr |> skip eol)
+    , ignored (keyword "else" |> skip (keyword "if") |> skip expr |> skip eol)
+    , ignored (keyword "else" |> skip eol)
     ]
         ++ List.map ignored oneLineStmts
         ++ [ ignored (expr |> skip eol) ]

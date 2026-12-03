@@ -11,70 +11,49 @@ import Nile.Ast as A
 
 
 list : (a -> Value s) -> List a -> Value s
-list f xs =
-    List (List.map f xs)
+list encode items =
+    List (List.map encode items)
 
 
+{-| What may be absent is the missing value when it is.
+-}
 maybe : (a -> Value s) -> Maybe a -> Value s
-maybe f m =
-    Maybe.withDefault Null (Maybe.map f m)
+maybe encode optional =
+    Maybe.withDefault Null (Maybe.map encode optional)
 
 
 module_ : A.Module -> Value s
-module_ decls =
-    node "module" [ ( "decls", list topLevel decls ) ]
+module_ declarations =
+    node "module" [ ( "decls", list topLevel declarations ) ]
 
 
 topLevel : A.TopLevel -> Value s
-topLevel decl =
-    case decl of
-        A.TypeDef name t ->
-            node "typeDef" [ ( "name", Str name ), ( "type", type_ t ) ]
+topLevel declaration =
+    case declaration of
+        A.TypeDef name definition ->
+            node "typeDef" [ ( "name", Str name ), ( "type", type_ definition ) ]
 
-        A.ProcessTypeDef name params t ->
-            node "processTypeDef" [ ( "name", Str name ), ( "params", maybe (list param) params ), ( "type", processType t ) ]
-
-        A.Operator d ->
-            node "opDef"
-                [ ( "fixity"
-                  , Str
-                        (case d.fixity of
-                            A.Infix ->
-                                "infix"
-
-                            A.Prefix ->
-                                "prefix"
-
-                            A.Outfix ->
-                                "outfix"
-                        )
-                  )
-                , ( "op", Str d.op )
-                , ( "closeOp", maybe Str d.closeOp )
-                , ( "params", list (\( name, t ) -> record [ ( "name", Str name ), ( "type", type_ t ) ]) d.params )
-                , ( "resultType", type_ d.resultType )
-                , ( "body", expr d.body )
+        A.ProcessTypeDef name params definition ->
+            node "processTypeDef"
+                [ ( "name", Str name )
+                , ( "params", maybe (list param) params )
+                , ( "type", processType definition )
                 ]
 
-        A.ProcessDef p ->
-            process p
+        A.Operator definition ->
+            operator definition
+
+        A.ProcessDef definition ->
+            process definition
 
 
-process : A.Process -> Value s
-process p =
-    node "process"
-        [ ( "name", Str p.name )
-        , ( "params", maybe (list param) p.params )
-        , ( "type", processType p.type_ )
-        , ( "prologue", list stmt p.prologue )
-        , ( "forAlls", list forAll p.forAlls )
-        , ( "flush", list stmt p.flush )
-        ]
+
+-- TYPES
 
 
 type_ : A.Type -> Value s
-type_ t =
-    case t of
+type_ aType =
+    case aType of
         A.NamedType name ->
             node "namedType" [ ( "name", Str name ) ]
 
@@ -86,13 +65,13 @@ type_ t =
 
 
 param : A.Param -> Value s
-param p =
-    record [ ( "names", list Str p.names ), ( "type", type_ p.type_ ) ]
+param group =
+    record [ ( "names", list Str group.names ), ( "type", type_ group.type_ ) ]
 
 
 processType : A.ProcessType -> Value s
-processType t =
-    case t of
+processType aType =
+    case aType of
         A.StreamType input output ->
             node "streamType" [ ( "input", type_ input ), ( "output", type_ output ) ]
 
@@ -100,62 +79,137 @@ processType t =
             node "namedType" [ ( "name", Str name ) ]
 
 
-forAll : A.ForAll -> Value s
-forAll f =
-    node "forAll"
-        [ ( "pattern", pattern f.pattern )
-        , ( "cons"
-          , case f.cons of
-                A.NoCons ->
-                    Null
 
-                A.ConsPattern p _ ->
-                    pattern p
+-- OPERATORS AND PROCESSES
 
-                A.ConsEnd ->
-                    Str "end"
-          )
-        , ( "consKey"
-          , case f.cons of
-                A.ConsPattern _ key ->
-                    maybe Str key
 
-                _ ->
-                    Null
-          )
-        , ( "scan", maybe (\s -> record [ ( "name", Str s.name ), ( "op", Str s.op ), ( "expr", expr s.expr ), ( "key", Str s.key ) ]) f.scan )
-        , ( "body", list stmt f.body )
+operator : A.OpDef -> Value s
+operator definition =
+    node "opDef"
+        [ ( "fixity", Str (fixity definition.fixity) )
+        , ( "op", Str definition.op )
+        , ( "closeOp", maybe Str definition.closeOp )
+        , ( "params", list operand definition.params )
+        , ( "resultType", type_ definition.resultType )
+        , ( "body", expr definition.body )
         ]
 
 
+fixity : A.Fixity -> String
+fixity placing =
+    case placing of
+        A.Infix ->
+            "infix"
+
+        A.Prefix ->
+            "prefix"
+
+        A.Outfix ->
+            "outfix"
+
+
+operand : A.Operand -> Value s
+operand named =
+    record [ ( "name", Str named.name ), ( "type", type_ named.type_ ) ]
+
+
+process : A.Process -> Value s
+process definition =
+    node "process"
+        [ ( "name", Str definition.name )
+        , ( "params", maybe (list param) definition.params )
+        , ( "type", processType definition.type_ )
+        , ( "prologue", list stmt definition.prologue )
+        , ( "forAlls", list forAll definition.forAlls )
+        , ( "flush", list stmt definition.flush )
+        ]
+
+
+forAll : A.ForAll -> Value s
+forAll arm =
+    node "forAll"
+        [ ( "pattern", pattern arm.pattern )
+        , ( "cons", cons arm.cons )
+        , ( "consKey", consKey arm.cons )
+        , ( "scan", maybe scan arm.scan )
+        , ( "body", list stmt arm.body )
+        ]
+
+
+{-| What a ∀ takes along with its item: nothing, the pattern for the item
+after it, or "end" where it asks for the last item (`∷ ∅`).
+-}
+cons : A.Cons -> Value s
+cons taken =
+    case taken of
+        A.NoCons ->
+            Null
+
+        A.ConsPattern next _ ->
+            pattern next
+
+        A.ConsEnd ->
+            Str "end"
+
+
+{-| The key of `∷ next by @key`, where there is one.
+-}
+consKey : A.Cons -> Value s
+consKey taken =
+    case taken of
+        A.ConsPattern _ key ->
+            maybe Str key
+
+        _ ->
+            Null
+
+
+scan : A.Scan -> Value s
+scan running =
+    record
+        [ ( "name", Str running.name )
+        , ( "op", Str running.op )
+        , ( "expr", expr running.expr )
+        , ( "key", Str running.key )
+        ]
+
+
+
+-- STATEMENTS
+
+
 stmt : A.Stmt -> Value s
-stmt st =
-    case st of
-        A.Out exprs ->
-            node "out" [ ( "exprs", list expr exprs ) ]
+stmt statement =
+    case statement of
+        A.Out values ->
+            node "out" [ ( "exprs", list expr values ) ]
 
-        A.In exprs ->
-            node "in" [ ( "exprs", list expr exprs ) ]
+        A.In values ->
+            node "in" [ ( "exprs", list expr values ) ]
 
-        A.If cond then_ else_ ->
-            node "if" [ ( "cond", expr cond ), ( "then", list stmt then_ ), ( "else", maybe (list stmt) else_ ) ]
+        A.If condition whenTrue whenFalse ->
+            node "if"
+                [ ( "cond", expr condition )
+                , ( "then", list stmt whenTrue )
+                , ( "else", maybe (list stmt) whenFalse )
+                ]
 
         A.Forward pipeline ->
             node "forward" [ ( "pipeline", list pipelineElem pipeline ) ]
 
-        A.Decl name t value ->
-            node "decl" [ ( "name", Str name ), ( "type", maybe type_ t ), ( "value", expr value ) ]
+        A.Decl name declared value ->
+            node "decl" [ ( "name", Str name ), ( "type", maybe type_ declared ), ( "value", expr value ) ]
 
         A.Assign name value ->
             node "assign" [ ( "name", Str name ), ( "value", expr value ) ]
 
-        A.PatAssign p value ->
-            node "patAssign" [ ( "pattern", pattern p ), ( "value", expr value ) ]
+        A.PatAssign names value ->
+            node "patAssign" [ ( "pattern", pattern names ), ( "value", expr value ) ]
 
 
 pattern : A.Pattern -> Value s
-pattern p =
-    case p of
+pattern aPattern =
+    case aPattern of
         A.VarPat name ->
             node "varPat" [ ( "name", Str name ) ]
 
@@ -166,17 +220,21 @@ pattern p =
             node "tuplePat" [ ( "elements", list pattern elements ) ]
 
 
+
+-- PIPELINES
+
+
 pipelineElem : A.PipelineElem -> Value s
-pipelineElem e =
-    case e of
+pipelineElem element =
+    case element of
         A.GroupBy keys stable ->
             node "groupBy" [ ( "keys", list Str keys ), ( "stable", Bool stable ) ]
 
         A.ReduceBy keys fields ->
-            node "reduceBy" [ ( "keys", list Str keys ), ( "fields", list (\( name, op ) -> record [ ( "name", Str name ), ( "op", Str op ) ]) fields ) ]
+            node "reduceBy" [ ( "keys", list Str keys ), ( "fields", list reduction fields ) ]
 
-        A.StageApp name args ->
-            node "stageApp" [ ( "name", Str name ), ( "args", list stageArg args ) ]
+        A.StageApp name arguments ->
+            node "stageApp" [ ( "name", Str name ), ( "args", list stageArg arguments ) ]
 
         A.StageRef name ->
             node "stageRef" [ ( "name", Str name ) ]
@@ -185,22 +243,31 @@ pipelineElem e =
             node "identityPipeline" []
 
 
-stageArg : A.StageArg -> Value s
-stageArg arg =
-    case arg of
-        A.ArgExpr e ->
-            expr e
+reduction : A.Reduction -> Value s
+reduction field =
+    record [ ( "name", Str field.name ), ( "op", Str field.op ) ]
 
-        A.ArgStage e ->
-            pipelineElem e
+
+stageArg : A.StageArg -> Value s
+stageArg argument =
+    case argument of
+        A.ArgExpr value ->
+            expr value
+
+        A.ArgStage stage ->
+            pipelineElem stage
 
         A.ArgPipeline elements ->
             node "pipelineArg" [ ( "elements", list pipelineElem elements ) ]
 
 
+
+-- EXPRESSIONS
+
+
 expr : A.Expr -> Value s
-expr e =
-    case e of
+expr expression =
+    case expression of
         A.Num value ->
             node "num" [ ( "value", Num value ) ]
 
@@ -210,11 +277,11 @@ expr e =
         A.BinOp op left right ->
             node "binOp" [ ( "op", Str op ), ( "left", expr left ), ( "right", expr right ) ]
 
-        A.UnOp op operand ->
-            node "unOp" [ ( "op", Str op ), ( "operand", expr operand ) ]
+        A.UnOp op argument ->
+            node "unOp" [ ( "op", Str op ), ( "operand", expr argument ) ]
 
         A.Cond cases otherwise ->
-            node "cond" [ ( "cases", list (\( value, cond ) -> record [ ( "value", expr value ), ( "cond", expr cond ) ]) cases ), ( "otherwise", expr otherwise ) ]
+            node "cond" [ ( "cases", list case_ cases ), ( "otherwise", expr otherwise ) ]
 
         A.Tuple elements ->
             node "tuple" [ ( "elements", list expr elements ) ]
@@ -222,8 +289,13 @@ expr e =
         A.Field object field ->
             node "field" [ ( "object", expr object ), ( "field", Str field ) ]
 
-        A.Typed inner t ->
-            node "typed" [ ( "expr", expr inner ), ( "type", type_ t ) ]
+        A.Typed value asType ->
+            node "typed" [ ( "expr", expr value ), ( "type", type_ asType ) ]
 
         A.Offset field ->
             node "offset" [ ( "field", Str field ) ]
+
+
+case_ : A.Case -> Value s
+case_ { value, condition } =
+    record [ ( "value", expr value ), ( "cond", expr condition ) ]

@@ -21,7 +21,7 @@ state and gives an answer and the state after, or the reason there is none.
 
 import Dict exposing (Dict)
 import Mooi.Parse
-import Mooi.Syntax exposing (Clause, Expr(..), FieldInit(..), Lit(..), Pat(..))
+import Mooi.Syntax exposing (Binding, Clause, Expr(..), FieldInit(..), Lit(..), Pat(..))
 
 
 type Value s
@@ -77,91 +77,90 @@ type alias Program s =
 
 
 succeed : a -> M s a
-succeed a st =
-    Ok ( a, st )
+succeed value state =
+    Ok ( value, state )
 
 
 refuse : String -> M s a
-refuse msg _ =
-    Err (Refused msg)
+refuse message _ =
+    Err (Refused message)
 
 
 broken : String -> M s a
-broken msg _ =
-    Err (Broken ("mooi: " ++ msg))
+broken message _ =
+    Err (Broken ("mooi: " ++ message))
 
 
 andThen : (a -> M s b) -> M s a -> M s b
-andThen next first st =
-    case first st of
-        Ok ( a, st1 ) ->
-            next a st1
+andThen next first state =
+    case first state of
+        Ok ( value, after ) ->
+            next value after
 
-        Err e ->
-            Err e
+        Err why ->
+            Err why
 
 
 map : (a -> b) -> M s a -> M s b
-map f first st =
-    case first st of
-        Ok ( a, st1 ) ->
-            Ok ( f a, st1 )
+map function first state =
+    case first state of
+        Ok ( value, after ) ->
+            Ok ( function value, after )
 
-        Err e ->
-            Err e
+        Err why ->
+            Err why
 
 
 {-| Each in turn, first to last, keeping the answers.
 -}
 traverse : (a -> M s b) -> List a -> M s (List b)
-traverse f list st =
-    traverseHelp f list [] st
+traverse step items state =
+    traverseHelp step items [] state
 
 
 traverseHelp : (a -> M s b) -> List a -> List b -> M s (List b)
-traverseHelp f list done st =
-    case list of
+traverseHelp step items done state =
+    case items of
         [] ->
-            Ok ( List.reverse done, st )
+            Ok ( List.reverse done, state )
 
-        x :: rest ->
-            case f x st of
-                Ok ( y, st1 ) ->
-                    traverseHelp f rest (y :: done) st1
+        item :: rest ->
+            case step item state of
+                Ok ( answer, after ) ->
+                    traverseHelp step rest (answer :: done) after
 
-                Err e ->
-                    Err e
+                Err why ->
+                    Err why
 
 
 each : (a -> M s b) -> List a -> M s ()
-each f list st =
-    case list of
+each step items state =
+    case items of
         [] ->
-            Ok ( (), st )
+            Ok ( (), state )
 
-        x :: rest ->
-            case f x st of
-                Ok ( _, st1 ) ->
-                    each f rest st1
+        item :: rest ->
+            case step item state of
+                Ok ( _, after ) ->
+                    each step rest after
 
-                Err e ->
-                    Err e
+                Err why ->
+                    Err why
 
 
 fold : (b -> a -> M s b) -> b -> List a -> M s b
-fold f acc list st =
-    case list of
+fold step soFar items state =
+    case items of
         [] ->
-            Ok ( acc, st )
+            Ok ( soFar, state )
 
-        x :: rest ->
-            case f acc x st of
-                Ok ( next, st1 ) ->
-                    fold f next rest st1
+        item :: rest ->
+            case step soFar item state of
+                Ok ( next, after ) ->
+                    fold step next rest after
 
-                Err e ->
-                    Err e
-
+                Err why ->
+                    Err why
 
 
 -- VALUES
@@ -174,33 +173,40 @@ they were made, which this one cannot; the equations compare only names,
 numbers and the missing value).
 -}
 same : Value s -> Value s -> Bool
-same a b =
-    case ( a, b ) of
+same left right =
+    case ( left, right ) of
         ( Null, Null ) ->
             True
 
-        ( Bool x, Bool y ) ->
-            x == y
+        ( Bool this, Bool that ) ->
+            this == that
 
-        ( Num x, Num y ) ->
-            x == y
+        ( Num this, Num that ) ->
+            this == that
 
-        ( Str x, Str y ) ->
-            x == y
+        ( Str this, Str that ) ->
+            this == that
 
-        ( List xs, List ys ) ->
-            List.length xs == List.length ys && List.all identity (List.map2 same xs ys)
+        ( List these, List those ) ->
+            allSame these those
 
-        ( Rec x, Rec y ) ->
-            Dict.keys x == Dict.keys y && List.all identity (List.map2 same (Dict.values x) (Dict.values y))
+        ( Rec these, Rec those ) ->
+            Dict.keys these == Dict.keys those && allSame (Dict.values these) (Dict.values those)
 
         _ ->
             False
 
 
+{-| Whether two lists are as long as each other and the same, item for item.
+-}
+allSame : List (Value s) -> List (Value s) -> Bool
+allSame these those =
+    List.length these == List.length those && List.all identity (List.map2 same these those)
+
+
 isNull : Value s -> Bool
-isNull v =
-    case v of
+isNull value =
+    case value of
         Null ->
             True
 
@@ -209,19 +215,19 @@ isNull v =
 
 
 truthy : Value s -> Bool
-truthy v =
-    case v of
+truthy value =
+    case value of
         Null ->
             False
 
-        Bool b ->
-            b
+        Bool truth ->
+            truth
 
-        Num n ->
-            not (n == 0 || isNaN n)
+        Num number ->
+            not (number == 0 || isNaN number)
 
-        Str s ->
-            s /= ""
+        Str text ->
+            text /= ""
 
         _ ->
             True
@@ -230,36 +236,25 @@ truthy v =
 {-| A value as text, as the host's language writes one.
 -}
 toStr : Value s -> String
-toStr v =
-    case v of
+toStr value =
+    case value of
         Null ->
             "null"
 
-        Bool b ->
-            if b then
-                "true"
+        Bool True ->
+            "true"
 
-            else
-                "false"
+        Bool False ->
+            "false"
 
-        Num n ->
-            String.fromFloat n
+        Num number ->
+            String.fromFloat number
 
-        Str s ->
-            s
+        Str text ->
+            text
 
-        List xs ->
-            String.join ","
-                (List.map
-                    (\x ->
-                        if isNull x then
-                            ""
-
-                        else
-                            toStr x
-                    )
-                    xs
-                )
+        List items ->
+            String.join "," (List.map itemToStr items)
 
         Rec _ ->
             "{…}"
@@ -268,12 +263,24 @@ toStr v =
             "a function"
 
 
+{-| An item of a list as text. The host's language writes nothing for one
+that is missing, where by itself it writes "null".
+-}
+itemToStr : Value s -> String
+itemToStr item =
+    if isNull item then
+        ""
+
+    else
+        toStr item
+
+
 {-| What kind of node a value is, if it is one: a node is a record with a
 `kind`.
 -}
 tagOf : Value s -> Maybe String
-tagOf v =
-    case v of
+tagOf value =
+    case value of
         Rec fields ->
             kindOf fields
 
@@ -298,42 +305,41 @@ and records are plain data and go as they are. A function belongs to the
 host it was made for, and goes as the missing value.
 -}
 plain : Value a -> Value b
-plain v =
-    case v of
+plain value =
+    case value of
         Null ->
             Null
 
-        Bool b ->
-            Bool b
+        Bool truth ->
+            Bool truth
 
-        Num n ->
-            Num n
+        Num number ->
+            Num number
 
-        Str s ->
-            Str s
+        Str text ->
+            Str text
 
-        List xs ->
-            List (List.map plain xs)
+        List items ->
+            List (List.map plain items)
 
         Rec fields ->
-            Rec (Dict.map (\_ x -> plain x) fields)
+            Rec (Dict.map (\_ inner -> plain inner) fields)
 
         Fn _ ->
             Null
 
 
 describe : Value s -> String
-describe v =
-    case v of
+describe value =
+    case value of
         Rec _ ->
-            Maybe.withDefault "{…}" (tagOf v)
+            Maybe.withDefault "{…}" (tagOf value)
 
-        List xs ->
-            "[" ++ String.fromInt (List.length xs) ++ "]"
+        List items ->
+            "[" ++ String.fromInt (List.length items) ++ "]"
 
         _ ->
-            toStr v
-
+            toStr value
 
 
 -- FUNCTIONS
@@ -344,24 +350,24 @@ back a function of the arguments still owed; a function of no arguments (a
 cell's `get`) is called by applying it to anything.
 -}
 apply : Value s -> Value s -> M s (Value s)
-apply f x =
-    case f of
+apply applied argument =
+    case applied of
         Fn function ->
             if List.length function.given + 1 >= function.arity then
-                function.withAll (List.reverse (x :: function.given))
+                function.withAll (List.reverse (argument :: function.given))
 
             else
                 -- written out whole: a record update copies field by field, and
                 -- every call with two arguments or more comes through here
-                succeed (Fn { arity = function.arity, given = x :: function.given, withAll = function.withAll })
+                succeed (Fn { arity = function.arity, given = argument :: function.given, withAll = function.withAll })
 
         _ ->
-            broken ("applying a non-function (" ++ describe f ++ ")")
+            broken ("applying a non-function (" ++ describe applied ++ ")")
 
 
 call : Value s -> List (Value s) -> M s (Value s)
-call f args =
-    fold apply f args
+call function arguments =
+    fold apply function arguments
 
 
 {-| A function of so many arguments, given none of them yet.
@@ -379,12 +385,12 @@ fn0 answer =
 
 
 fn1 : (Value s -> M s (Value s)) -> Value s
-fn1 f =
+fn1 function =
     curried 1
-        (\args ->
-            case args of
-                a :: _ ->
-                    f a
+        (\arguments ->
+            case arguments of
+                first :: _ ->
+                    function first
 
                 _ ->
                     broken "a function was given no argument"
@@ -392,12 +398,12 @@ fn1 f =
 
 
 fn2 : (Value s -> Value s -> M s (Value s)) -> Value s
-fn2 f =
+fn2 function =
     curried 2
-        (\args ->
-            case args of
-                a :: b :: _ ->
-                    f a b
+        (\arguments ->
+            case arguments of
+                first :: second :: _ ->
+                    function first second
 
                 _ ->
                     broken "a function of two was given fewer"
@@ -405,12 +411,12 @@ fn2 f =
 
 
 fn3 : (Value s -> Value s -> Value s -> M s (Value s)) -> Value s
-fn3 f =
+fn3 function =
     curried 3
-        (\args ->
-            case args of
-                a :: b :: c :: _ ->
-                    f a b c
+        (\arguments ->
+            case arguments of
+                first :: second :: third :: _ ->
+                    function first second third
 
                 _ ->
                     broken "a function of three was given fewer"
@@ -418,18 +424,18 @@ fn3 f =
 
 
 pure1 : (Value s -> Value s) -> Value s
-pure1 f =
-    fn1 (\a -> succeed (f a))
+pure1 function =
+    fn1 (\first -> succeed (function first))
 
 
 pure2 : (Value s -> Value s -> Value s) -> Value s
-pure2 f =
-    fn2 (\a b -> succeed (f a b))
+pure2 function =
+    fn2 (\first second -> succeed (function first second))
 
 
 pure3 : (Value s -> Value s -> Value s -> Value s) -> Value s
-pure3 f =
-    fn3 (\a b c -> succeed (f a b c))
+pure3 function =
+    fn3 (\first second third -> succeed (function first second third))
 
 
 
@@ -443,15 +449,8 @@ load : String -> Dict String (Value s) -> Result String (Program s)
 load source host =
     Mooi.Parse.parse source
         |> Result.map clausesByName
-        |> Result.andThen
-            (\clauses ->
-                case Dict.keys (Dict.filter (\_ ofOneName -> uneven ofOneName) clauses) of
-                    name :: _ ->
-                        Err ("mooi: clauses of '" ++ name ++ "' differ in arity")
-
-                    [] ->
-                        Ok { clauses = clauses, host = host }
-            )
+        |> Result.andThen evenArity
+        |> Result.map (\clauses -> { clauses = clauses, host = host })
 
 
 {-| Every clause of each name, in the order written: a name's clauses need
@@ -459,10 +458,28 @@ not stand together in the text.
 -}
 clausesByName : List Mooi.Parse.Definition -> Dict String (List Clause)
 clausesByName definitions =
-    List.foldl
-        (\definition -> Dict.update definition.name (\earlier -> Just (Maybe.withDefault [] earlier ++ definition.clauses)))
-        Dict.empty
-        definitions
+    List.foldl withClauses Dict.empty definitions
+
+
+withClauses : Mooi.Parse.Definition -> Dict String (List Clause) -> Dict String (List Clause)
+withClauses definition clauses =
+    let
+        earlier =
+            Maybe.withDefault [] (Dict.get definition.name clauses)
+    in
+    Dict.insert definition.name (earlier ++ definition.clauses) clauses
+
+
+{-| The clauses, if those of each name all take as many arguments.
+-}
+evenArity : Dict String (List Clause) -> Result String (Dict String (List Clause))
+evenArity clauses =
+    case Dict.keys (Dict.filter (\_ ofOneName -> uneven ofOneName) clauses) of
+        name :: _ ->
+            Err ("mooi: clauses of '" ++ name ++ "' differ in arity")
+
+        [] ->
+            Ok clauses
 
 
 uneven : List Clause -> Bool
@@ -495,8 +512,8 @@ global program name =
 
         Nothing ->
             case Dict.get name program.host of
-                Just v ->
-                    succeed v
+                Just supplied ->
+                    succeed supplied
 
                 Nothing ->
                     broken ("unbound '" ++ name ++ "'")
@@ -506,28 +523,28 @@ global program name =
 use.
 -}
 constant : Program s -> String -> List Clause -> M s (Value s)
-constant program name clauses st =
-    case Dict.get name st.once of
-        Just v ->
-            Ok ( v, st )
+constant program name clauses state =
+    case Dict.get name state.once of
+        Just computed ->
+            Ok ( computed, state )
 
         Nothing ->
-            tryClauses program name clauses [] st
-                |> Result.map (\( v, st1 ) -> ( v, { st1 | once = Dict.insert name v st1.once } ))
+            tryClauses program name clauses [] state
+                |> Result.map (\( value, after ) -> ( value, { after | once = Dict.insert name value after.once } ))
 
 
 {-| The first clause whose patterns fit the arguments and whose guard holds.
 -}
 tryClauses : Program s -> String -> List Clause -> List (Value s) -> M s (Value s)
-tryClauses program name clauses args =
+tryClauses program name clauses arguments =
     case clauses of
         [] ->
-            broken ("no clause of '" ++ name ++ "' matches (" ++ String.join ", " (List.map describe args) ++ ")")
+            broken ("no clause of '" ++ name ++ "' matches (" ++ String.join ", " (List.map describe arguments) ++ ")")
 
         clause :: rest ->
-            case ( matchAll clause.pats args Dict.empty, clause.guard ) of
+            case ( matchAll clause.pats arguments Dict.empty, clause.guard ) of
                 ( Nothing, _ ) ->
-                    tryClauses program name rest args
+                    tryClauses program name rest arguments
 
                 ( Just env, Nothing ) ->
                     eval program env clause.body
@@ -540,7 +557,7 @@ tryClauses program name clauses args =
                                     eval program env clause.body
 
                                 else
-                                    tryClauses program name rest args
+                                    tryClauses program name rest arguments
                             )
 
 
@@ -552,74 +569,111 @@ type alias Env s =
     Dict String (Value s)
 
 
+{-| Patterns against values, one for one. Where the values run out, the
+patterns left are matched against the missing value.
+-}
 matchAll : List Pat -> List (Value s) -> Env s -> Maybe (Env s)
 matchAll pats values env =
     case ( pats, values ) of
         ( [], _ ) ->
             Just env
 
-        ( p :: ps, v :: vs ) ->
-            match p v env |> Maybe.andThen (matchAll ps vs)
+        ( pat :: laterPats, value :: laterValues ) ->
+            match pat value env |> Maybe.andThen (matchAll laterPats laterValues)
 
-        ( p :: ps, [] ) ->
-            match p Null env |> Maybe.andThen (matchAll ps [])
+        ( pat :: laterPats, [] ) ->
+            match pat Null env |> Maybe.andThen (matchAll laterPats [])
 
 
+{-| The environment with what a pattern names in a value added, if the
+value is of the pattern's shape.
+-}
 match : Pat -> Value s -> Env s -> Maybe (Env s)
-match pat v env =
+match pat value env =
     case pat of
         PWild ->
             Just env
 
         PVar name ->
-            Just (Dict.insert name v env)
+            Just (Dict.insert name value env)
 
         PAs name inner ->
-            match inner v (Dict.insert name v env)
+            match inner value (Dict.insert name value env)
 
         PLit lit ->
-            if same v (literal lit) then
+            if same value (literal lit) then
                 Just env
 
             else
                 Nothing
 
-        PNode name fields ->
-            case v of
-                Rec has ->
-                    if isKind name has then
-                        List.foldl (\( f, sub ) so -> so |> Maybe.andThen (match sub (Maybe.withDefault Null (Dict.get f has)))) (Just env) fields
-
-                    else
-                        Nothing
+        PNode kind fieldPats ->
+            case value of
+                Rec fields ->
+                    matchNode kind fieldPats fields env
 
                 _ ->
                     Nothing
 
-        PList items rest ->
-            case v of
-                List values ->
-                    let
-                        n =
-                            List.length items
-                    in
-                    case rest of
-                        Nothing ->
-                            if List.length values == n then
-                                matchAll items values env
-
-                            else
-                                Nothing
-
-                        Just name ->
-                            if List.length values >= n then
-                                matchAll items (List.take n values) env |> Maybe.map (Dict.insert name (List (List.drop n values)))
-
-                            else
-                                Nothing
+        PList itemPats rest ->
+            case value of
+                List items ->
+                    matchList itemPats rest items env
 
                 _ ->
                     Nothing
+
+
+{-| A node's pattern fits a record of its kind, each of whose named fields
+fits the pattern given for it.
+-}
+matchNode : String -> List ( String, Pat ) -> Dict String (Value s) -> Env s -> Maybe (Env s)
+matchNode kind fieldPats fields env =
+    if isKind kind fields then
+        matchFields fieldPats fields env
+
+    else
+        Nothing
+
+
+{-| A field the record does not have is matched as the missing value.
+-}
+matchFields : List ( String, Pat ) -> Dict String (Value s) -> Env s -> Maybe (Env s)
+matchFields fieldPats fields env =
+    case fieldPats of
+        [] ->
+            Just env
+
+        ( name, pat ) :: later ->
+            match pat (Maybe.withDefault Null (Dict.get name fields)) env
+                |> Maybe.andThen (matchFields later fields)
+
+
+{-| A list's pattern fits a list of as many items as it has patterns, each
+fitting its own. If it names the rest (`[first, ...others]`), the list may
+be longer, and what is left over is bound to that name.
+-}
+matchList : List Pat -> Maybe String -> List (Value s) -> Env s -> Maybe (Env s)
+matchList itemPats rest items env =
+    let
+        wanted =
+            List.length itemPats
+    in
+    case rest of
+        Nothing ->
+            if List.length items == wanted then
+                matchAll itemPats items env
+
+            else
+                Nothing
+
+        Just name ->
+            if List.length items >= wanted then
+                matchAll itemPats items env
+                    |> Maybe.map (Dict.insert name (List (List.drop wanted items)))
+
+            else
+                Nothing
 
 
 {-| Whether a record is a node of this kind. Every equation tried asks it
@@ -642,14 +696,14 @@ literal lit =
         LNull ->
             Null
 
-        LBool b ->
-            Bool b
+        LBool truth ->
+            Bool truth
 
-        LNum n ->
-            Num n
+        LNum number ->
+            Num number
 
-        LStr s ->
-            Str s
+        LStr text ->
+            Str text
 
 
 
@@ -664,8 +718,8 @@ eval program env expr =
 
         Var name ->
             case Dict.get name env of
-                Just v ->
-                    succeed v
+                Just bound ->
+                    succeed bound
 
                 Nothing ->
                     global program name
@@ -681,7 +735,7 @@ eval program env expr =
 
         App function argument ->
             eval program env function
-                |> andThen (\f -> eval program env argument |> andThen (apply f))
+                |> andThen (\applied -> eval program env argument |> andThen (apply applied))
 
         If condition whenTrue whenFalse ->
             eval program env condition
@@ -703,18 +757,7 @@ eval program env expr =
 
         Bin op left right ->
             eval program env left
-                |> andThen
-                    (\leftSide ->
-                        case afterLeft op leftSide of
-                            LeftIsTheAnswer ->
-                                succeed leftSide
-
-                            RightIsTheAnswer ->
-                                eval program env right
-
-                            BothAreNeeded ->
-                                eval program env right |> andThen (strict op leftSide)
-                    )
+                |> andThen (\leftSide -> applyOperator program env op leftSide right)
 
 
 {-| A field of a record. What is not a record has no fields, and to ask one
@@ -751,16 +794,16 @@ ofKind kind =
 withField : Program s -> Env s -> Dict String (Value s) -> FieldInit -> M s (Dict String (Value s))
 withField program env fields init =
     case init of
-        Named name x ->
-            eval program env x |> map (\v -> Dict.insert name v fields)
+        Named name expr ->
+            eval program env expr |> map (\value -> Dict.insert name value fields)
 
-        Spread x ->
-            eval program env x |> map (\v -> Dict.union (fieldsOf v) fields)
+        Spread expr ->
+            eval program env expr |> map (\other -> Dict.union (fieldsOf other) fields)
 
 
 fieldsOf : Value s -> Dict String (Value s)
-fieldsOf v =
-    case v of
+fieldsOf value =
+    case value of
         Rec fields ->
             fields
 
@@ -771,12 +814,12 @@ fieldsOf v =
 {-| The environment with one binding of a `let` added: each sees those
 before it.
 -}
-bind : Program s -> Env s -> ( Pat, Expr ) -> M s (Env s)
-bind program env ( pat, x ) =
-    eval program env x
+bind : Program s -> Env s -> Binding -> M s (Env s)
+bind program env binding =
+    eval program env binding.value
         |> andThen
-            (\v ->
-                case match pat v env of
+            (\value ->
+                case match binding.pat value env of
                     Just bound ->
                         succeed bound
 
@@ -788,13 +831,29 @@ bind program env ( pat, x ) =
 {-| What a lambda does with its arguments: its body, where it was written.
 -}
 closure : Program s -> Env s -> List Pat -> Expr -> List (Value s) -> M s (Value s)
-closure program env pats body args =
-    case matchAll pats args env of
+closure program env pats body arguments =
+    case matchAll pats arguments env of
         Just inner ->
             eval program inner body
 
         Nothing ->
             broken "lambda pattern did not match"
+
+
+{-| An operator's answer, its left side known. The right side is evaluated
+only if the answer needs it.
+-}
+applyOperator : Program s -> Env s -> String -> Value s -> Expr -> M s (Value s)
+applyOperator program env op left right =
+    case afterLeft op left of
+        LeftIsTheAnswer ->
+            succeed left
+
+        RightIsTheAnswer ->
+            eval program env right
+
+        BothAreNeeded ->
+            eval program env right |> andThen (strict op left)
 
 
 {-| What is known of an operator's answer once its left side is.
@@ -839,52 +898,58 @@ afterLeft op left =
 {-| The operators that evaluate both sides first.
 -}
 strict : String -> Value s -> Value s -> M s (Value s)
-strict op a b =
-    case ( op, a, b ) of
+strict op left right =
+    case ( op, left, right ) of
         ( "==", _, _ ) ->
-            succeed (Bool (same a b))
+            succeed (Bool (same left right))
 
         ( "!=", _, _ ) ->
-            succeed (Bool (not (same a b)))
+            succeed (Bool (not (same left right)))
 
-        ( "++", Str x, _ ) ->
-            succeed (Str (x ++ toStr b))
+        ( "++", Str text, _ ) ->
+            succeed (Str (text ++ toStr right))
 
-        ( "++", List xs, List ys ) ->
-            succeed (List (xs ++ ys))
+        ( "++", List these, List those ) ->
+            succeed (List (these ++ those))
 
-        ( _, Num x, Num y ) ->
-            case op of
-                "<" ->
-                    succeed (Bool (x < y))
-
-                ">" ->
-                    succeed (Bool (x > y))
-
-                "<=" ->
-                    succeed (Bool (x <= y))
-
-                ">=" ->
-                    succeed (Bool (x >= y))
-
-                "+" ->
-                    succeed (Num (x + y))
-
-                "-" ->
-                    succeed (Num (x - y))
-
-                "*" ->
-                    succeed (Num (x * y))
-
-                "/" ->
-                    succeed (Num (x / y))
-
-                _ ->
-                    broken ("operator " ++ op)
+        ( _, Num this, Num that ) ->
+            onNumbers op this that
 
         _ ->
-            broken ("operator " ++ op ++ " on " ++ describe a ++ " and " ++ describe b)
+            broken ("operator " ++ op ++ " on " ++ describe left ++ " and " ++ describe right)
 
+
+{-| The operators on two numbers.
+-}
+onNumbers : String -> Float -> Float -> M s (Value s)
+onNumbers op left right =
+    case op of
+        "<" ->
+            succeed (Bool (left < right))
+
+        ">" ->
+            succeed (Bool (left > right))
+
+        "<=" ->
+            succeed (Bool (left <= right))
+
+        ">=" ->
+            succeed (Bool (left >= right))
+
+        "+" ->
+            succeed (Num (left + right))
+
+        "-" ->
+            succeed (Num (left - right))
+
+        "*" ->
+            succeed (Num (left * right))
+
+        "/" ->
+            succeed (Num (left / right))
+
+        _ ->
+            broken ("operator " ++ op)
 
 
 -- ASKING

@@ -89,7 +89,7 @@ declareOther declaration declared =
 operator : Declared -> A.OpDef -> Result String OpEntry
 operator declared definition =
     let
-        param ( name, type_ ) =
+        param { name, type_ } =
             shapeOf declared type_ |> Result.map (\shape -> { name = name, shape = shape })
     in
     Result.map2 (\params result -> { params = params, result = result, body = definition.body })

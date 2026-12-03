@@ -10,7 +10,7 @@ them.
 
 import Mooi.Lex as Lex exposing (Token(..))
 import Mooi.Notation
-import Mooi.Syntax exposing (Clause, Expr(..), FieldInit(..), Lit(..), Pat(..))
+import Mooi.Syntax exposing (Binding, Clause, Expr(..), FieldInit(..), Lit(..), Pat(..))
 
 
 {-| A name, and the clauses that one place in the text gives it.
@@ -29,52 +29,91 @@ parse source =
 
 
 
--- THE PARSER: each part takes the tokens and gives what it read and the rest
+-- RULES: each takes the tokens and gives what it read and the tokens after
 
 
-type alias P a =
+type alias Rule a =
     List Token -> Result String ( a, List Token )
 
 
-succeed : a -> P a
-succeed a tokens =
-    Ok ( a, tokens )
+succeed : a -> Rule a
+succeed value tokens =
+    Ok ( value, tokens )
 
 
-map : (a -> b) -> P a -> P b
-map f part tokens =
-    Result.map (Tuple.mapFirst f) (part tokens)
+map : (a -> b) -> Rule a -> Rule b
+map function rule tokens =
+    Result.map (Tuple.mapFirst function) (rule tokens)
 
 
-andThen : (a -> P b) -> P a -> P b
-andThen next part tokens =
-    case part tokens of
-        Ok ( a, rest ) ->
-            next a rest
+andThen : (a -> Rule b) -> Rule a -> Rule b
+andThen next rule tokens =
+    case rule tokens of
+        Ok ( value, rest ) ->
+            next value rest
 
         Err why ->
             Err why
 
 
-keep : P a -> P (a -> b) -> P b
-keep part function =
-    function |> andThen (\f -> map f part)
+keep : Rule a -> Rule (a -> b) -> Rule b
+keep rule function =
+    function |> andThen (\build -> map build rule)
 
 
-skip : P x -> P a -> P a
-skip skipped part =
-    part |> andThen (\a -> map (always a) skipped)
+skip : Rule skipped -> Rule a -> Rule a
+skip skipped rule =
+    rule |> andThen (\value -> map (always value) skipped)
 
 
 {-| This token, or the complaint.
 -}
-expect : Token -> String -> P ()
+expect : Token -> String -> Rule ()
 expect token complaint tokens =
     if List.head tokens == Just token then
         Ok ( (), List.drop 1 tokens )
 
     else
         Err complaint
+
+
+
+-- WORDS
+
+
+{-| What a name is, where a value could stand: one of the three literals
+that are written as words; a keyword, which cannot stand there; or an
+ordinary name, which means what the program says it does.
+-}
+type Word
+    = Literal Lit
+    | Keyword
+    | Ordinary
+
+
+word : String -> Word
+word name =
+    case name of
+        "null" ->
+            Literal LNull
+
+        "true" ->
+            Literal (LBool True)
+
+        "false" ->
+            Literal (LBool False)
+
+        _ ->
+            if List.member name keywords then
+                Keyword
+
+            else
+                Ordinary
+
+
+keywords : List String
+keywords =
+    [ "let", "in", "if", "then", "else" ]
 
 
 
@@ -112,36 +151,15 @@ dropParagraphs tokens =
             tokens
 
 
-keywords : List String
-keywords =
-    [ "let", "in", "if", "then", "else", "null", "true", "false" ]
-
-
-literal : String -> Maybe Lit
-literal name =
-    case name of
-        "null" ->
-            Just LNull
-
-        "true" ->
-            Just (LBool True)
-
-        "false" ->
-            Just (LBool False)
-
-        _ ->
-            Nothing
-
-
-definition : P Definition
+definition : Rule Definition
 definition tokens =
     case tokens of
         (Name name) :: rest ->
-            if List.member name keywords then
-                Err ("mooi: a definition cannot be named '" ++ name ++ "'")
+            if word name == Ordinary then
+                (patterns |> andThen (clauses name) |> map (Definition name)) rest
 
             else
-                (patterns |> andThen (clauses name) |> map (Definition name)) rest
+                Err ("mooi: a definition cannot be named '" ++ name ++ "'")
 
         other :: _ ->
             Err ("mooi: a definition starts with a name, not " ++ Lex.show other)
@@ -153,7 +171,7 @@ definition tokens =
 {-| What comes after a definition's patterns: `= expression`, or
 `| condition = expression` for each condition it sets.
 -}
-clauses : String -> List Pat -> P (List Clause)
+clauses : String -> List Pat -> Rule (List Clause)
 clauses name pats tokens =
     case tokens of
         (Sym "|") :: _ ->
@@ -167,7 +185,7 @@ clauses name pats tokens =
                 tokens
 
 
-guardedClauses : List Pat -> P (List Clause)
+guardedClauses : List Pat -> Rule (List Clause)
 guardedClauses pats tokens =
     case tokens of
         (Sym "|") :: rest ->
@@ -177,7 +195,7 @@ guardedClauses pats tokens =
             Ok ( [], tokens )
 
 
-guardedClause : List Pat -> P Clause
+guardedClause : List Pat -> Rule Clause
 guardedClause pats =
     succeed (\condition body -> { pats = pats, guard = Just condition, body = body })
         |> keep expr
@@ -189,25 +207,41 @@ guardedClause pats =
 -- PATTERNS
 
 
+{-| Whether a pattern could start here. A keyword could not, and `pattern`
+is left to say so.
+-}
 startsPattern : List Token -> Bool
 startsPattern tokens =
     case tokens of
         (Name _) :: _ ->
             True
 
-        (NodeOpen _) :: _ ->
+        first :: _ ->
+            opensEither first
+
+        [] ->
+            False
+
+
+{-| What a pattern and an expression can both start with, names apart: a
+node, a number, a text, a list, or something in parentheses.
+-}
+opensEither : Token -> Bool
+opensEither token =
+    case token of
+        NodeOpen _ ->
             True
 
-        (Number _) :: _ ->
+        Number _ ->
             True
 
-        (Text _) :: _ ->
+        Text _ ->
             True
 
-        (Sym "[") :: _ ->
+        Sym "[" ->
             True
 
-        (Sym "(") :: _ ->
+        Sym "(" ->
             True
 
         _ ->
@@ -216,7 +250,7 @@ startsPattern tokens =
 
 {-| As many patterns as come next.
 -}
-patterns : P (List Pat)
+patterns : Rule (List Pat)
 patterns tokens =
     if startsPattern tokens then
         (succeed (::) |> keep pattern |> keep patterns) tokens
@@ -225,7 +259,7 @@ patterns tokens =
         Ok ( [], tokens )
 
 
-pattern : P Pat
+pattern : Rule Pat
 pattern tokens =
     case tokens of
         (Name name) :: (Sym "@") :: rest ->
@@ -240,21 +274,21 @@ pattern tokens =
         (Name "_") :: rest ->
             Ok ( PWild, rest )
 
-        (Number n) :: rest ->
-            Ok ( PLit (LNum n), rest )
+        (Number number) :: rest ->
+            Ok ( PLit (LNum number), rest )
 
         (Text text) :: rest ->
             Ok ( PLit (LStr text), rest )
 
         (Name name) :: rest ->
-            case ( literal name, List.member name keywords ) of
-                ( Just lit, _ ) ->
+            case word name of
+                Literal lit ->
                     Ok ( PLit lit, rest )
 
-                ( Nothing, True ) ->
+                Keyword ->
                     Err ("mooi: '" ++ name ++ "' where a pattern should be")
 
-                ( Nothing, False ) ->
+                Ordinary ->
                     Ok ( PVar name, rest )
 
         (Sym "(") :: (Sym ")") :: rest ->
@@ -267,7 +301,7 @@ pattern tokens =
             Err "mooi: a pattern should be here"
 
 
-fieldPattern : P ( String, Pat )
+fieldPattern : Rule ( String, Pat )
 fieldPattern tokens =
     case tokens of
         (Name name) :: (Sym ":") :: rest ->
@@ -309,7 +343,7 @@ listPattern tokens done =
 
 {-| Things separated by commas, up to a closing symbol.
 -}
-listOf : P a -> String -> P (List a)
+listOf : Rule a -> String -> Rule (List a)
 listOf item closing tokens =
     if List.head tokens == Just (Sym closing) then
         Ok ( [], List.drop 1 tokens )
@@ -318,7 +352,7 @@ listOf item closing tokens =
         (succeed (::) |> keep item |> keep (listAfterItem item closing)) tokens
 
 
-listAfterItem : P a -> String -> P (List a)
+listAfterItem : Rule a -> String -> Rule (List a)
 listAfterItem item closing tokens =
     case tokens of
         (Sym sign) :: rest ->
@@ -339,7 +373,7 @@ listAfterItem item closing tokens =
 -- EXPRESSIONS
 
 
-expr : P Expr
+expr : Rule Expr
 expr tokens =
     case tokens of
         (Sym "\\") :: rest ->
@@ -355,7 +389,7 @@ expr tokens =
             binary levels tokens
 
 
-lambda : P Expr
+lambda : Rule Expr
 lambda tokens =
     case patterns tokens of
         Ok ( (_ :: _) as pats, (Sym "->") :: rest ) ->
@@ -368,17 +402,15 @@ lambda tokens =
             Err why
 
 
-letIn : P Expr
-letIn tokens =
-    (succeed Let
+letIn : Rule Expr
+letIn =
+    succeed Let
         |> keep bindings
         |> skip (expect (Name "in") "mooi: a let has no 'in'")
         |> keep expr
-    )
-        tokens
 
 
-bindings : P (List ( Pat, Expr ))
+bindings : Rule (List Binding)
 bindings tokens =
     case binding tokens of
         Ok ( first, (Sym ",") :: rest ) ->
@@ -391,26 +423,22 @@ bindings tokens =
             Err why
 
 
-binding : P ( Pat, Expr )
-binding tokens =
-    (succeed Tuple.pair
+binding : Rule Binding
+binding =
+    succeed Binding
         |> keep pattern
         |> skip (expect (Sym "=") "mooi: a binding has no '='")
         |> keep expr
-    )
-        tokens
 
 
-ifThenElse : P Expr
-ifThenElse tokens =
-    (succeed If
+ifThenElse : Rule Expr
+ifThenElse =
+    succeed If
         |> keep expr
         |> skip (expect (Name "then") "mooi: an if has no 'then'")
         |> keep expr
         |> skip (expect (Name "else") "mooi: an if has no 'else'")
         |> keep expr
-    )
-        tokens
 
 
 {-| Operators that bind equally. Most chain, to the left: `a - b - c` is
@@ -439,7 +467,7 @@ levels =
     ]
 
 
-binary : List Level -> P Expr
+binary : List Level -> Rule Expr
 binary tiers tokens =
     case tiers of
         [] ->
@@ -452,7 +480,7 @@ binary tiers tokens =
 {-| What may follow a left side: an operator of the level and its right
 side, and where the level chains, the same again.
 -}
-operations : Level -> List Level -> Expr -> P Expr
+operations : Level -> List Level -> Expr -> Rule Expr
 operations level tighter left tokens =
     case tokens of
         (Sym sign) :: rest ->
@@ -472,7 +500,7 @@ operations level tighter left tokens =
 {-| What comes after an operator: something that binds tighter, or a
 lambda, a `let` or an `if`, which runs on to the end of the expression.
 -}
-operand : List Level -> P Expr
+operand : List Level -> Rule Expr
 operand tighter tokens =
     case tokens of
         (Sym "\\") :: _ ->
@@ -501,38 +529,26 @@ startsAtom : List Token -> Bool
 startsAtom tokens =
     case tokens of
         (Name name) :: _ ->
-            literal name /= Nothing || not (List.member name keywords)
-
-        (NodeOpen _) :: _ ->
-            True
-
-        (Number _) :: _ ->
-            True
-
-        (Text _) :: _ ->
-            True
-
-        (Sym "(") :: _ ->
-            True
-
-        (Sym "[") :: _ ->
-            True
+            word name /= Keyword
 
         (Sym "{") :: _ ->
             True
 
-        _ ->
+        first :: _ ->
+            opensEither first
+
+        [] ->
             False
 
 
-application : P Expr
-application tokens =
-    (postfix |> andThen applied) tokens
+application : Rule Expr
+application =
+    postfix |> andThen applied
 
 
 {-| A function applied to as many arguments as come next.
 -}
-applied : Expr -> P Expr
+applied : Expr -> Rule Expr
 applied function tokens =
     if startsAtom tokens then
         (postfix |> andThen (\argument -> applied (App function argument))) tokens
@@ -541,12 +557,12 @@ applied function tokens =
         Ok ( function, tokens )
 
 
-postfix : P Expr
-postfix tokens =
-    (atom |> andThen fieldsOf) tokens
+postfix : Rule Expr
+postfix =
+    atom |> andThen fieldsOf
 
 
-fieldsOf : Expr -> P Expr
+fieldsOf : Expr -> Rule Expr
 fieldsOf record tokens =
     case tokens of
         (Sym ".") :: (Name name) :: rest ->
@@ -556,7 +572,7 @@ fieldsOf record tokens =
             Ok ( record, tokens )
 
 
-atom : P Expr
+atom : Rule Expr
 atom tokens =
     case tokens of
         (Sym "(") :: (Sym ")") :: rest ->
@@ -575,21 +591,21 @@ atom tokens =
         (Sym "{") :: rest ->
             map (Record Nothing) (listOf fieldInit "}") rest
 
-        (Number n) :: rest ->
-            Ok ( Lit (LNum n), rest )
+        (Number number) :: rest ->
+            Ok ( Lit (LNum number), rest )
 
         (Text text) :: rest ->
             Ok ( Lit (LStr text), rest )
 
         (Name name) :: rest ->
-            case ( literal name, List.member name keywords ) of
-                ( Just lit, _ ) ->
+            case word name of
+                Literal lit ->
                     Ok ( Lit lit, rest )
 
-                ( Nothing, True ) ->
+                Keyword ->
                     Err ("mooi: '" ++ name ++ "' where an expression should be")
 
-                ( Nothing, False ) ->
+                Ordinary ->
                     Ok ( Var name, rest )
 
         other :: _ ->
@@ -599,7 +615,7 @@ atom tokens =
             Err "mooi: an expression is missing"
 
 
-fieldInit : P FieldInit
+fieldInit : Rule FieldInit
 fieldInit tokens =
     case tokens of
         (Sym "...") :: rest ->
