@@ -1,0 +1,226 @@
+-- What a Nile kernel means, as equations.
+--
+-- The equations do not say what a number is, or what it is to emit one.
+-- That is left to a reader, D (the domain), and who reads decides what the
+-- equations are. Read with numbers they are an interpreter: D.num is the
+-- number, D.emit hands a token on. Read with symbols they are the
+-- compiler's front end: D.num is an expression, D.emit writes a statement
+-- down, and what is left written when the equations have run is the
+-- kernel's intermediate code.
+--
+-- From the host:
+--   D     the domain: num, bin, un, select, let, cell, branch, emit, feed,
+--         state, forward
+--   P     the program: its types, its operators, its processes' parameters
+--   prim  a builtin operator, applied to scalars
+--   ρ     an environment is the names in scope and what each is bound to;
+--         the host has empty, bind, bindAll, bound and get for them
+-- and the prelude (lists). Values and shapes (lift, fit, leaves, tree,
+-- tuple, part, destructure, shapeOf, width) are in values.mooi, loaded
+-- with this file.
+--
+-- Read from the top: how Nile is written here, then a kernel, its state,
+-- what one token does, statements, expressions, and last what a name is
+-- bound to.
+
+-- Nile, as these equations write it. On the left a piece of Nile; on the
+-- right the node of the syntax tree that it is. The single letters are
+-- places: n a number, x a name, a b c e expressions, es several of them,
+-- op an operator, T a type, p a pattern, S a process.
+
+⟦ n ⟧                   = num{value: n}
+⟦ x ⟧                   = var{name: x}
+⟦ a op b ⟧              = binOp{op: op, left: a, right: b}
+⟦ op a ⟧                = unOp{op: op, operand: a}
+⟦ { cases, e } ⟧        = cond{cases: cases, otherwise: e}
+⟦ ( es ) ⟧              = tuple{elements: es}
+⟦ e . f ⟧               = field{object: e, field: f}
+⟦ e : T ⟧               = typed{expr: e, type: T}
+
+⟦ x = e ⟧               = decl{name: x, type: null, value: e}
+⟦ x : T = e ⟧           = decl{name: x, type: T, value: e}
+⟦ p = e ⟧               = patAssign{pattern: p, value: e}
+⟦ x' = e ⟧              = assign{name: x, value: e}
+⟦ >> es ⟧               = out{exprs: es}
+⟦ << es ⟧               = in{exprs: es}
+⟦ if c yes else no ⟧    = if{cond: c, then: yes, else: no}
+⟦ ⇒ pipeline ⟧          = forward{pipeline: pipeline}
+
+⟦ (→) ⟧                 = identityPipeline{}
+⟦ S ⟧                   = stageRef{name: S}
+⟦ S ( args ) ⟧          = stageApp{name: S, args: args}
+
+-- A kernel, given the environment it starts in (ρ0: its parameters,
+-- bound). It has state, which its prologue declares; a prologue; a step
+-- for each token; and a flush.
+kernel def ρ0 io =
+  let layout = stateLayout def ρ0
+  in { initial:  concatMap (\slot -> slot.initial) layout
+     , prologue: \_ -> execs io (filter (\statement -> not (isDecl statement)) def.prologue) (phase ρ0 layout)
+     , step:     \token -> step def io (phase ρ0 layout) layout token
+     , flush:    \_ -> execs {...io, flush: true} def.flush (phase ρ0 layout) }
+
+-- The prologue's declarations, in order. Each is a state variable, and
+-- has so many slots, from `base` up, in the kernel's state.
+stateLayout def ρ0 = scanState ρ0 0 (filter isDecl def.prologue)
+scanState ρ base []                      = []
+scanState ρ base [declaration, ...rest]  =
+  let variables = declared declaration (ascribe (expr declaration.value ρ) (declaration.type ?? null))
+  in layoutOf variables base ++ scanState (bindPairs ρ variables) (base + sumWidths variables) rest
+declared ⟦ x : T = e ⟧ value        = [[x, value]]
+declared ⟦ p = e ⟧ value            = destructure p value
+layoutOf [] base                         = []
+layoutOf [[name, value], ...rest] base   =
+  [{name: name, shape: shapeOf value, base: base, initial: leaves value}] ++ layoutOf rest (base + width (shapeOf value))
+sumWidths variables = variables |> map (\[name, value] -> width (shapeOf value)) |> sum
+
+-- Each phase (the prologue, a step, the flush) sees the parameters and the
+-- state as it is *now*. So the environment is made afresh for each: read
+-- with numbers, D.state reads the state there is at that moment.
+phase ρ0 layout = foldl (\ρ slot -> bind ρ slot.name (stateValue slot)) ρ0 layout
+stateValue slot = tree slot.shape (map (\i -> (D.state (slot.base + i)).get ()) (range (width slot.shape)))
+
+-- One token. A kernel with no ∀ passes it through (if the types allow; a
+-- token that does not fit the output is dropped). Otherwise the ∀'s
+-- pattern binds the token's parts. Then every state variable x gets its
+-- update for this token (below), the body runs with x' bound where the
+-- body writes it, and the updates are written back to x's slots.
+step def io ρ layout token
+  | length def.forAlls == 0 = passThrough io token
+  | otherwise =
+      let arm       = head def.forAlls,
+          ρtoken    = bindPairs ρ (destructure arm.pattern token),
+          written   = primedNames arm.body,
+          updates   = compact (map (stateUpdate ρtoken written) layout),
+          ρbody     = foldl bindUpdate ρtoken updates
+      in execs io arm.body ρbody; each writeBack updates
+
+passThrough io token
+  | width io.input == width io.output = D.emit (leaves token)
+  | otherwise                         = ()
+
+-- How this token updates the state variable in `slot`, as cells standing
+-- for x'. If the body writes x', the cells are fresh{}: they start from
+-- the pattern's x' if it bound one (∀ (x', …)) and from x otherwise, and
+-- are bound as x' for the body. If only the pattern gave x' a value, that
+-- value is the update, as constant{} cells, and nothing is bound.
+-- Otherwise there is no update.
+stateUpdate ρ written slot = updateOf ρ written slot (slot.name ++ "'")
+updateOf ρ written slot primed
+  | member primed written = freshUpdate ρ slot primed
+  | bound ρ primed        = constant{slot: slot, cells: map constCell (leaves (lookup ρ primed))}
+  | otherwise             = null
+
+freshUpdate ρ slot primed =
+  let start = leaves (lookup ρ (if bound ρ primed then primed else slot.name))
+  in fresh{slot: slot, cells: mapi (\leaf i -> D.cell (leafName primed i (length start)) leaf) start}
+
+bindUpdate ρ fresh{slot, cells} = bind ρ (slot.name ++ "'") {cells: cells, shape: slot.shape}
+bindUpdate ρ _                  = ρ
+
+writeBack update = eachi (\cell i -> (D.state (update.slot.base + i)).set (cell.get ())) update.cells
+
+-- A statement does something, and gives the environment that follows it.
+exec : Stream → Statement → Environment → Environment
+exec io ⟦ x = e ⟧ ρ               = bind ρ x (share x (expr e ρ))
+exec io ⟦ x : T = e ⟧ ρ           = bind ρ x (share x (ascribe (expr e ρ) T))
+exec io ⟦ p = e ⟧ ρ               = foldl assignOrBind ρ (destructure p (share "#pat" (expr e ρ)))
+exec io ⟦ x' = e ⟧ ρ              = assignTo ρ (x ++ "'") (expr e ρ)
+exec io ⟦ >> es ⟧ ρ               = send D.emit io.output "a '>>' value does not fit the output type" es ρ
+exec io ⟦ << es ⟧ ρ
+  | io.flush  = fail "`<<` is not allowed in a flush body"
+  | otherwise = send D.feed io.input "a '<<' value does not fit the input type" es ρ
+exec io ⟦ if c yes else no ⟧ ρ    = D.branch (scalarOf (expr c ρ)) (\_ -> execs io yes ρ) (\_ -> execs io (no ?? []) ρ); ρ
+exec io ⟦ ⇒ pipeline ⟧ ρ          = D.forward (map (stage ρ) pipeline); ρ
+
+execs io statements ρ = foldl (\ρ statement -> exec io statement ρ) ρ statements
+
+-- `>>` and `<<`: each expression's value, fitted to the stream's shape,
+-- and its leaves emitted or fed back.
+send effect shape message exprs ρ = each (\e -> effect (fitLeaves (expr e ρ) shape message)) exprs; ρ
+
+assignOrBind ρ [name, value]
+  | primed name = assignTo ρ name value
+  | otherwise   = bind ρ name value
+
+-- x' = v writes the cells standing for x'.
+assignTo ρ name value
+  | cellsOf ρ name == null = fail (fmt "'% =' must update a state binding declared before ∀" [name])
+  | otherwise =
+      let target = cellsOf ρ name,
+          given  = fitLeaves value target.shape "a value does not fit the state it updates"
+      in eachi (\leaf i -> (at target.cells i).set leaf) given; ρ
+
+-- A stage of a mid-stream ⇒: its process and its arguments, fitted.
+stage ρ ⟦ (→) ⟧ = null
+stage ρ ⟦ S ⟧   = {name: S, args: []}
+stage ρ ⟦ S ( args ) ⟧
+  | P.params S == null = fail (fmt "⇒ names unknown process %" [S])
+  | otherwise          = {name: S, args: concat (zipWith (argument ρ) args (P.params S))}
+argument ρ arg shape = fitLeaves (expr arg ρ) shape "an argument does not fit its parameter"
+
+-- An expression has a value: a tree with scalars at its leaves.
+expr : Expression → Environment → Value
+expr ⟦ n ⟧ ρ            = scalar (D.num n)
+expr ⟦ x ⟧ ρ            = lookup ρ x
+expr ⟦ a op b ⟧ ρ       = apply op [expr a ρ, expr b ρ]
+expr ⟦ op a ⟧ ρ         = apply op [expr a ρ]
+expr ⟦ { cases, e } ⟧ ρ = foldr (guard ρ) (expr e ρ) cases
+expr ⟦ ( es ) ⟧ ρ       = tuple (map (\e -> expr e ρ) es)
+expr ⟦ e . f ⟧ ρ        = part (expr e ρ) f
+expr ⟦ e : T ⟧ ρ        = fitted (expr e ρ) (P.type T) "cannot ascribe this value to its type"
+
+-- { a if c, rest } is a choice between a and rest by c, lifted like any
+-- operator.
+guard ρ arm rest =
+  let select = \[c, a, b] -> scalar (D.select (bare c) (bare a) (bare b))
+  in lift [R, R, R] select [expr arm.cond ρ, expr arm.value ρ, rest]
+
+-- An operator is a builtin on scalars, or one the program defines: its
+-- body, with its parameters bound to the arguments, the value fitted to
+-- the result type it declares. Either way it is lifted over records.
+apply op args
+  | builtin op      = lift (replicate (length args) R) (\operands -> scalar (prim op (map bare operands))) args
+  | P.op op == null = fail (fmt "unknown operator %" [op])
+  | otherwise       = let defined = P.op op in lift (map (\param -> param.shape) defined.params) (applyDefined op defined) args
+applyDefined op defined args =
+  let ρ = bindAll empty (map (\param -> param.name) defined.params) args
+  in fitted (expr defined.body ρ) defined.result (fmt "'%' does not produce its declared type" [op])
+
+ascribe value null = value
+ascribe value type = fitted value (P.type type) "a value does not fit its declared type"
+
+-- A name is bound to a value, or (x') to the cells standing for one,
+-- which are read afresh each time.
+lookup ρ name = current (must (get ρ name) (fmt "unbound name '%'" [name]))
+current binding
+  | binding.cells != null = tree binding.shape (map (\cell -> cell.get ()) binding.cells)
+  | otherwise             = binding
+cellsOf ρ name = let binding = get ρ name in if binding != null && binding.cells != null then binding else null
+bindPairs ρ pairs = foldl (\ρ [name, value] -> bind ρ name value) ρ pairs
+constCell leaf = {get: \_ -> leaf, set: \_ -> ()}
+
+-- A value worked out once and given a name: each of its leaves a `let`.
+share name value =
+  let its = leaves value
+  in tree (shapeOf value) (mapi (\leaf i -> D.let (leafName name i (length its)) leaf) its)
+leafName name i 1     = name
+leafName name i count = name ++ "#" ++ str i
+
+-- Questions about the syntax.
+scalarOf scalar{expr} = expr
+scalarOf _            = fail "an `if` statement condition must be scalar (use .x/.y to pick a component)"
+
+patternNames varPat{name}       = [name]
+patternNames tuplePat{elements} = concatMap patternNames elements
+patternNames _                  = []
+
+primedNames statements = concatMap primedIn statements
+primedIn ⟦ x' = e ⟧             = [x ++ "'"]
+primedIn ⟦ p = e ⟧              = filter primed (patternNames p)
+primedIn ⟦ if c yes else no ⟧   = primedNames yes ++ primedNames (no ?? [])
+primedIn _                      = []
+
+isDecl ⟦ x : T = e ⟧ = true
+isDecl ⟦ p = e ⟧     = true
+isDecl _             = false
