@@ -95,6 +95,38 @@ between (low : Number) (high : Number) : Sum → Text
     expect(refusal('scaled (by : Number) : Number\n  n = n * by\n')).toThrow(/the heading of 'scaled' says it takes 1, and its clauses take 2/);
   });
 
+  it('refuses a table with no equation for one of the ways of writing its kind', () => {
+    const table = `${LEGEND}
+size : Sum → Number
+  ⟦ n ⟧ = 1
+  ⟦ x ⟧ = 1
+`;
+    expect(refusal(table)).toThrow(/'size' has no equation for ⟦ a \+ b ⟧/);
+    expect(refusal(`${LEGEND}left : Number → Sum → Sum\n  n ⟦ a + b ⟧ = a\n  n ⟦ x ⟧ = ⟦ x ⟧\n`)).toThrow(/'left' has no equation for ⟦ n ⟧/);
+  });
+
+  it('takes an equation that fits anything, or anything written one way, as covering it', () => {
+    const source = `${LEGEND}
+isSum : Sum → Text
+  ⟦ a + b ⟧ = "a sum"
+  _         = "not a sum"
+
+kind : Sum → Text
+  num{value} = "a number"
+  x{}        = "x"
+  add{}      = "a sum"
+
+depth : Tree → Number
+  ⟦ a + b ⟧ = 1 + depth a
+  _         = 0
+`;
+    expect(answers(source, [['isSum', [x]], ['kind', [add(x, x)]], ['depth', [add(add(x, x), x)]]])).toEqual(['not a sum', 'a sum', 2]);
+  });
+
+  it('does not take an equation for one number as an equation for every number', () => {
+    expect(refusal(`${LEGEND}zero : Sum → Text\n  ⟦ 0 ⟧ = "nought"\n  ⟦ x ⟧ = "x"\n  ⟦ a + b ⟧ = "a sum"\n`)).toThrow(/'zero' has no equation for ⟦ n ⟧/);
+  });
+
   it('counts an argument that is itself a function as one', () => {
     const source = 'twice : (Number → Number) → Number -> Number  -- f, then f again → done\n  f n = f (f n)\nsix = twice (\\n -> n + 2) 2\n';
     expect(answers(source, [['six', []]])).toEqual([6]);

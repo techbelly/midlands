@@ -1,4 +1,4 @@
-module Mooi.Notation exposing (expand)
+module Mooi.Notation exposing (Notation, expand)
 
 {-| Notations: the language being defined, written its own way.
 
@@ -52,9 +52,10 @@ type alias ReadPattern =
 
 
 {-| The tokens of a file with its letters and notations taken out and every
-⟦ … ⟧ replaced by what it stands for.
+⟦ … ⟧ replaced by what it stands for, and beside them the notations the
+file declared.
 -}
-expand : ReadPattern -> List Token -> Result String (List Token)
+expand : ReadPattern -> List Token -> Result String { notations : List Notation, tokens : List Token }
 expand readPattern tokens =
     let
         written =
@@ -62,10 +63,12 @@ expand readPattern tokens =
 
         definitions =
             List.filter (\paragraph -> not (declaresLetters paragraph || declaresNotations paragraph)) written
+
+        spelledWith known =
+            traverse (spelledOut known) definitions
+                |> Result.map (\spelled_ -> { notations = known.notations, tokens = joinedBy Paragraph spelled_ })
     in
-    legend readPattern written
-        |> Result.andThen (\known -> traverse (spelledOut known) definitions)
-        |> Result.map (joinedBy Paragraph)
+    Result.andThen spelledWith (legend readPattern written)
 
 
 
@@ -158,11 +161,12 @@ withoutNumber word =
 -- NOTATIONS
 
 
-{-| One way of writing a kind of piece: its words as written, and what it
-stands for.
+{-| One way of writing a kind of piece: as it was written, its words, and
+what it stands for.
 -}
 type alias Notation =
     { kind : String
+    , written : String
     , words : List String
     , stands : Pat
     }
@@ -203,7 +207,7 @@ notations readPattern letters kind tokens =
         (Quote written) :: (Sym "=") :: rightSide ->
             let
                 declared ( stands, later ) =
-                    Result.map2 (\_ others -> { kind = kind, words = words written, stands = stands } :: others)
+                    Result.map2 (\_ others -> { kind = kind, written = String.join " " (String.words written), words = words written, stands = stands } :: others)
                         (placesNamed letters written stands)
                         (notations readPattern letters kind later)
             in

@@ -89,9 +89,13 @@ under it is an equation for `name`, written without the name. A line
 indented further than the first belongs to the equation above it. The
 heading ends at the next line that starts at the margin.
 
-What follows the colon says what `name` takes and gives, for the reader.
-mooi counts the arrows: `plus` here takes two things, and equations that
-take more or fewer are refused. It does not check the kinds.
+What follows the colon says what `name` takes and gives. mooi counts the
+arrows: `plus` here takes two things, and equations that take more or fewer
+are refused. A kind is otherwise for the reader, unless the file sets out
+the ways of writing it (below, under "The language on the page"). Then
+there must be an equation for each of those ways, or one that fits
+anything, and mooi says which is missing: "'eval' has no equation for
+⟦ a * b ⟧".
 
 A heading may have parameters, written before the colon:
 
@@ -247,6 +251,7 @@ About 3,200 lines of Elm in [src/](src/) (`npm run sizes`):
 
 - [Mooi/Lex.elm](src/Mooi/Lex.elm) makes the text tokens. It is where a heading's equations are given their name.
 - [Mooi/Notation.elm](src/Mooi/Notation.elm) reads a file's letters and its ways of writing, and puts the node in place of each `⟦ … ⟧`. The parser and the evaluator never see a bracket.
+- [Mooi/Heading.elm](src/Mooi/Heading.elm) holds the equations under a heading to what the heading says: how many arguments, and an equation for each way of writing a kind.
 - [Mooi/Parse.elm](src/Mooi/Parse.elm) reads the tokens. [Mooi/Syntax.elm](src/Mooi/Syntax.elm) is what it reads them into.
 - [Mooi.elm](src/Mooi.elm) is the values and the evaluator: fitting patterns, trying equations in order, applying functions. Since a host's function may do something, evaluation carries the host's state along.
 - [Mooi/Prelude.elm](src/Mooi/Prelude.elm) is the functions every program has.

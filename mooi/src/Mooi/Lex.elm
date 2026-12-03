@@ -14,9 +14,9 @@ heading: each of them is a clause of `name`, written without the name. A
 heading may have parameters, written as a Nile kernel's are:
 `stage (here : Scope) : Stage → Stream → Stages`. They are the first
 arguments of `name`, left out of the clauses and in scope in each of them.
-The parameters and the arrows say how many arguments `name` takes, and
-`headings` gives that count for whoever loads the definitions to hold them
-to. The kinds themselves are not checked.
+The parameters and the arrows say how many arguments `name` takes, and of
+what kinds, and `headings` gives that for whoever loads the definitions to
+hold them to (Mooi.Heading).
 
 -}
 
@@ -36,13 +36,13 @@ lex source =
     tokens (String.toList (layout source)) []
 
 
-{-| Each name a text has a heading for, and how many arguments the heading
-says it takes.
+{-| Each name a text has a heading for, with how many parameters the
+heading gives it and the kinds of what it takes after them.
 -}
-headings : String -> List { name : String, takes : Int }
+headings : String -> List { name : String, parameters : Int, kinds : List String }
 headings source =
     List.filterMap headingOn (String.lines source)
-        |> List.map (\heading -> { name = heading.name, takes = heading.takes })
+        |> List.map (\heading -> { name = heading.name, parameters = List.length heading.parameters, kinds = heading.kinds })
 
 
 show : Token -> String
@@ -93,13 +93,13 @@ layout source =
 
 
 {-| The heading the lines being read are under: the name it gives, its
-parameters, how many arguments it says the name takes, and how far its
+parameters, the kinds of what the name takes after them, and how far its
 definitions are indented, once the first of them has been seen.
 -}
 type alias Heading =
     { name : String
     , parameters : List String
-    , takes : Int
+    , kinds : List String
     , indent : Maybe Int
     }
 
@@ -182,8 +182,8 @@ indentOf line =
 
 {-| `expr : Expr → Env → Value`: a name at the margin, then its parameters,
 if it has any, each as `(here : Scope)`, then a colon and the kinds of what
-it takes and gives. It takes its parameters and then one thing for each
-arrow.
+it takes and gives: a kind for each thing it takes, an arrow after each,
+and last the kind of what it gives.
 -}
 headingOn : String -> Maybe Heading
 headingOn line =
@@ -197,7 +197,7 @@ headingOn line =
                     (\( parameters, kinds ) ->
                         { name = String.fromList name_
                         , parameters = parameters
-                        , takes = List.length parameters + arrows kinds
+                        , kinds = kindsTaken kinds
                         , indent = Nothing
                         }
                     )
@@ -225,33 +225,41 @@ parametersAndKinds written =
         Nothing
 
 
-{-| How many arrows the kinds of a heading have, not counting those between
-brackets, which belong to an argument that is itself a function, nor any in
-a comment after the kinds.
+{-| The kinds of what a heading's name takes: each piece written before
+an arrow. What is after the last arrow is what the name gives. An arrow
+between brackets belongs to an argument that is itself a function, and a
+comment after the kinds is passed over.
 -}
-arrows : String -> Int
-arrows kinds =
-    String.split "--" kinds
-        |> List.head
-        |> Maybe.withDefault ""
-        |> String.replace "->" "→"
-        |> String.foldl arrowCounted { depth = 0, found = 0 }
-        |> .found
+kindsTaken : String -> List String
+kindsTaken written =
+    let
+        pieces =
+            String.split "--" written
+                |> List.head
+                |> Maybe.withDefault ""
+                |> String.replace "->" "→"
+                |> String.foldl kindRead { depth = 0, before = [], piece = "" }
+                |> .before
+    in
+    List.map String.trim (List.reverse pieces)
 
 
-arrowCounted : Char -> { depth : Int, found : Int } -> { depth : Int, found : Int }
-arrowCounted c count =
-    if c == '(' then
-        { count | depth = count.depth + 1 }
+{-| A character of a heading's kinds: an arrow outside brackets ends a
+piece.
+-}
+kindRead : Char -> { depth : Int, before : List String, piece : String } -> { depth : Int, before : List String, piece : String }
+kindRead c read =
+    if c == '→' && read.depth == 0 then
+        { read | before = read.piece :: read.before, piece = "" }
+
+    else if c == '(' then
+        { read | depth = read.depth + 1, piece = read.piece ++ "(" }
 
     else if c == ')' then
-        { count | depth = count.depth - 1 }
-
-    else if c == '→' && count.depth == 0 then
-        { count | found = count.found + 1 }
+        { read | depth = read.depth - 1, piece = read.piece ++ ")" }
 
     else
-        count
+        { read | piece = read.piece ++ String.fromChar c }
 
 
 {-| `here : Scope)` is the parameter `here`.

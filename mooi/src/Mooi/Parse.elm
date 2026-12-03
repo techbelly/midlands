@@ -1,4 +1,4 @@
-module Mooi.Parse exposing (Definition, parse)
+module Mooi.Parse exposing (Definition, Parsed, parse)
 
 {-| mooi's text as its definitions. The grammar is written out in
 mooi/grammar.ohm, and this reads text the same way: a line that starts at
@@ -21,11 +21,24 @@ type alias Definition =
     }
 
 
-parse : String -> Result String (List Definition)
+{-| What a text says: its definitions, and the ways it declared of writing
+the language it is about.
+-}
+type alias Parsed =
+    { definitions : List Definition
+    , notations : List Mooi.Notation.Notation
+    }
+
+
+parse : String -> Result String Parsed
 parse source =
     Lex.lex source
         |> Result.andThen (Mooi.Notation.expand pattern)
-        |> Result.andThen (\tokens -> program tokens [])
+        |> Result.andThen
+            (\expanded ->
+                program expanded.tokens []
+                    |> Result.map (\definitions -> { definitions = definitions, notations = expanded.notations })
+            )
 
 
 

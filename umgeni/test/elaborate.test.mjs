@@ -4,7 +4,7 @@
 // every library is held to a recording, and to the interpreter.)
 import { describe, expect, it } from 'vitest';
 import { ask, hasElm } from '../umgeni.mjs';
-import { mooi } from './sources.mjs';
+import { gezira, mooi } from './sources.mjs';
 
 describe.skipIf(!hasElm)('elaboration', () => {
   it('refuses a process it cannot compile, with the reason, and compiles the rest', () => {
@@ -64,6 +64,13 @@ Twice : Point >> Point
       {"name": "UsesThat", "reason": "uses 'UsesBroken', which did not compile"},
     ]);
     expect(elaborated.ir.processes.map((p) => p.name)).toEqual(['Swap', 'Twice']);
+  });
+
+  it('says so when a ⇒ in the middle of a stream is given a GroupBy', () => {
+    const nile = 'K : Point >> Point\n    ∀ p\n        >> p\n\nM : Point >> Point\n    ∀ p\n        if p.x > 0\n            ⇒ GroupBy (@x) → K\n        else\n            >> p\n';
+    expect(ask({ task: 'elaborate', sources: [gezira('types.nl'), nile], mooi }).unsupported).toEqual([
+      { name: 'M', reason: 'a ⇒ in the middle of a stream takes processes by name, not GroupBy or ReduceBy' },
+    ]);
   });
 
   it('says so when a program names a type nobody declared', () => {

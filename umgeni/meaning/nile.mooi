@@ -6,7 +6,9 @@
 -- which is read before this file. Under a heading such as
 -- `expr (ρ : Environment) : Expression → Value` each line is an equation
 -- for `expr`, and the heading's parameter ρ, the environment, is in scope
--- in every one of them: `expr ρ e` is the value of e in ρ.
+-- in every one of them: `expr ρ e` is the value of e in ρ. mooi checks
+-- that there is an equation for every way syntax.mooi has of writing an
+-- Expression.
 
 -- The equations do not say what a number is, or what it is to emit one.
 -- That is left to a reader, D (the domain), and who reads decides what the
@@ -52,8 +54,9 @@ scanState ρ base [declaration, ...rest]  =
   let variables = declares ρ declaration
   in layoutOf variables base ++ scanState (bindPairs ρ variables) (base + sumWidths variables) rest
 
--- The names a declaration declares, each with its first value.
-declares (ρ : Environment) : Statement → Names and Values
+-- The names a declaration declares, each with its first value. (A
+-- declaration is a statement that isDecl, at the foot, says is one.)
+declares (ρ : Environment) : Declaration → Names and Values
   ⟦ x = e ⟧     = [[x, expr ρ e]]
   ⟦ x : T = e ⟧ = [[x, ascribe (expr ρ e) T]]
   ⟦ p = e ⟧     = destructure p (expr ρ e)
@@ -149,6 +152,7 @@ stage (ρ : Environment) : Stage → Becoming
   ⟦ S ( args ) ⟧
     | P.params S == null = fail (fmt mistake.noProcess [S])
     | otherwise          = {name: S, args: concat (zipWith (argument ρ) args (P.params S))}
+  _ = fail mistake.notByName
 argument ρ arg shape = fitLeaves (expr ρ arg) shape misfit.argument
 
 -- An expression has a value: a tree with scalars at its leaves.
@@ -234,6 +238,7 @@ mistake =
   { feedInFlush: "`<<` is not allowed in a flush body"
   , noState:     "'% =' must update a state binding declared before ∀"
   , noProcess:   "⇒ names unknown process %"
+  , notByName:   "a ⇒ in the middle of a stream takes processes by name, not GroupBy or ReduceBy"
   , noOperator:  "unknown operator %"
   , wrongResult: "'%' does not produce its declared type"
   , unbound:     "unbound name '%'"
