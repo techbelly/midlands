@@ -1,7 +1,14 @@
 module Umgeni.Staged exposing
-    ( Staging, V, fresh, run
-    , Semantics, load
-    , Unstaged, stageKernel, stageGenerator, stageExpr
+    ( Semantics
+    , Staging
+    , Unstaged
+    , V
+    , fresh
+    , load
+    , run
+    , stageExpr
+    , stageGenerator
+    , stageKernel
     )
 
 {-| Nile's meaning read with symbols: the compiler's front end.

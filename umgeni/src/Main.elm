@@ -36,6 +36,7 @@ import Umgeni.Ir.Wire
 import Umgeni.Run
 
 
+
 -- ENTRY POINT
 
 
@@ -61,6 +62,7 @@ respond asked =
         |> Result.andThen run
         |> Result.map encode
         |> result
+
 
 
 -- TYPES
@@ -145,6 +147,7 @@ type Answer
     | KernelsFound (List Umgeni.Concrete.KernelInfo) -- the program's kernels, in the order declared
 
 
+
 -- LOGIC
 
 
@@ -221,6 +224,7 @@ interpret library streams wanted =
 lower : Umgeni.Compile.Library -> Lowering -> Result String Umgeni.Gpu.Lower.Plan
 lower library wanted =
     Umgeni.Gpu.Lower.lower wanted.options library.ir wanted.process
+
 
 
 -- DECODE
@@ -424,6 +428,7 @@ sources =
 call : D.Decoder Mooi.Trial.Call
 call =
     D.map2 Mooi.Trial.Call (D.index 0 D.string) (D.index 1 (D.list Mooi.Json.decoder))
+
 
 
 -- ENCODE

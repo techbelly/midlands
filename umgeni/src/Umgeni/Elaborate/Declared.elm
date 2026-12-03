@@ -1,8 +1,21 @@
 module Umgeni.Elaborate.Declared exposing
-    ( Declared, declare
-    , shapeOf, streamOf, plainStream, paramGroup, paramGroups, refused
-    , Kind(..), kindOf, isTemplate, isProcessType, pipelineBody, processStmts, forwardTargets
-    , processesInOrder, typesInOrder
+    ( Declared
+    , Kind(..)
+    , declare
+    , forwardTargets
+    , isProcessType
+    , isTemplate
+    , kindOf
+    , paramGroup
+    , paramGroups
+    , pipelineBody
+    , plainStream
+    , processStmts
+    , processesInOrder
+    , refused
+    , shapeOf
+    , streamOf
+    , typesInOrder
     )
 
 {-| What a program declares: its types, operators and processes, by name.

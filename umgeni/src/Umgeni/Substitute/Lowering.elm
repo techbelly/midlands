@@ -1,7 +1,15 @@
 module Umgeni.Substitute.Lowering exposing
-    ( Lowering, run
-    , succeed, fail, fromResult, nextNumber
-    , map, map2, map3, andThen, traverse
+    ( Lowering
+    , andThen
+    , fail
+    , fromResult
+    , map
+    , map2
+    , map3
+    , nextNumber
+    , run
+    , succeed
+    , traverse
     )
 
 {-| Something made while a family is lowered (Umgeni.Substitute).

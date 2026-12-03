@@ -1,7 +1,12 @@
 module Umgeni.Elaborate.Process exposing
-    ( Loaded, load, loadSugar
-    , Desugared, desugar
-    , kernel, family, pipeline
+    ( Desugared
+    , Loaded
+    , desugar
+    , family
+    , kernel
+    , load
+    , loadSugar
+    , pipeline
     )
 
 {-| Each kind of process, elaborated: a kernel, a family, a pipeline.

@@ -1,10 +1,23 @@
 module Nile.Ast exposing
-    ( Module, TopLevel(..)
-    , Type(..), Param, ProcessType(..)
-    , Fixity(..), OpDef, Operand, Process, ForAll, Cons(..), Scan
-    , Stmt(..), Pattern(..)
-    , PipelineElem(..), Reduction, StageArg(..)
-    , Expr(..), Case
+    ( Case
+    , Cons(..)
+    , Expr(..)
+    , Fixity(..)
+    , ForAll
+    , Module
+    , OpDef
+    , Operand
+    , Param
+    , Pattern(..)
+    , PipelineElem(..)
+    , Process
+    , ProcessType(..)
+    , Reduction
+    , Scan
+    , StageArg(..)
+    , Stmt(..)
+    , TopLevel(..)
+    , Type(..)
     )
 
 {-| Nile's syntax tree: what a source file says, before anything is asked

@@ -1,7 +1,14 @@
 module Umgeni.Concrete exposing
-    ( Numbers, Token, reals
-    , Library, load, KernelInfo, kernels
-    , Ran, run, byStreams
+    ( KernelInfo
+    , Library
+    , Numbers
+    , Ran
+    , Token
+    , byStreams
+    , kernels
+    , load
+    , reals
+    , run
     )
 
 {-| Nile's meaning read with numbers: an interpreter.

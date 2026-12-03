@@ -14,9 +14,15 @@ import Umgeni.Scalar as Scalar exposing (Class(..))
 
 type alias Dialect =
     { number : Float -> String
-    , leaf : ScalarExpr -> String -- a slot or a local
-    , ofBool : String -> String -- a truth value where a number is wanted
-    , truthy : String -> String -- a number where a truth value is wanted
+    , leaf :
+        ScalarExpr
+        -> String -- a slot or a local
+    , ofBool :
+        String
+        -> String -- a truth value where a number is wanted
+    , truthy :
+        String
+        -> String -- a number where a truth value is wanted
     , select : String -> String -> String -> String
     , function : String -> String
     , eq : String

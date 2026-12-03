@@ -1,9 +1,37 @@
 module Mooi exposing
-    ( Error(..), M, Program, St, Value(..)
-    , load, global, call, callNamed, apply, ask
-    , succeed, refuse, broken, andThen, map, each, traverse, fold
-    , same, truthy, isNull, toStr, describe, tagOf, plain
-    , fn0, fn1, fn2, fn3, pure1, pure2, pure3
+    ( Error(..)
+    , M
+    , Program
+    , St
+    , Value(..)
+    , andThen
+    , apply
+    , ask
+    , broken
+    , call
+    , callNamed
+    , describe
+    , each
+    , fn0
+    , fn1
+    , fn2
+    , fn3
+    , fold
+    , global
+    , isNull
+    , load
+    , map
+    , plain
+    , pure1
+    , pure2
+    , pure3
+    , refuse
+    , same
+    , succeed
+    , tagOf
+    , toStr
+    , traverse
+    , truthy
     )
 
 {-| mooi: a small equational language for writing down what another
@@ -163,6 +191,7 @@ fold step soFar items state =
 
                 Err why ->
                     Err why
+
 
 
 -- VALUES
@@ -342,6 +371,7 @@ describe value =
 
         _ ->
             toStr value
+
 
 
 -- FUNCTIONS
@@ -956,6 +986,7 @@ onNumbers op left right =
 
         _ ->
             broken ("operator " ++ op)
+
 
 
 -- ASKING

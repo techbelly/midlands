@@ -1,8 +1,18 @@
 module Umgeni.Shape exposing
-    ( Shape(..), Field, Stream, ParamGroup, width
-    , encode, decode
-    , tokenLayout, fieldInfo, realField
-    , fromSlots, fromScalars, paramWidth, paramEnv
+    ( Field
+    , ParamGroup
+    , Shape(..)
+    , Stream
+    , decode
+    , encode
+    , fieldInfo
+    , fromScalars
+    , fromSlots
+    , paramEnv
+    , paramWidth
+    , realField
+    , tokenLayout
+    , width
     )
 
 {-| Shapes: a Nile value under elaboration is a tree with a scalar at each

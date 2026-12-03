@@ -23,15 +23,22 @@ type alias Slots =
     , local : String -> String
     , emit : String -> List String -> String
     , feed : String -> List String -> String
-    , tailFeed : String -> List String -> String -- a feed that nothing follows (Umgeni.Pass.Tail)
+    , tailFeed :
+        String
+        -> List String
+        -> String -- a feed that nothing follows (Umgeni.Pass.Tail)
     }
 
 
 type alias Writer =
     { dialect : Dialect
     , slots : Slots
-    , bind : String -> String -- a local where it is first given a value: `let _x`, or WGSL's `var vx`
-    , before : Stmt -> List String -- lines of the language's own to go before a statement, if it has any
+    , bind :
+        String
+        -> String -- a local where it is first given a value: `let _x`, or WGSL's `var vx`
+    , before :
+        Stmt
+        -> List String -- lines of the language's own to go before a statement, if it has any
     }
 
 

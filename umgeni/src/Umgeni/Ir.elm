@@ -1,11 +1,38 @@
 module Umgeni.Ir exposing
-    ( Module, Process(..), Kernel, Pipeline, Fused, Host, Access(..)
-    , Signature, RecordLayout, FieldLayout, Refusal
-    , Stage(..), Run(..), FusedStage
-    , Stmt(..), ForwardStage(..), Call, ScalarExpr(..)
-    , processName, mapKernels, mapRegions, inputWidthOf, paramReads
-    , allStmts, stmtExprs, mapStmts, localReads, calls, mapArguments
-    , operands, mapOperands, mapLeaves, allNodes, opCount
+    ( Access(..)
+    , Call
+    , FieldLayout
+    , ForwardStage(..)
+    , Fused
+    , FusedStage
+    , Host
+    , Kernel
+    , Module
+    , Pipeline
+    , Process(..)
+    , RecordLayout
+    , Refusal
+    , Run(..)
+    , ScalarExpr(..)
+    , Signature
+    , Stage(..)
+    , Stmt(..)
+    , allNodes
+    , allStmts
+    , calls
+    , inputWidthOf
+    , localReads
+    , mapArguments
+    , mapKernels
+    , mapLeaves
+    , mapOperands
+    , mapRegions
+    , mapStmts
+    , opCount
+    , operands
+    , paramReads
+    , processName
+    , stmtExprs
     )
 
 {-| The IR: a library's processes, each a kernel (state, a prologue, a body

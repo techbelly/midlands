@@ -1,7 +1,12 @@
 module Mooi.Data exposing
-    ( record, node
-    , field, text
-    , string, number, items, listOf
+    ( field
+    , items
+    , listOf
+    , node
+    , number
+    , record
+    , string
+    , text
     )
 
 {-| mooi's plain data, made and taken apart.

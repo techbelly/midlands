@@ -1,6 +1,10 @@
 module Umgeni.Elaborate exposing
-    ( Sources, Outcome, elaborate
-    , Context, Wanted(..), contexts
+    ( Context
+    , Outcome
+    , Sources
+    , Wanted(..)
+    , contexts
+    , elaborate
     )
 
 {-| Elaboration: a whole program, from its syntax trees to IR.

@@ -1,8 +1,20 @@
 module Umgeni.Meaning exposing
-    ( Domain, Cell, ProgramInfo, OpEntry, Meaning, Kernel
-    , load, kernel, call, streamTypes
-    , hostFunction, shapeAsked, noNames, bind, lookup
+    ( Cell
+    , Domain
+    , Kernel
+    , Meaning
+    , OpEntry
+    , ProgramInfo
     , andMap
+    , bind
+    , call
+    , hostFunction
+    , kernel
+    , load
+    , lookup
+    , noNames
+    , shapeAsked
+    , streamTypes
     )
 
 {-| What Nile means, ready to be read.
@@ -45,17 +57,48 @@ number to be, held as a mooi value; the equations pass scalars about and
 never look inside one.
 -}
 type alias Domain s =
-    { num : Float -> Value s -- a number written in the program
-    , bin : String -> Value s -> Value s -> Value s -- add, sub, mul, div, lt, le, gt, ge, eq, ne, and, or
-    , un : String -> Value s -> Value s -- neg, not, sqrt, floor, ceil
-    , select : Value s -> Value s -> Value s -> Value s -- the second if the first is true, or else the third
-    , share : String -> Value s -> M s (Value s) -- a value worked out once, here, under a name
-    , cell : String -> Value s -> M s (Cell s) -- a variable that can be assigned (a primed state local)
-    , branch : Value s -> M s () -> M s () -> M s () -- one thing done or another
-    , emit : List (Value s) -> M s () -- `>>`
-    , feed : List (Value s) -> M s () -- `<<`
-    , state : Int -> Cell s -- one of the kernel's slots, kept from token to token
-    , forward : Value s -> M s () -- a `⇒` mid-stream: the process becomes these stages
+    { num :
+        Float
+        -> Value s -- a number written in the program
+    , bin :
+        String
+        -> Value s
+        -> Value s
+        -> Value s -- add, sub, mul, div, lt, le, gt, ge, eq, ne, and, or
+    , un :
+        String
+        -> Value s
+        -> Value s -- neg, not, sqrt, floor, ceil
+    , select :
+        Value s
+        -> Value s
+        -> Value s
+        -> Value s -- the second if the first is true, or else the third
+    , share :
+        String
+        -> Value s
+        -> M s (Value s) -- a value worked out once, here, under a name
+    , cell :
+        String
+        -> Value s
+        -> M s (Cell s) -- a variable that can be assigned (a primed state local)
+    , branch :
+        Value s
+        -> M s ()
+        -> M s ()
+        -> M s () -- one thing done or another
+    , emit :
+        List (Value s)
+        -> M s () -- `>>`
+    , feed :
+        List (Value s)
+        -> M s () -- `<<`
+    , state :
+        Int
+        -> Cell s -- one of the kernel's slots, kept from token to token
+    , forward :
+        Value s
+        -> M s () -- a `⇒` mid-stream: the process becomes these stages
     }
 
 
@@ -168,9 +211,13 @@ type alias OpEntry =
 
 
 type alias ProgramInfo =
-    { resolve : A.Type -> Result String Shape -- a type of the syntax tree, as a shape
+    { resolve :
+        A.Type
+        -> Result String Shape -- a type of the syntax tree, as a shape
     , ops : Dict String OpEntry -- the operators the program defines, by key
-    , params : String -> Maybe (Result String (List Shape)) -- a process's parameters' shapes, one for each name
+    , params :
+        String
+        -> Maybe (Result String (List Shape)) -- a process's parameters' shapes, one for each name
     }
 
 

@@ -1,14 +1,66 @@
 module Umgeni.Wasm.Binary exposing
-    ( Module, Function, Global, Type(..), Export(..), encode
-    , Code(..), Local(..), bytes
-    , get, set, tee, globalGet, globalSet, call
-    , i32, i64, f64
-    , loadI32, storeI32, loadI64, storeI64, loadF64, storeF64
-    , ifThen, ifElse, ifValue, loopWhile, forRange, block, loop, end, br, brIf
-    , unreachable, drop, select, memorySize, memoryGrow, memoryCopy, memoryFill
-    , i32Eqz, i32GtU, i32GeU, i32Add, i32Sub, i32Mul, i32DivU, shiftLeft
-    , i64Eqz, i64LtS, i64And, i64Or, i64Xor, i64ShrU, i32WrapI64, i64ExtendI32U
-    , f64Eq, f64Ne, f64Add, f64ConvertI32U, i64ReinterpretF64
+    ( Code(..)
+    , Export(..)
+    , Function
+    , Global
+    , Local(..)
+    , Module
+    , Type(..)
+    , block
+    , br
+    , brIf
+    , bytes
+    , call
+    , drop
+    , encode
+    , end
+    , f64
+    , f64Add
+    , f64ConvertI32U
+    , f64Eq
+    , f64Ne
+    , forRange
+    , get
+    , globalGet
+    , globalSet
+    , i32
+    , i32Add
+    , i32DivU
+    , i32Eqz
+    , i32GeU
+    , i32GtU
+    , i32Mul
+    , i32Sub
+    , i32WrapI64
+    , i64
+    , i64And
+    , i64Eqz
+    , i64ExtendI32U
+    , i64LtS
+    , i64Or
+    , i64ReinterpretF64
+    , i64ShrU
+    , i64Xor
+    , ifElse
+    , ifThen
+    , ifValue
+    , loadF64
+    , loadI32
+    , loadI64
+    , loop
+    , loopWhile
+    , memoryCopy
+    , memoryFill
+    , memoryGrow
+    , memorySize
+    , select
+    , set
+    , shiftLeft
+    , storeF64
+    , storeI32
+    , storeI64
+    , tee
+    , unreachable
     )
 
 {-| A WebAssembly module, written out in the binary format with no
