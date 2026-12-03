@@ -13,8 +13,9 @@ candidates, then stop and report.
 Pass 1, iteration 2, interrupted twice by the account's usage limit
 (about 08:00 and again before 16:00 on 2026-12-03) and resumed each time.
 
-- **middle**: the worker finished; its commit is merged on `elm-whole`.
-  A critic is scoring it.
+- **middle**: second iteration merged, scored 7. Parked: the critic judged
+  it nearly converged, with one short list of plumbing left and the rest
+  questions for Ben (DECISIONS.md, 7).
 - **front** and **back**: each worker was stopped part-way with its edits
   uncommitted in its worktree (`.claude/worktrees/agent-a50b06a66052be452`
   for front, `agent-a43267cb73898f8b7` for back), and has been asked to get
@@ -26,10 +27,10 @@ Pass 1, iteration 2, interrupted twice by the account's usage limit
 
 ## Scores
 
-| area | baseline | after pass 1 iter 1 | critic's verdict |
+| area | baseline | now | critic's last verdict |
 |---|---|---|---|
 | front | 5 | 6 | Better: every baseline finding gone. Not 7 because the Nile parser's rule bodies and `Nile/Encode.elm` are untouched (`process` is a 182-column lambda over nested tuples), and mooi's `match` is 45 lines. Not converged. |
-| middle | 4 | 6 | Better: the pyramids, the six-parameter `lower`, `mi`/`ni`/`rx` and the tuples-with-comments are gone. Not 7 because `Dual.elm` and `Run.elm` are untouched (a 100-line function) and readers of mooi's data are written three times. Not converged. |
+| middle | 4 | 7 | After iteration 2, narrowly a 7: "every item that held it at 6 is gone", and Dual, Run, Ir/Read, Shape and most of Concrete read at the level of `Pass/Fuse.elm`. Not 8 because of `Concrete.byStreams`, a stream and its parameters fetched as a pair in five places, and argument names such as `which`. **Nearly converged; the rest is mostly Ben's taste.** |
 | back | 5 | 6 | Better: no pyramid and no function with six positional parameters. Uneven: Js, Share, Compile and Main near 7; Wasm, InPlace, Derivative and CLike not (`admit` four deep, tuples in Wasm, single-letter names). Not converged. |
 | figures | 6 | 7 | Better, thinly a 7: one button, one picture, one pixel; a record of work per machine; named slopes. **Converged: needs Ben's taste call** on `Derivative.beziers`. |
 | notation | 3 | 6 | Third cut, between the anchors: in `nile.mooi` "the reader no longer holds two vocabularies"; the `expr` and `exec` blocks alone would be 7. Not 7 because `pipelines.mooi` was half converted, the legend was a list and not a grammar, and the right-hand sides are now the harder half. A fourth cut takes up what was mechanical. **What is left needs Ben** (DECISIONS.md, 1). |
@@ -46,7 +47,7 @@ Measured (`python3 tools/shape.py`):
 | front | baseline | 198 | 124 (`eval`) | 7 | 13 | 0 |
 | | now | 284 | 47 (`eval`) | 2 | 9 | 1 |
 | middle | baseline | 190 | 116 (`assembleFamily`) | 12 | 16 | 4 |
-| | now | 286 | 100 (`arithmetic`, in Dual) | 2 | 10 | 0 |
+| | now | 337 | 30 (`stage`, in Ir/Read) | 0 | 8 | 0 |
 | back | baseline | 296 | 93 (`sort`) | 14 | 11 | 10 |
 | | now | 382 | 54 (`reduce`) | 4 | 8 | 5 |
 | figures | baseline | 112 | 36 (`request`) | 0 | 10 | 4 |
@@ -124,6 +125,12 @@ the margin is allowed and passed over, for the reader.
 - Notation critic on the third cut: 6. Fourth cut made from its mechanical
   items. Checking the legend against the parser found that a kernel's type
   is not always written `A >> B`. Notation is now parked for Ben.
+- Middle, iteration 2: 6→7. The whole suite (649 tests in 37 files) and the
+  typecheck pass with it merged. The critic read `Dual.elm`, `Run.elm` and
+  `Ir/Read.elm` line by line and found no change in behaviour.
+- Seen across areas, not done: `Pass/Derivative.elm` (back) writes the rules
+  for dual numbers a second time, over expressions, where `Dual.elm`
+  (middle) writes them over numbers behind a `Base` that only numbers use.
 - Noticed, not touched: `npm test` reports two obsolete snapshots in
   `runtime/gpu/gpu.test.ts`, left from an older name of a `describe`.
 

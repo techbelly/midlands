@@ -127,3 +127,29 @@ record written out in `apply` instead of `{ function | given = … }`. They
 are in `mooi/src/Mooi.elm`.
 
 My recommendation: leave them as they are.
+
+## 7. The middle of the compiler: names, and one duplication
+
+The critic put the middle area at 7 after two iterations and said the rest
+is mostly yours.
+
+- **A function that already has the noun.** `Run.stage` runs a stage, so
+  its argument cannot also be `stage`; the worker called it `which`. The
+  alternative is verbs for the functions (`runStage stage`,
+  `encodeProcess process`). I lean to verbs.
+- **`Data.string` beside `Data.text`** in `mooi/src/Mooi/Data.elm`: the
+  first reads a string or gives nothing, the second gives any value as
+  text. Easy to mix up. I would rename the second `shown`.
+- **`whereMoving`** in `Dual.elm` (apply a rule only where a derivative is
+  not zero). The critic offers `unlessZero`. I agree.
+- **Two types called `Outcome`**, one in `Concrete` and one in `Elaborate`.
+- **Dual numbers are written twice.** `Dual.elm` has the rules over numbers,
+  behind a `Base` so that they could run over anything; only numbers use
+  it. `Pass/Derivative.elm` has the same rules again over expressions.
+  Either the pass uses `Dual.arithmetic` with expressions as its base, and
+  there is one copy of the rules, or `Dual` drops `Base` and is plainly
+  about numbers. The first is the better story (one set of rules, read two
+  ways, which is the project's whole idea) and is a day's careful work
+  because the generated code must not change. Not started.
+- **How wide is a line?** About fifty lines in the area run from 111 to 126
+  columns. Is 120 fine, or do you want 100?
