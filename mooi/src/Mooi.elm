@@ -1,6 +1,6 @@
 module Mooi exposing
     ( Error(..), M, Program, St, Value(..)
-    , load, global, call, apply, ask
+    , load, global, call, callNamed, apply, ask
     , succeed, refuse, broken, andThen, map, each, traverse, fold
     , same, truthy, isNull, toStr, describe, tagOf, plain
     , fn0, fn1, fn2, fn3, pure1, pure2, pure3
@@ -896,5 +896,12 @@ earlier one computed is not kept.
 -}
 ask : Program () -> String -> List (Value ()) -> Result Error (Value ())
 ask program name arguments =
-    (global program name |> andThen (\definition -> call definition arguments)) { host = (), once = Dict.empty }
+    callNamed program name arguments { host = (), once = Dict.empty }
         |> Result.map Tuple.first
+
+
+{-| A definition of a program, found by its name and given these arguments.
+-}
+callNamed : Program s -> String -> List (Value s) -> M s (Value s)
+callNamed program name arguments =
+    global program name |> andThen (\definition -> call definition arguments)

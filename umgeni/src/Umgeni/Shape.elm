@@ -10,7 +10,7 @@ whoever makes tokens of it, and values that read consecutive slots.
 
 import Dict
 import Mooi exposing (Value(..))
-import Umgeni.Data exposing (node, record)
+import Mooi.Data exposing (node, record)
 
 
 type Shape

@@ -22,8 +22,9 @@ import Umgeni.CLike.Statements exposing (Slots)
 import Umgeni.Gpu.Sink exposing (Sink)
 import Umgeni.Gpu.Wgsl as Wgsl
 import Umgeni.Ir as Ir exposing (Access(..), FusedStage, Kernel, ScalarExpr(..), Stmt(..))
-import Umgeni.Lists exposing (each, when)
+import Umgeni.Lists exposing (when)
 import Umgeni.Pass.Tail as Tail exposing (Looping(..))
+import Umgeni.Results as Results
 
 
 type alias Settings =
@@ -55,7 +56,7 @@ stages settings width majorKey list =
         Ok (straightToSink settings width)
 
     else
-        List.foldl (\st so -> Result.andThen (admitNext settings (List.length list) st) so) (Ok { majorKey = majorKey, stages = [] }) list
+        Results.fold (admitNext settings (List.length list)) { majorKey = majorKey, stages = [] } list
             |> Result.map (\admitted -> together admitted.stages)
 
 
@@ -333,7 +334,7 @@ they may read nothing else.
 -}
 parameters : FusedStage -> Result String (List String)
 parameters st =
-    each (\e -> Wgsl.overParams (\i -> "P[" ++ String.fromInt i ++ "u]") e |> Result.mapError noMeaning) (List.concat st.args)
+    Results.traverse (\e -> Wgsl.overParams (\i -> "P[" ++ String.fromInt i ++ "u]") e |> Result.mapError noMeaning) (List.concat st.args)
 
 
 {-| Whether the kernel has a flush; one that reads the token is refused,

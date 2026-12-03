@@ -28,9 +28,9 @@ give every output with its derivatives.
 import Array exposing (Array)
 import Dict exposing (Dict)
 import Mooi exposing (M, Value(..), fn0, fn1, succeed)
+import Mooi.Data as Data
 import Mooi.Prelude
 import Nile.Ast as A
-import Umgeni.Data as Data
 import Umgeni.Elaborate as Elaborate
 import Umgeni.Meaning as Meaning exposing (Domain, Meaning)
 import Umgeni.Results as Results
@@ -385,8 +385,10 @@ over library machine input =
         |> Result.andThen (afterPrologue library input)
 
 
-{-| The first token of the stream is taken ahead of what the prologue fed
-back.
+{-| What follows a kernel's prologue. If the prologue became a pipeline,
+the stream goes to it as it arrives, and what the prologue fed back goes
+after it. Otherwise the kernel takes the stream's first token ahead of what
+the prologue fed back.
 -}
 afterPrologue : Library -> List Token -> Did -> Result Mooi.Error Ran
 afterPrologue library input did =
@@ -529,7 +531,7 @@ pipeline : Library -> V -> List Token -> Result Mooi.Error (List Token)
 pipeline library stages tokens =
     case stages of
         List list ->
-            List.foldl (\stage so -> Result.andThen (stageOver library stage) so) (Ok tokens) list
+            Results.fold (stageOver library) tokens list
 
         _ ->
             Err (Mooi.Broken "a ⇒ gave something that is not a list of stages")
@@ -579,11 +581,11 @@ byStreams : String -> Library -> String -> Token -> List Token -> Result String 
 byStreams equations library name params input =
     let
         tokens =
-            Results.all (\token -> Result.map tokenValue (library.numbers.read token)) input
+            Results.traverse (\token -> Result.map tokenValue (library.numbers.read token)) input
 
         begin program scalars stream =
             (startAsValue library (Data.record [ ( "name", Str name ), ( "args", List (List.map Mooi.plain scalars) ) ])
-                |> Mooi.andThen (\machine -> Mooi.global program "process" |> Mooi.andThen (\process -> Mooi.call process [ machine, List stream ]))
+                |> Mooi.andThen (\machine -> Mooi.callNamed program "process" [ machine, List stream ])
             )
                 { host = Machines Dict.empty, once = Dict.empty }
     in

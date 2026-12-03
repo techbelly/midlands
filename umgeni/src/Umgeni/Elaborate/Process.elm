@@ -12,10 +12,10 @@ what the program declares, and reading what they answer.
 
 import Dict
 import Mooi exposing (Error(..), Value(..))
+import Mooi.Data as Data
 import Nile.Ast as A
 import Nile.Encode
 import Set exposing (Set)
-import Umgeni.Data as Data
 import Umgeni.Elaborate.Declared as Declared exposing (Declared)
 import Umgeni.Elaborate.Host as Host
 import Umgeni.Ir as Ir

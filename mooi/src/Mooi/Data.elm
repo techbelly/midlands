@@ -1,4 +1,4 @@
-module Umgeni.Data exposing (field, node, record, text)
+module Mooi.Data exposing (field, node, record, text)
 
 {-| mooi's plain data, made and taken apart.
 

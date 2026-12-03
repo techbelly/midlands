@@ -124,7 +124,7 @@ identity it passes its input on.
 -}
 headKernel : Layout -> Result Error Kernel
 headKernel layout =
-    Results.all (forwardsComeLast layout.family) layout.family.members
+    Results.traverse (forwardsComeLast layout.family) layout.family.members
         |> Result.andThen (\_ -> Lowering.run (loweredHead layout))
 
 
@@ -157,7 +157,7 @@ loweredHead layout =
 
 forwardsComeLast : Family -> Kernel -> Result Error ()
 forwardsComeLast family member =
-    Results.all (checkTail (inFamily family member) True) [ member.prologue, member.body, member.flush ]
+    Results.traverse (checkTail (inFamily family member) True) [ member.prologue, member.body, member.flush ]
         |> Result.map (always ())
 
 
@@ -215,7 +215,7 @@ generatorKernel layout =
         emitPayload =
             ( outputTag, [ Emit (slots (\i -> Input (1 + i)) layout.family.outputWidth) ] )
     in
-    Results.all (generatorBody layout) layout.generators
+    Results.traverse (generatorBody layout) layout.generators
         |> Result.map
             (\bodies ->
                 { name = layout.family.root ++ "#gen"
@@ -538,7 +538,7 @@ forward place stages =
 
 callsOf : Place -> List ForwardStage -> Result Error (List Stmt)
 callsOf place stages =
-    Results.all (callFrame place.layout (whereIs place)) (Ir.calls stages)
+    Results.traverse (callFrame place.layout (whereIs place)) (Ir.calls stages)
         |> Result.map (List.map Emit)
 
 
@@ -632,14 +632,14 @@ runs them last to first.
 -}
 toFeeds : Layout -> String -> List Stmt -> Result Error (List Stmt)
 toFeeds layout where_ stmts =
-    Results.all (feedsOf layout where_) stmts |> Result.map List.concat
+    Results.traverse (feedsOf layout where_) stmts |> Result.map List.concat
 
 
 feedsOf : Layout -> String -> Stmt -> Result Error (List Stmt)
 feedsOf layout where_ stmt =
     case stmt of
         Forward stages ->
-            Results.all (callFrame layout where_) (Ir.calls stages) |> Result.map (List.map Feed)
+            Results.traverse (callFrame layout where_) (Ir.calls stages) |> Result.map (List.map Feed)
 
         If condition then_ else_ ->
             Result.map2 (\thens elses -> [ If condition thens elses ]) (toFeeds layout where_ then_) (toFeeds layout where_ else_)

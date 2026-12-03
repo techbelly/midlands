@@ -36,18 +36,12 @@ answers program state calls =
             []
 
         call :: later ->
-            case answer program call state of
+            case Mooi.callNamed program call.name call.arguments state of
                 Ok ( value, after ) ->
                     Ok value :: answers program after later
 
                 Err why ->
                     Err why :: answers program state later
-
-
-answer : Program Int -> Call -> M Int (Value Int)
-answer program call =
-    Mooi.global program call.name
-        |> Mooi.andThen (\definition -> Mooi.call definition call.arguments)
 
 
 {-| The host a program on trial is given: the prelude, and the three things

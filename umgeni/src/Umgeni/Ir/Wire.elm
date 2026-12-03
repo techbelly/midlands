@@ -1,4 +1,4 @@
-module Umgeni.Ir.Wire exposing (module_)
+module Umgeni.Ir.Wire exposing (module_, signatures, types)
 
 {-| The IR as JSON, for a host: the same tree, each node a record that says
 what it is under `k`.
@@ -24,24 +24,38 @@ module_ m =
                 (\h -> E.object [ ( "name", E.string h.name ), ( "paramWidth", E.int h.paramWidth ), ( "inputWidth", E.int h.inputWidth ), ( "outputWidth", E.int h.outputWidth ) ])
                 m.host
           )
-        , ( "signatures"
-          , E.object (List.map (\signature -> ( signature.name, E.list (\param -> E.object [ ( "name", E.string param.name ), ( "width", E.int param.width ) ]) signature.params )) m.signatures)
-          )
-        , ( "types"
-          , E.object
-                (List.map
-                    (\layout ->
-                        ( layout.name
-                        , E.object
-                            [ ( "width", E.int layout.width )
-                            , ( "fields", E.object (List.map (\field -> ( field.path, E.object [ ( "at", E.int field.at ), ( "width", E.int field.width ) ] )) layout.fields) )
-                            ]
-                        )
-                    )
-                    m.types
-                )
-          )
+        , ( "signatures", signatures m )
+        , ( "types", types m )
         ]
+
+
+{-| What a host needs to call each process by its parameters' names.
+-}
+signatures : Module -> E.Value
+signatures m =
+    let
+        param { name, width } =
+            E.object [ ( "name", E.string name ), ( "width", E.int width ) ]
+    in
+    E.object (List.map (\signature -> ( signature.name, E.list param signature.params )) m.signatures)
+
+
+{-| Where each field of each record type is in a token, for a host that
+makes tokens of records and records of tokens.
+-}
+types : Module -> E.Value
+types m =
+    let
+        field { at, width } =
+            E.object [ ( "at", E.int at ), ( "width", E.int width ) ]
+
+        layout { width, fields } =
+            E.object
+                [ ( "width", E.int width )
+                , ( "fields", E.object (List.map (\each -> ( each.path, field each )) fields) )
+                ]
+    in
+    E.object (List.map (\each -> ( each.name, layout each )) m.types)
 
 
 process : Process -> E.Value

@@ -46,8 +46,8 @@ expand readPattern tokens =
         ( declarations, definitions ) =
             List.partition declares (paragraphs tokens)
     in
-    each (notation readPattern) declarations
-        |> Result.andThen (\notations -> each (spelledOut notations) definitions)
+    traverse (notation readPattern) declarations
+        |> Result.andThen (\notations -> traverse (spelledOut notations) definitions)
         |> Result.map (joinedBy Paragraph)
 
 
@@ -157,7 +157,7 @@ namesIn pat =
 -}
 spelledOut : List Notation -> List Token -> Result String (List Token)
 spelledOut notations paragraph =
-    each (spelled notations) paragraph
+    traverse (spelled notations) paragraph
         |> Result.map List.concat
 
 
@@ -383,6 +383,6 @@ joinedBy separator groups =
 
 {-| Each item done in turn, or the first reason one could not be.
 -}
-each : (a -> Result String b) -> List a -> Result String (List b)
-each f items =
+traverse : (a -> Result String b) -> List a -> Result String (List b)
+traverse f items =
     List.foldr (\item rest -> Result.map2 (::) (f item) rest) (Ok []) items

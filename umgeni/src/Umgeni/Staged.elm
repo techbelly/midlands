@@ -33,8 +33,8 @@ That is the kernel's body.
 
 import Dict
 import Mooi exposing (Error(..), M, Value(..), andThen, succeed)
+import Mooi.Data as Data exposing (node)
 import Set exposing (Set)
-import Umgeni.Data as Data exposing (node)
 import Umgeni.Ir as Ir
 import Umgeni.Ir.Read as Read
 import Umgeni.Meaning as Meaning exposing (Domain, ProgramInfo, andMap)
@@ -217,7 +217,7 @@ stageKernel semantics context =
             (\phases ->
                 decoded
                     (Result.map4 kernel
-                        (Results.all Read.expr phases.initial)
+                        (Results.traverse Read.expr phases.initial)
                         (Read.stmts phases.prologue)
                         (Read.stmts phases.body)
                         (Read.stmts phases.flush)

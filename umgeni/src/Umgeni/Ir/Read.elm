@@ -47,7 +47,7 @@ listOf : (Value s -> Result String a) -> Value s -> Result String (List a)
 listOf item v =
     case v of
         List values ->
-            Results.all item values
+            Results.traverse item values
 
         _ ->
             Err ("the IR has " ++ Mooi.describe v ++ " where a list should be")
@@ -96,7 +96,7 @@ expr v =
 
 stmts : List (Value s) -> Result String (List Stmt)
 stmts values =
-    Results.all stmt values
+    Results.traverse stmt values
 
 
 stmt : Value s -> Result String Stmt

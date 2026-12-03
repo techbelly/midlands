@@ -69,17 +69,26 @@ screen, and the place to start reading. Then, in order:
   number", "add", "emit").
 - [Staged](src/Umgeni/Staged.elm): the domain answered with symbols. Running
   the equations over a kernel leaves its IR.
-- [Elaborate](src/Umgeni/Elaborate.elm): a whole program. Types and
-  signatures, then each process by its kind: a kernel, a pipeline, a
-  template (a process that takes processes), or a family.
+- [Elaborate](src/Umgeni/Elaborate.elm): a whole program, put together
+  from three parts. [Declared](src/Umgeni/Elaborate/Declared.elm) is its
+  types and signatures; [Host](src/Umgeni/Elaborate/Host.elm) is what the
+  equations are given to ask about the program;
+  [Process](src/Umgeni/Elaborate/Process.elm) compiles each process by its
+  kind: a kernel, a pipeline, a template (a process that takes processes),
+  or a family.
 - [Substitute](src/Umgeni/Substitute.elm): a family is a process with a `⇒`
   in the middle, which *becomes* another pipeline part way through its
-  input. It is compiled away into two ordinary kernels.
+  input. It is compiled away into two ordinary kernels; its header shows
+  one, before and after. [Lowering](src/Umgeni/Substitute/Lowering.elm) is
+  the bookkeeping it does that with.
 - [Shape](src/Umgeni/Shape.elm): a type's skeleton, and how wide it is in a
   token.
 - [Ir](src/Umgeni/Ir.elm): the IR's types and the walks over it.
   [Ir/Read](src/Umgeni/Ir/Read.elm) makes it of what the equations leave;
   [Ir/Wire](src/Umgeni/Ir/Wire.elm) writes it as JSON.
+- [Results](src/Umgeni/Results.elm) and [Lists](src/Umgeni/Lists.elm): the
+  few things many modules want of a list, such as doing to each item
+  something that can fail.
 
 **The passes** ([src/Umgeni/Pass/](src/Umgeni/Pass/)), a module each, in
 the order they run:
@@ -98,7 +107,8 @@ the order they run:
 
 - [Js](src/Umgeni/Js.elm) writes JavaScript meant to be read; its header
   has an example. [CLike](src/Umgeni/CLike.elm) is expressions as text,
-  shared with WGSL, and [Scalar](src/Umgeni/Scalar.elm) is the one table of
+  and [CLike/Statements](src/Umgeni/CLike/Statements.elm) statements, both
+  shared with WGSL. [Scalar](src/Umgeni/Scalar.elm) is the one table of
   operators.
 - [Wasm](src/Umgeni/Wasm.elm) writes a whole pipeline as one WebAssembly
   module, byte by byte, with [Wasm/Binary](src/Umgeni/Wasm/Binary.elm),
@@ -176,7 +186,8 @@ elm make src/Main.elm --output=build/umgeni.js    # by hand; `ask` does this on 
 - The GPU lowering takes only pipelines that group and reduce by `+`; most
   of gezira is refused. WebAssembly leaves kernels with a prologue, and
   `DupCat` and `DupZip`, to JavaScript.
-- `Substitute` and the body of `Elaborate` are the hardest reading here.
+- `Substitute` is still the hardest reading here, with the WebAssembly
+  writer and its hand-written sort next.
 - The Elm is formatted by hand in elm-format's style, and has not been
   through elm-format itself.
 

@@ -26,11 +26,11 @@ names bound to values, and the equations loaded with all of it.
 
 import Dict exposing (Dict)
 import Mooi exposing (M, Value(..), andThen, fn0, fn1, fn2, fn3, pure1, pure2, pure3, succeed)
+import Mooi.Data exposing (record, text)
 import Mooi.Prelude
 import Nile.Ast as A
 import Nile.Decode
 import Nile.Encode
-import Umgeni.Data exposing (record, text)
 import Umgeni.Shape as Shape exposing (Shape, Stream)
 
 
@@ -304,7 +304,7 @@ load sources info domain =
 
 call : Meaning s -> String -> List (Value s) -> M s (Value s)
 call meaning name args =
-    Mooi.global meaning name |> andThen (\f -> Mooi.call f args)
+    Mooi.callNamed meaning name args
 
 
 {-| What the equations make of a kernel: the values its state starts with,

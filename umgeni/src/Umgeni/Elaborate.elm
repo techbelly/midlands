@@ -57,7 +57,7 @@ type alias Sources =
 
 type alias Outcome =
     { ir : Ir.Module
-    , unsupported : List ( String, String ) -- a process that did not elaborate, and why
+    , unsupported : List Ir.Refusal -- a process that did not elaborate, and why
     , templates : List String -- processes with process-typed parameters: instantiated where they are used
     }
 
@@ -101,7 +101,7 @@ loadSugar sources =
 
 type alias Compiling =
     { processes : List Ir.Process
-    , unsupported : List ( String, String )
+    , unsupported : List Ir.Refusal
     , templates : List String
     }
 
@@ -134,7 +134,7 @@ compileProcess loaded process compiling =
             Ok { compiling | processes = compiling.processes ++ processes }
 
         Err (Refused reason) ->
-            Ok { compiling | unsupported = compiling.unsupported ++ [ ( process.name, reason ) ] }
+            Ok { compiling | unsupported = compiling.unsupported ++ [ { name = process.name, reason = reason } ] }
 
         Err (Broken reason) ->
             Err ("'" ++ process.name ++ "': " ++ reason)
@@ -207,7 +207,7 @@ type alias HostProcess =
 
 hostProcesses : Declared -> List A.TopLevel -> Result String (List HostProcess)
 hostProcesses declared declarations =
-    Results.all (hostProcess declared) (List.filterMap suppliedByHost declarations)
+    Results.traverse (hostProcess declared) (List.filterMap suppliedByHost declarations)
 
 
 suppliedByHost : A.TopLevel -> Maybe { name : String, params : List A.Param, type_ : A.ProcessType }
@@ -229,7 +229,7 @@ hostProcess declared supplied =
             }
         )
         (Declared.plainStream declared supplied.name supplied.type_)
-        (Results.all (Declared.paramGroup declared) supplied.params)
+        (Results.traverse (Declared.paramGroup declared) supplied.params)
 
 
 signatureOf : Declared -> A.Process -> Maybe Ir.Signature
@@ -260,7 +260,7 @@ the reason.
 -}
 type alias Standing =
     { compiled : Set String
-    , unsupported : List ( String, String )
+    , unsupported : List Ir.Refusal
     }
 
 
@@ -289,7 +289,7 @@ dropIfBroken pipeline standing =
     case ( Set.member pipeline.name standing.compiled, missing ) of
         ( True, first :: _ ) ->
             { compiled = Set.remove pipeline.name standing.compiled
-            , unsupported = standing.unsupported ++ [ ( pipeline.name, "uses '" ++ first ++ "', which did not compile" ) ]
+            , unsupported = standing.unsupported ++ [ { name = pipeline.name, reason = "uses '" ++ first ++ "', which did not compile" } ]
             }
 
         _ ->
@@ -360,7 +360,7 @@ contexts sources everything modules =
             (\( declared, sugar ) ->
                 Declared.processesInOrder declarations declared
                     |> List.filter (isWanted everything declared)
-                    |> Results.all (context sugar declared)
+                    |> Results.traverse (context sugar declared)
                     |> Result.map (\found -> { program = Host.programInfo declared, kernels = List.filterMap identity found })
             )
 

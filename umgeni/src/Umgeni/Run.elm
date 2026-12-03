@@ -13,6 +13,7 @@ gives NaN: IR that elaboration made does not.
 import Array exposing (Array)
 import Dict exposing (Dict)
 import Umgeni.Ir as Ir exposing (Kernel, Process(..), ScalarExpr(..), Stage(..), Stmt(..))
+import Umgeni.Results as Results
 import Umgeni.Scalar as Scalar
 
 
@@ -47,7 +48,7 @@ process processes name params input =
             stages processes params p.stages input
 
         Just (FusedProcess f) ->
-            List.foldl (\r so -> Result.andThen (fusedRun processes params r) so) (Ok input) f.runs
+            Results.fold (fusedRun processes params) input f.runs
 
         Nothing ->
             Err ("there is no process '" ++ name ++ "' to run")
@@ -68,7 +69,7 @@ fusedRun processes params r input =
 
 stages : Processes -> List Float -> List Stage -> List Token -> Result String (List Token)
 stages processes params list input =
-    List.foldl (\s so -> Result.andThen (stage processes params s) so) (Ok input) list
+    Results.fold (stage processes params) input list
 
 
 stage : Processes -> List Float -> Stage -> List Token -> Result String (List Token)

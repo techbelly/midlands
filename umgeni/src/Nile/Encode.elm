@@ -5,19 +5,9 @@ the equations that say what Nile means (and anything else that reads the
 tree as data) expect it.
 -}
 
-import Dict
 import Mooi exposing (Value(..))
+import Mooi.Data exposing (node, record)
 import Nile.Ast as A
-
-
-node : String -> List ( String, Value s ) -> Value s
-node kind fields =
-    Rec (Dict.fromList (( "kind", Str kind ) :: fields))
-
-
-record : List ( String, Value s ) -> Value s
-record fields =
-    Rec (Dict.fromList fields)
 
 
 list : (a -> Value s) -> List a -> Value s

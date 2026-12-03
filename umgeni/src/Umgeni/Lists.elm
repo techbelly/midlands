@@ -1,4 +1,4 @@
-module Umgeni.Lists exposing (each, lines, mapThrough, when)
+module Umgeni.Lists exposing (lines, mapThrough, when)
 
 {-| What several of the passes and back ends each want of a list, said
 once.
@@ -21,13 +21,6 @@ when condition items =
 lines : List String -> String
 lines all =
     String.join "\n" (List.filter (\line -> line /= "") all)
-
-
-{-| Each item's result in order, or the first reason there is none.
--}
-each : (a -> Result error b) -> List a -> Result error (List b)
-each attempt items =
-    List.foldr (\item rest -> Result.map2 (::) (attempt item) rest) (Ok []) items
 
 
 {-| Each item made into something in order, each taking what the one

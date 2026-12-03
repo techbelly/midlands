@@ -35,3 +35,68 @@ a reader, and it can lie. Options: keep as is; check at least that the
 number of arrows matches the definition; drop it.
 
 My recommendation: keep, and check the count.
+
+## 3. The derivative page: a trick, or a table?
+
+`site/src/Page/Derivative.elm` has to make the tokens that carry "one along
+a direction". It used to be a 6×6 table of 0s and 1s. The worker replaced
+the table with `Curve.beziers (oneAlong direction)`: the same function that
+makes a curve's tokens, given a curve that is 1 in one coordinate and 0 in
+the others. That works because every number in a token is a sum of
+coordinates. It is shorter, and the critic called it "linearity used as a
+trick": it needs its comment, and it would be silently wrong if
+`Curve.beziers` ever added a constant.
+
+Options: keep it, with the comment; go back to a table, with names for the
+rows; keep it and add a test that `Curve.beziers` of the zero curve is all
+zeros (which is what the trick relies on).
+
+My recommendation: keep it and add the test. The critic judged the figures
+area converged at 7 apart from this.
+
+A smaller one on the same page: `Slopes` has the same fields as `Curve`
+(`a`, `b`, `c`, each a point). Should it be its own type, or openly "a
+curve of numbers"? I would leave it its own type.
+
+## 4. May the WebAssembly bytes change?
+
+The rule for today was that no pass changes any generated code, and
+`tools/corpus.json` holds the bytes. The hand-written sort in
+`umgeni/src/Umgeni/Wasm/InPlace.elm` reuses two locals for different
+things in different places (`borrowed`, `alsoBorrowed`), which is the
+least clear thing left in the back end. Giving each piece its own locals
+would read plainly and would change the bytes (not what they compute).
+
+Options: leave it; allow it, check the WebAssembly against JavaScript and
+the interpreter as the tests already do, and record the new hashes.
+
+My recommendation: allow it, as one commit of its own that changes nothing
+else. I have not done it.
+
+## 5. Small names
+
+Words I or a worker chose that the critics remarked on. Each is a rename
+and nothing more.
+
+- **`traverse`** for "do to every item something that can fail, and give
+  all the results or the first failure". It was `all`, `each` and
+  `traverse` in different modules; it is now `traverse` everywhere
+  (`Results.traverse`, `Mooi.traverse`, `Lowering.traverse`). It is the
+  word elm-community uses, and it is jargon. `each` is the plain word, but
+  mooi already uses `each` for "do it and keep nothing".
+- **`Standing`** (in `Wasm.elm`, where a statement stands: its slot, the
+  ifs around it). The critic found it the oddest and offered
+  `Surroundings`.
+- **`Texts`** (a request's Nile sources and equations): weak, left.
+- **`Invoke` / `PassOn`** (what a `⇒` stage does): kept; `Invoke` is the
+  one place the code does not say "call".
+
+## 6. A little speed, or a little plainness?
+
+In mooi's evaluator two tidy forms made the slowest test nearly a fifth
+slower (46 s to 54 s), so the worker kept the faster forms with a comment
+each: `isKind` written out instead of `kindOf fields == Just name`, and a
+record written out in `apply` instead of `{ function | given = … }`. They
+are in `mooi/src/Mooi.elm`.
+
+My recommendation: leave them as they are.

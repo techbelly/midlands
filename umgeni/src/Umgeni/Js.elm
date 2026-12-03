@@ -84,8 +84,10 @@ import Set
 import Umgeni.CLike as CLike exposing (Dialect)
 import Umgeni.CLike.Statements as Statements exposing (Slots)
 import Umgeni.Ir as Ir exposing (Fused, FusedStage, Kernel, Module, Process(..), Run(..), ScalarExpr(..), Stage(..), Stmt(..))
+import Umgeni.Ir.Wire as Wire
 import Umgeni.Lists exposing (lines, mapThrough, when)
 import Umgeni.Pass.Tail as Tail exposing (Looping(..))
+import Umgeni.Results as Results
 import Umgeni.Wasm as Wasm
 
 
@@ -98,7 +100,7 @@ type alias Options =
 
 generate : Options -> Module -> Result String String
 generate options library =
-    List.foldl (\process so -> Result.andThen (define options process) so) (Ok nothingWritten) library.processes
+    Results.fold (define options) nothingWritten library.processes
         |> Result.map (wholeLibrary options library)
 
 
@@ -120,8 +122,8 @@ wholeLibrary options library written =
             , written.memos
             , when options.countOps [ "let OPS = 0;" ]
             , written.definitions
-            , [ "rt.nameParams(R, " ++ E.encode 0 (signatures library) ++ ");"
-              , "rt.describeTypes(R, " ++ E.encode 0 (types library) ++ ");"
+            , [ "rt.nameParams(R, " ++ E.encode 0 (Wire.signatures library) ++ ");"
+              , "rt.describeTypes(R, " ++ E.encode 0 (Wire.types library) ++ ");"
               ]
             , when options.countOps [ "rt.describeOps(R, () => OPS);" ]
             , [ "return R;"
@@ -804,35 +806,6 @@ dialect options slots =
 local : String -> String
 local name =
     "_" ++ CLike.sanitize name
-
-
-
--- WHAT A HOST READS
-
-
-signatures : Module -> E.Value
-signatures library =
-    E.object
-        (List.map
-            (\signature -> ( signature.name, E.list (\param -> E.object [ ( "name", E.string param.name ), ( "width", E.int param.width ) ]) signature.params ))
-            library.signatures
-        )
-
-
-types : Module -> E.Value
-types library =
-    E.object
-        (List.map
-            (\layout ->
-                ( layout.name
-                , E.object
-                    [ ( "width", E.int layout.width )
-                    , ( "fields", E.object (List.map (\field -> ( field.path, E.object [ ( "at", E.int field.at ), ( "width", E.int field.width ) ] )) layout.fields) )
-                    ]
-                )
-            )
-            library.types
-        )
 
 
 

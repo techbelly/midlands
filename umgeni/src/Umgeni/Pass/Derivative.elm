@@ -1,4 +1,4 @@
-module Umgeni.Pass.Derivative exposing (Refusal, derivative)
+module Umgeni.Pass.Derivative exposing (derivative)
 
 {-| A library as its own derivative.
 
@@ -56,16 +56,8 @@ process the host supplies (nobody knows its derivative).
 
 import Dict exposing (Dict)
 import Set exposing (Set)
-import Umgeni.Ir as Ir exposing (Kernel, Module, Process(..), ScalarExpr(..), Stage(..), Stmt(..))
-import Umgeni.Lists exposing (each)
-
-
-{-| A process left out, and why.
--}
-type alias Refusal =
-    { name : String
-    , reason : String
-    }
+import Umgeni.Ir as Ir exposing (Kernel, Module, Process(..), Refusal, ScalarExpr(..), Stage(..), Stmt(..))
+import Umgeni.Results as Results
 
 
 {-| The module in n directions, and the processes left out of it. An error
@@ -73,7 +65,7 @@ is a mistake in the compiler: IR that reads a local before binding it.
 -}
 derivative : Int -> Module -> Result String { ir : Module, unsupported : List Refusal }
 derivative n m =
-    each (process n (Set.fromList (List.map .name m.host))) m.processes
+    Results.traverse (process n (Set.fromList (List.map .name m.host))) m.processes
         |> Result.map (\taken -> dropUnmade { processes = List.filterMap made taken, unsupported = List.filterMap refused taken })
         |> Result.map (\derived -> { ir = { m | processes = derived.processes, host = [] }, unsupported = derived.unsupported })
 
@@ -191,7 +183,7 @@ stageNames =
 -}
 stages : Int -> Set String -> List Stage -> Result String (List Stage)
 stages n host =
-    each (stage n host)
+    Results.traverse (stage n host)
 
 
 stage : Int -> Set String -> Stage -> Result String Stage
@@ -302,7 +294,7 @@ branch of an `if` is not known after it.
 -}
 block : Taking -> Bound -> List Stmt -> Result String (List Stmt)
 block taking outer stmts =
-    List.foldl (\st so -> Result.andThen (next taking st) so) (Ok { latestFirst = [], bound = outer }) stmts
+    Results.fold (next taking) { latestFirst = [], bound = outer } stmts
         |> Result.map (\written -> List.reverse written.latestFirst)
 
 
@@ -394,7 +386,7 @@ each direction's derivatives.
 -}
 wide : Taking -> Bound -> List ScalarExpr -> Result String (List ScalarExpr)
 wide taking bound values =
-    each (dual taking bound) values
+    Results.traverse (dual taking bound) values
         |> Result.map
             (\duals ->
                 List.map .v duals

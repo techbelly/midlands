@@ -29,8 +29,8 @@ import Umgeni.Dual
 import Umgeni.Elaborate
 import Umgeni.Gpu.Lower
 import Umgeni.Gpu.Sink
-import Umgeni.Gpu.Wire
 import Umgeni.Gpu.Texture
+import Umgeni.Gpu.Wire
 import Umgeni.Ir
 import Umgeni.Ir.Wire
 import Umgeni.Run
@@ -429,7 +429,7 @@ encode said =
         Elaborated { ir, unsupported, templates } ->
             E.object
                 [ ( "ir", Umgeni.Ir.Wire.module_ ir )
-                , ( "unsupported", E.list (\( name, reason ) -> refusal { name = name, reason = reason }) unsupported )
+                , ( "unsupported", E.list refusal unsupported )
                 , ( "templates", E.list E.string templates )
                 ]
 

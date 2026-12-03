@@ -1,6 +1,6 @@
 module Umgeni.Ir exposing
     ( Module, Process(..), Kernel, Pipeline, Fused, Host, Access(..)
-    , Signature, RecordLayout, FieldLayout
+    , Signature, RecordLayout, FieldLayout, Refusal
     , Stage(..), Run(..), FusedStage
     , Stmt(..), ForwardStage(..), Call, ScalarExpr(..)
     , processName, mapKernels, mapRegions, inputWidthOf, paramReads
@@ -147,6 +147,15 @@ type alias Host =
     , paramWidth : Int
     , inputWidth : Int
     , outputWidth : Int
+    }
+
+
+{-| A process left out of the library, and why. The rest of the library is
+compiled without it.
+-}
+type alias Refusal =
+    { name : String
+    , reason : String
     }
 
 

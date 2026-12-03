@@ -18,12 +18,12 @@ type_ v =
                     Just (A.NamedType name)
 
                 ( Just (Str "tupleType"), _, Just (List elements) ) ->
-                    Maybe.map A.TupleType (all type_ elements)
+                    Maybe.map A.TupleType (traverse type_ elements)
 
                 ( Just (Str "recordType"), _, _ ) ->
                     case Dict.get "fields" has of
                         Just (List groups) ->
-                            Maybe.map A.RecordType (all param groups)
+                            Maybe.map A.RecordType (traverse param groups)
 
                         _ ->
                             Nothing
@@ -41,7 +41,7 @@ param v =
         Rec has ->
             case ( Dict.get "names" has, Dict.get "type" has ) of
                 ( Just (List names), Just t ) ->
-                    Maybe.map2 A.Param (all text names) (type_ t)
+                    Maybe.map2 A.Param (traverse text names) (type_ t)
 
                 _ ->
                     Nothing
@@ -60,6 +60,8 @@ text v =
             Nothing
 
 
-all : (a -> Maybe b) -> List a -> Maybe (List b)
-all f xs =
+{-| What each element reads as, or nothing if any of them does not.
+-}
+traverse : (a -> Maybe b) -> List a -> Maybe (List b)
+traverse f xs =
     List.foldr (\x rest -> Maybe.map2 (::) (f x) rest) (Just []) xs

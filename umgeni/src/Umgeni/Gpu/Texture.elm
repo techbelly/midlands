@@ -25,7 +25,8 @@ paints them on the CPU.
 import Dict exposing (Dict)
 import Umgeni.Gpu.Wgsl as Wgsl
 import Umgeni.Ir as Ir exposing (FusedStage, Kernel, Module, Process(..), Run(..), ScalarExpr, Stage(..), Stmt(..))
-import Umgeni.Lists exposing (each, lines)
+import Umgeni.Lists exposing (lines)
+import Umgeni.Results as Results
 
 
 {-| The WGSL of the process of that name as a texture, or why it is not
@@ -285,11 +286,11 @@ its colours written in).
 -}
 arguments : List String -> List (List ScalarExpr) -> Result String (List String)
 arguments params args =
-    each (\e -> Wgsl.overParams (Wgsl.nth params) e |> Result.mapError (\kind -> "pipeline " ++ kind)) (List.concat args)
+    Results.traverse (\e -> Wgsl.overParams (Wgsl.nth params) e |> Result.mapError (\kind -> "pipeline " ++ kind)) (List.concat args)
 
 
 {-| Steps one after another, each taking what the one before left.
 -}
 inTurn : List Step -> Step
 inTurn steps painting =
-    List.foldl Result.andThen (Ok painting) steps
+    Results.fold (\step soFar -> step soFar) painting steps

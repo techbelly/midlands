@@ -13,11 +13,11 @@ Umgeni.Elaborate.Declared, and writes the answer out as data again.
 
 import Dict exposing (Dict)
 import Mooi exposing (Error, Value(..), andThen, fn1, fn2, fn3, pure1, pure2, pure3)
+import Mooi.Data as Data exposing (text)
 import Mooi.Prelude
 import Nile.Ast as A
 import Nile.Decode
 import Nile.Encode
-import Umgeni.Data as Data exposing (text)
 import Umgeni.Elaborate.Declared as Declared exposing (Declared)
 import Umgeni.Meaning as Meaning
 import Umgeni.Shape as Shape exposing (Shape(..))

@@ -82,7 +82,7 @@ declareOther declaration declared =
 operator : Declared -> A.OpDef -> Result String OpEntry
 operator declared definition =
     Result.map2 (\params result -> { params = params, result = result, body = definition.body })
-        (Results.all (\( name, type_ ) -> shapeOf declared type_ |> Result.map (Tuple.pair name)) definition.params)
+        (Results.traverse (\( name, type_ ) -> shapeOf declared type_ |> Result.map (Tuple.pair name)) definition.params)
         (shapeOf declared definition.resultType)
 
 
@@ -156,11 +156,11 @@ resolve types name type_ =
             Result.fromMaybe ("unknown type '" ++ other ++ "'") (Dict.get other types)
 
         A.TupleType elements ->
-            Results.all (resolve types Nothing) elements
+            Results.traverse (resolve types Nothing) elements
                 |> Result.map (\shapes -> Record name (List.map (Shape.Field Nothing) shapes))
 
         A.RecordType groups ->
-            Results.all (fieldGroup types) groups
+            Results.traverse (fieldGroup types) groups
                 |> Result.map (\fields -> Record name (List.concat fields))
 
 
@@ -211,7 +211,7 @@ paramGroup declared group =
 -}
 paramGroups : Declared -> A.Process -> Result String (List ParamGroup)
 paramGroups declared process =
-    Results.all
+    Results.traverse
         (\group ->
             case ( isProcessType declared group.type_, group.type_ ) of
                 ( True, A.NamedType typeName ) ->
