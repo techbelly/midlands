@@ -14,7 +14,8 @@ does not leave the module's memory until it is output.
     SortBy, GroupBy,       the kernels before it leave their tokens in a
       Reverse, ReduceBy      buffer instead; at the end of the stream the buffer
                              is sorted, reversed or reduced where it lies
-                             (Umgeni.Wasm.InPlace) and read out to the kernels after
+                             (Umgeni.Wasm.Sort, Reverse and Reduce) and read out
+                             to the kernels after
     state, arguments       globals, each an f64
 
 A module's memory, from the bottom: the pipeline's parameters; the output
@@ -38,7 +39,9 @@ import Umgeni.Lists as Lists exposing (mapThrough)
 import Umgeni.Pass.Tail as Tail exposing (Looping(..))
 import Umgeni.Wasm.Binary as Binary exposing (..)
 import Umgeni.Wasm.Expression as Expression exposing (Slots)
-import Umgeni.Wasm.InPlace as InPlace
+import Umgeni.Wasm.Reduce as Reduce
+import Umgeni.Wasm.Reverse as Reverse
+import Umgeni.Wasm.Sort as Sort
 
 
 {-| Where a module's output and input buffers sit in its memory, and how
@@ -307,7 +310,7 @@ type alias Buffer =
 type Barrier
     = SortedBy (List Int) -- the keys' fields, the first the major one
     | Backwards
-    | Reduced Int InPlace.Reduction -- by the function of this number
+    | Reduced Int Reduce.Reduction -- by the function of this number
 
 
 {-| The next function's number, the next global's, and the first byte of
@@ -555,8 +558,8 @@ functions places =
     List.concat
         [ [ Numbered places.ensure (ensure places) ]
         , List.concatMap (partFunctions places) places.parts
-        , [ Numbered places.sort (InPlace.sort { heap = places.heap, ensure = places.ensure })
-          , Numbered places.reverse InPlace.reverse
+        , [ Numbered places.sort (Sort.sort { heap = places.heap, ensure = places.ensure })
+          , Numbered places.reverse Reverse.reverse
           , Numbered places.init (init places)
           , Numbered places.end (endOfStream places)
           , Numbered places.push (push places)
@@ -594,7 +597,7 @@ reduction : Buffer -> Barrier -> Maybe (Numbered Function)
 reduction buffer barrier =
     case barrier of
         Reduced function how ->
-            Just (Numbered function (InPlace.reduce how { base = buffer.base, top = buffer.top }))
+            Just (Numbered function (Reduce.reduce how { base = buffer.base, top = buffer.top }))
 
         _ ->
             Nothing

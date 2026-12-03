@@ -116,8 +116,10 @@ the order they run:
   operators.
 - [Wasm](src/Umgeni/Wasm.elm) writes a whole pipeline as one WebAssembly
   module, byte by byte, with [Wasm/Binary](src/Umgeni/Wasm/Binary.elm),
-  [Wasm/Expression](src/Umgeni/Wasm/Expression.elm) and
-  [Wasm/InPlace](src/Umgeni/Wasm/InPlace.elm) (a sort, written by hand).
+  [Wasm/Expression](src/Umgeni/Wasm/Expression.elm), and three functions
+  written by hand: [Wasm/Sort](src/Umgeni/Wasm/Sort.elm),
+  [Wasm/Reverse](src/Umgeni/Wasm/Reverse.elm) and
+  [Wasm/Reduce](src/Umgeni/Wasm/Reduce.elm).
 - [Gpu/Lower](src/Umgeni/Gpu/Lower.elm) turns a pipeline into compute
   passes, if the Nile says its sums may be done in any order, and refuses it
   with the reason if not. [Gpu/Texture](src/Umgeni/Gpu/Texture.elm) writes a
