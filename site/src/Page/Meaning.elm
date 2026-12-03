@@ -107,23 +107,23 @@ wrong with the sum or with them.
 readings : Model -> Result String Readings
 readings model =
     Result.map2 Tuple.pair (parse model.sum) (Mooi.load model.equations Mooi.Prelude.prelude)
-        |> Result.andThen
-            (\( tree, equations ) ->
-                let
-                    ask name args =
-                        (Mooi.global equations name |> Mooi.andThen (\f -> Mooi.call f args)) { host = (), once = Dict.empty }
-                            |> Result.map Tuple.first
-                            |> Result.mapError (complaint name)
+        |> Result.andThen (\( tree, equations ) -> readEachWay equations (encode tree) model.x)
 
-                    e =
-                        encode tree
-                in
-                Result.map4 Readings
-                    (ask "value" [ e, Num model.x ] |> Result.map shown)
-                    (ask "program" [ e ] |> Result.map shown)
-                    (ask "slope" [ e, Num model.x ] |> Result.map slopeShown)
-                    (ask "simpler" [ e ] |> Result.andThen (\simple -> ask "program" [ simple ]) |> Result.map shown)
-            )
+
+{-| A tree read each way the equations offer. What `simpler` makes of it is
+a tree too, and is shown as `program` reads that.
+-}
+readEachWay : Mooi.Program () -> Value () -> Float -> Result String Readings
+readEachWay equations tree x =
+    let
+        ask name arguments =
+            Mooi.ask equations name arguments |> Result.mapError (complaint name)
+    in
+    Result.map4 Readings
+        (ask "value" [ tree, Num x ] |> Result.map shown)
+        (ask "program" [ tree ] |> Result.map shown)
+        (ask "slope" [ tree, Num x ] |> Result.map slopeShown)
+        (ask "simpler" [ tree ] |> Result.andThen (\simple -> ask "program" [ simple ]) |> Result.map shown)
 
 
 complaint : String -> Mooi.Error -> String

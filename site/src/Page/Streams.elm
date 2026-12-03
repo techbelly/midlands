@@ -11,13 +11,13 @@ spans as the picture. Beside it, the stream's first tokens as numbers.
 -}
 
 import Browser
+import Figure.Choice as Choice
 import Figure.Curve as Curve exposing (Curve, Handle)
 import Figure.Drag as Drag exposing (Drag)
 import Figure.Library exposing (Flags)
 import Figure.Number exposing (decimal)
 import Html exposing (Html)
 import Html.Attributes as HA
-import Html.Events as HE
 import Svg exposing (Svg)
 import Svg.Attributes as SA
 import Umgeni.Ir as Ir exposing (Process(..))
@@ -121,30 +121,16 @@ with one more pipeline in it, `Rasterize` cut short, run over the shape.
 -}
 streamAfter : Int -> Curve -> Ir.Module -> Result String (List Token)
 streamAfter count curve library =
-    case List.filterMap rasterize library.processes of
-        pipeline :: _ ->
+    case Figure.Library.process "Rasterize" library of
+        Just (PipelineProcess pipeline) ->
             Umgeni.Run.run
                 { library | processes = PipelineProcess { pipeline | name = "CutShort", stages = List.take count pipeline.stages } :: library.processes }
                 "CutShort"
                 []
                 (Curve.beziers curve)
 
-        [] ->
-            Err "This library has no pipeline called Rasterize."
-
-
-rasterize : Process -> Maybe Ir.Pipeline
-rasterize process =
-    case process of
-        PipelineProcess p ->
-            if p.name == "Rasterize" then
-                Just p
-
-            else
-                Nothing
-
         _ ->
-            Nothing
+            Err "This library has no pipeline called Rasterize."
 
 
 
@@ -163,8 +149,7 @@ view model =
             Ok stream ->
                 Html.div [ HA.class "beside" ]
                     [ Html.figure []
-                        [ Svg.svg [ SA.class "pixels", SA.viewBox ("0 0 " ++ String.fromFloat Curve.side ++ " " ++ String.fromFloat Curve.side) ]
-                            (drawn place.kind stream ++ [ Curve.grid, Curve.outline model.curve, Svg.map Dragged (Curve.handles model.curve) ])
+                        [ Curve.picture (drawn place.kind stream ++ [ Curve.grid, Curve.outline model.curve, Svg.map Dragged (Curve.handles model.curve) ])
                         , Html.figcaption [] [ Html.text place.says ]
                         ]
                     , tokens place.kind stream
@@ -177,17 +162,7 @@ view model =
 
 stageButton : Int -> Int -> Place -> Html Msg
 stageButton looking index place =
-    Html.button
-        [ HA.attribute "aria-pressed"
-            (if index == looking then
-                "true"
-
-             else
-                "false"
-            )
-        , HE.onClick (Looked index)
-        ]
-        [ Html.text place.stage ]
+    Choice.button { chosen = index == looking, choose = Looked index } place.stage
 
 
 {-| A stream as a picture.
@@ -205,30 +180,14 @@ drawn kind stream =
             List.map Curve.covered (List.filter Curve.covers (List.filterMap Curve.span stream))
 
 
-{-| An edge sample: its pixel, tinted by the area it says (one colour for
-an edge going down, another for one going up).
+{-| An edge sample: the pixel its point is in, tinted by the area it says
+(one colour for an edge going down, another for one going up).
 -}
 sample : Token -> Maybe (Svg msg)
 sample token =
     case token of
-        [ x, y, a, _ ] ->
-            Just
-                (Svg.rect
-                    [ SA.class
-                        (if a < 0 then
-                            "minus"
-
-                         else
-                            "plus"
-                        )
-                    , SA.x (String.fromFloat (x - 0.5))
-                    , SA.y (String.fromFloat (y - 0.5))
-                    , SA.width "1"
-                    , SA.height "1"
-                    , SA.fillOpacity (String.fromFloat (0.15 + 0.85 * min 1 (abs a)))
-                    ]
-                    []
-                )
+        [ x, y, area, _ ] ->
+            Just (Curve.pixel (Curve.bySign area) ( floor x, floor y ) (0.15 + 0.85 * min 1 (abs area)))
 
         _ ->
             Nothing

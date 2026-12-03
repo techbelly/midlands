@@ -1,4 +1,4 @@
-module Figure.Library exposing (Flags, elaborated)
+module Figure.Library exposing (Flags, elaborated, process)
 
 {-| What a page hands a figure when it starts: Nile sources as text, in
 order (types first), and the equations that say what Nile means. Elm cannot
@@ -23,3 +23,11 @@ elaborated flags =
     Nile.Parse.parseProgram flags.nile
         |> Result.andThen (Umgeni.Elaborate.elaborate flags.mooi)
         |> Result.map .ir
+
+
+{-| The process of that name in a library, if it has one.
+-}
+process : String -> Ir.Module -> Maybe Ir.Process
+process name library =
+    List.filter (\candidate -> Ir.processName candidate == name) library.processes
+        |> List.head

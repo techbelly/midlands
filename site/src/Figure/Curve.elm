@@ -1,4 +1,4 @@
-module Figure.Curve exposing (Curve, Handle(..), Msg, Span, area, beziers, covered, covers, grid, handles, outline, side, span, start, update)
+module Figure.Curve exposing (Curve, Handle(..), Msg, Span, Tint(..), area, beziers, bySign, covered, covers, grid, handles, outline, picture, pixel, shape, side, span, start, update)
 
 {-| The shape several pages draw: a quadratic Bézier and the straight line
 back to its start, on a small grid of pixels, with its three points to
@@ -40,6 +40,15 @@ type alias Span =
     , coverage : Float
     , length : Float
     }
+
+
+{-| What a pixel is filled with: the picture's ink, or one of two colours
+for a number above zero and a number below.
+-}
+type Tint
+    = Covered
+    | Plus
+    | Minus
 
 
 {-| The picture is this many pixels each way.
@@ -118,19 +127,65 @@ covers s =
 -- THE PICTURE'S PIECES
 
 
+{-| The picture: these, drawn one over another on a square of as many
+units each way as there are pixels.
+-}
+picture : List (Svg msg) -> Svg msg
+picture drawn =
+    Svg.svg [ SA.class "pixels", SA.viewBox ("0 0 " ++ String.fromFloat side ++ " " ++ String.fromFloat side) ] drawn
+
+
 {-| A span's pixels, as dark as they are covered.
 -}
 covered : Span -> Svg msg
 covered s =
+    filled Covered { left = s.x - 0.5, top = s.y - 0.5, width = s.length } s.coverage
+
+
+{-| The pixel in a column and a row, filled so strongly (0 to 1).
+-}
+pixel : Tint -> ( Int, Int ) -> Float -> Svg msg
+pixel tint ( column, row ) strength =
+    filled tint { left = toFloat column, top = toFloat row, width = 1 } strength
+
+
+filled : Tint -> { left : Float, top : Float, width : Float } -> Float -> Svg msg
+filled tint pixels strength =
     Svg.rect
-        [ SA.class "covered"
-        , SA.x (String.fromFloat (s.x - 0.5))
-        , SA.y (String.fromFloat (s.y - 0.5))
-        , SA.width (String.fromFloat s.length)
+        [ SA.class (classOf tint)
+        , SA.x (String.fromFloat pixels.left)
+        , SA.y (String.fromFloat pixels.top)
+        , SA.width (String.fromFloat pixels.width)
         , SA.height "1"
-        , SA.fillOpacity (String.fromFloat s.coverage)
+        , SA.fillOpacity (String.fromFloat strength)
         ]
         []
+
+
+{-| The stylesheet's name for a tint.
+-}
+classOf : Tint -> String
+classOf tint =
+    case tint of
+        Covered ->
+            "covered"
+
+        Plus ->
+            "plus"
+
+        Minus ->
+            "minus"
+
+
+{-| The tint for a number that may be above zero or below it.
+-}
+bySign : Float -> Tint
+bySign number =
+    if number < 0 then
+        Minus
+
+    else
+        Plus
 
 
 {-| The pixels' edges.
@@ -148,11 +203,18 @@ grid =
 point that pulls it.
 -}
 outline : Curve -> Svg msg
-outline { a, b, c } =
+outline curve =
     Svg.g []
-        [ Svg.path [ SA.class "controls", SA.d ("M" ++ at a ++ "L" ++ at b ++ "L" ++ at c) ] []
-        , Svg.path [ SA.class "outline", SA.d ("M" ++ at a ++ "Q" ++ at b ++ " " ++ at c ++ "Z") ] []
+        [ Svg.path [ SA.class "controls", SA.d ("M" ++ at curve.a ++ "L" ++ at curve.b ++ "L" ++ at curve.c) ] []
+        , shape [ SA.class "outline" ] curve
         ]
+
+
+{-| A curve and the line back, as the browser draws them.
+-}
+shape : List (Svg.Attribute msg) -> Curve -> Svg msg
+shape attributes curve =
+    Svg.path (attributes ++ [ SA.d ("M" ++ at curve.a ++ "Q" ++ at curve.b ++ " " ++ at curve.c ++ "Z") ]) []
 
 
 {-| The three points, to be taken and dragged.

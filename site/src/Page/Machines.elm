@@ -16,6 +16,7 @@ Elm cannot run the code it generates, so it asks the page to
 
 import Browser
 import Dict exposing (Dict)
+import Figure.Choice as Choice
 import Figure.Curve as Curve exposing (Curve, Handle)
 import Figure.Drag as Drag exposing (Drag)
 import Figure.Library exposing (Flags)
@@ -23,12 +24,10 @@ import Figure.Number exposing (decimal)
 import Figure.Source
 import Html exposing (Html)
 import Html.Attributes as HA
-import Html.Events as HE
 import Json.Decode as D
 import Json.Encode as E
 import Svg exposing (Svg)
-import Svg.Attributes as SA
-import Umgeni.Compile as Compile exposing (Target(..))
+import Umgeni.Compile as Compile
 import Umgeni.Gpu.Lower as Lower exposing (Plan)
 import Umgeni.Gpu.Sink as Sink
 import Umgeni.Gpu.Wire
@@ -69,9 +68,8 @@ init flags =
         , nile = Figure.Source.between "WindPix" "-- The pixels themselves" (String.join "\n" (List.drop 3 flags.nile))
         , curve = Curve.start
         , drag = Drag.none
-        , looking = JavaScript
-        , pictures = Dict.empty
-        , asked = Dict.empty
+        , looking = Hosted JavaScript
+        , work = List.map (\machine -> { machine = machine, picture = Nothing, busyWith = Nothing }) machines
         }
 
 
@@ -79,9 +77,16 @@ init flags =
 -- TYPES
 
 
+{-| The interpreter runs the IR as it stands, here in Elm. The others run
+code Elm has generated and cannot run, so the page runs it.
+-}
 type Machine
-    = Interpreter -- the IR, run as it stands, in Elm
-    | JavaScript
+    = Interpreter
+    | Hosted Hosted
+
+
+type Hosted
+    = JavaScript
     | WebAssembly
     | Gpu
 
@@ -103,16 +108,25 @@ type alias Model =
     , curve : Curve
     , drag : Drag Handle
     , looking : Machine -- whose picture and code are shown
-    , pictures : Dict String Picture -- what each machine last made, by its name
-    , asked : Dict String Curve -- the curve each machine is working on now, if it is
+    , work : List Work -- each machine's
     }
 
 
-{-| A machine's answer: each covered pixel, and how long it took (which the
-interpreter does not say).
+{-| A machine's work: the last picture it made, and the curve it is working
+on now, if it is. (The interpreter never is: it answers at once.)
+-}
+type alias Work =
+    { machine : Machine
+    , picture : Maybe Picture
+    , busyWith : Maybe Curve
+    }
+
+
+{-| What a machine made of a curve: each covered pixel, or why there are
+none; and how long it took (which the interpreter does not say).
 -}
 type alias Picture =
-    { curve : Curve -- the curve it is a picture of
+    { curve : Curve
     , pixels : Result String (List Pixel)
     , ms : Maybe Float
     }
@@ -125,10 +139,18 @@ type alias Pixel =
     }
 
 
+{-| What the page says a hosted machine made: the pixels, and the time.
+-}
+type alias Drawing =
+    { pixels : List Pixel
+    , ms : Float
+    }
+
+
 type Msg
     = Dragged Curve.Msg
     | Looked Machine
-    | Answered String (Result String ( List Pixel, Float )) -- a machine, by name, and what it made
+    | Answered Hosted (Result String Drawing)
     | Ignored
 
 
@@ -145,23 +167,7 @@ pipeline =
 
 machines : List Machine
 machines =
-    [ Interpreter, JavaScript, WebAssembly, Gpu ]
-
-
-name : Machine -> String
-name machine =
-    case machine of
-        Interpreter ->
-            "the IR as it stands"
-
-        JavaScript ->
-            "JavaScript"
-
-        WebAssembly ->
-            "WebAssembly"
-
-        Gpu ->
-            "WGSL, on the GPU"
+    [ Interpreter, Hosted JavaScript, Hosted WebAssembly, Hosted Gpu ]
 
 
 make : Flags -> Result String Made
@@ -190,22 +196,14 @@ make flags =
 -}
 wasmOf : Ir.Module -> List Int
 wasmOf ir =
-    List.filterMap
-        (\process ->
-            case process of
-                FusedProcess f ->
-                    if f.name == pipeline then
-                        Ir.inputWidthOf f |> Maybe.map (\width -> (Umgeni.Wasm.compilePipeline f.runs width f.paramWidth).bytes)
+    case Figure.Library.process pipeline ir of
+        Just (FusedProcess fused) ->
+            Ir.inputWidthOf fused
+                |> Maybe.map (\width -> (Umgeni.Wasm.compilePipeline fused.runs width fused.paramWidth).bytes)
+                |> Maybe.withDefault []
 
-                    else
-                        Nothing
-
-                _ ->
-                    Nothing
-        )
-        ir.processes
-        |> List.head
-        |> Maybe.withDefault []
+        _ ->
+            []
 
 
 update : Msg -> Model -> ( Model, Cmd Msg )
@@ -221,24 +219,14 @@ update msg model =
         Looked machine ->
             ( { model | looking = machine }, Cmd.none )
 
-        Answered machine made ->
-            case Dict.get machine model.asked of
-                Just curve ->
-                    askAll
-                        { model
-                            | asked = Dict.remove machine model.asked
-                            , pictures = Dict.insert machine { curve = curve, pixels = Result.map Tuple.first made, ms = Result.toMaybe made |> Maybe.map Tuple.second } model.pictures
-                        }
-
-                Nothing ->
-                    ( model, Cmd.none )
+        Answered hosted said ->
+            askAll { model | work = List.map (answered hosted said) model.work }
 
         Ignored ->
             ( model, Cmd.none )
 
 
-{-| Every machine set to work on the curve as it now is, unless it is busy
-(it will be asked again when it answers) or has done it already.
+{-| Every machine set to work on the curve as it now is.
 -}
 askAll : Model -> ( Model, Cmd Msg )
 askAll model =
@@ -247,41 +235,65 @@ askAll model =
             ( model, Cmd.none )
 
         Ok made ->
-            List.foldl
-                (\machine ( m, cmds ) ->
-                    let
-                        key =
-                            name machine
+            let
+                ( work, asking ) =
+                    List.unzip (List.map (ask made model.curve) model.work)
+            in
+            -- Elm sends a batch to a port last first. Turned round, the page is asked in the machines' order.
+            ( { model | work = work }, Cmd.batch (List.reverse asking) )
 
-                        done =
-                            Maybe.map .curve (Dict.get key m.pictures) == Just m.curve
-                    in
-                    if done || Dict.member key m.asked then
-                        ( m, cmds )
 
-                    else
-                        case machine of
-                            Interpreter ->
-                                -- Elm runs this one itself, and at once
-                                ( { m | pictures = Dict.insert key { curve = m.curve, pixels = interpreted made.ir m.curve, ms = Nothing } m.pictures }, cmds )
+{-| A machine set to work on a curve, unless it is busy (it will be asked
+again when it answers) or its picture is of that curve already. The
+interpreter answers at once.
+-}
+ask : Made -> Curve -> Work -> ( Work, Cmd Msg )
+ask made curve work =
+    if work.busyWith /= Nothing || Maybe.map .curve work.picture == Just curve then
+        ( work, Cmd.none )
 
-                            _ ->
-                                case request made machine m.curve of
-                                    Ok asking ->
-                                        ( { m | asked = Dict.insert key m.curve m.asked }, toHost asking :: cmds )
+    else
+        case work.machine of
+            Interpreter ->
+                ( { work | picture = Just { curve = curve, pixels = interpreted made.ir curve, ms = Nothing } }, Cmd.none )
 
-                                    Err why ->
-                                        ( { m | pictures = Dict.insert key { curve = m.curve, pixels = Err why, ms = Nothing } m.pictures }, cmds )
-                )
-                ( model, [] )
-                machines
-                |> Tuple.mapSecond Cmd.batch
+            Hosted hosted ->
+                askThePage made hosted curve work
+
+
+{-| The page asked to run a hosted machine. If what it would run could not
+be made, the reason is the machine's picture.
+-}
+askThePage : Made -> Hosted -> Curve -> Work -> ( Work, Cmd Msg )
+askThePage made hosted curve work =
+    case request made hosted curve of
+        Ok asking ->
+            ( { work | busyWith = Just curve }, toHost asking )
+
+        Err why ->
+            ( { work | picture = Just { curve = curve, pixels = Err why, ms = Nothing } }, Cmd.none )
 
 
 interpreted : Ir.Module -> Curve -> Result String (List Pixel)
 interpreted ir curve =
     Umgeni.Run.run ir pipeline [] (Curve.beziers curve)
         |> Result.map (List.filterMap point)
+
+
+{-| A hosted machine's work once the page has answered for it: a picture of
+the curve it was busy with.
+-}
+answered : Hosted -> Result String Drawing -> Work -> Work
+answered hosted said work =
+    case ( work.machine == Hosted hosted, work.busyWith ) of
+        ( True, Just curve ) ->
+            { work
+                | busyWith = Nothing
+                , picture = Just { curve = curve, pixels = Result.map .pixels said, ms = Result.toMaybe said |> Maybe.map .ms }
+            }
+
+        _ ->
+            work
 
 
 {-| How far apart the machines' pictures of this curve are: the largest
@@ -291,30 +303,12 @@ Nothing, until every machine has answered for this curve.
 apart : Model -> Maybe Float
 apart model =
     let
-        pictures =
-            List.filterMap
-                (\machine ->
-                    Dict.get (name machine) model.pictures
-                        |> Maybe.andThen
-                            (\picture ->
-                                if picture.curve == model.curve then
-                                    Result.toMaybe picture.pixels
-
-                                else
-                                    Nothing
-                            )
-                )
-                machines
-
-        byPlace pixels =
-            Dict.fromList (List.map (\p -> ( ( p.x, p.y ), p.coverage )) (List.filter (\p -> p.coverage > 0) pixels))
-
-        difference a b =
-            Dict.merge (\_ c worst -> max worst c) (\_ c d worst -> max worst (abs (c - d))) (\_ d worst -> max worst d) (byPlace a) (byPlace b) 0
+        drawn =
+            List.filterMap (pixelsOf model.curve) model.work
     in
-    case pictures of
+    case drawn of
         first :: others ->
-            if List.length pictures == List.length machines then
+            if List.length drawn == List.length model.work then
                 Just (List.foldl (\other worst -> max worst (difference first other)) 0 others)
 
             else
@@ -322,6 +316,41 @@ apart model =
 
         [] ->
             Nothing
+
+
+{-| The pixels a machine covered, if its picture is of this curve.
+-}
+pixelsOf : Curve -> Work -> Maybe (List Pixel)
+pixelsOf curve work =
+    case work.picture of
+        Just picture ->
+            if picture.curve == curve then
+                Result.toMaybe picture.pixels
+
+            else
+                Nothing
+
+        Nothing ->
+            Nothing
+
+
+{-| The largest difference in any pixel's coverage between two pictures. A
+pixel that only one of them has is not covered in the other.
+-}
+difference : List Pixel -> List Pixel -> Float
+difference one other =
+    Dict.merge
+        (\_ c worst -> max worst c)
+        (\_ c d worst -> max worst (abs (c - d)))
+        (\_ d worst -> max worst d)
+        (coverageByPlace one)
+        (coverageByPlace other)
+        0
+
+
+coverageByPlace : List Pixel -> Dict ( Int, Int ) Float
+coverageByPlace pixels =
+    Dict.fromList (List.map (\p -> ( ( p.x, p.y ), p.coverage )) (List.filter (\p -> p.coverage > 0) pixels))
 
 
 
@@ -336,66 +365,68 @@ view model =
 
         Ok made ->
             Html.div []
-                [ Html.div [ HA.class "choices" ] (List.map (choice model) machines)
+                [ Html.div [ HA.class "choices" ] (List.map (choice model.looking) model.work)
                 , Html.div [ HA.class "beside" ]
                     [ Html.figure []
-                        [ Svg.svg [ SA.class "pixels", SA.viewBox ("0 0 " ++ String.fromFloat Curve.side ++ " " ++ String.fromFloat Curve.side) ]
-                            (shown model ++ [ Curve.grid, Curve.outline model.curve, Svg.map Dragged (Curve.handles model.curve) ])
+                        [ Curve.picture (shown model ++ [ Curve.grid, Curve.outline model.curve, Svg.map Dragged (Curve.handles model.curve) ])
                         , Html.figcaption [] (caption model)
                         ]
-                    , if model.looking == Interpreter then
-                        Figure.Source.view model.nile
+                    , case model.looking of
+                        Interpreter ->
+                            Figure.Source.view model.nile
 
-                      else
-                        Figure.Source.plain (code made model.looking)
+                        Hosted hosted ->
+                            Figure.Source.plain (code made hosted)
                     ]
                 ]
 
 
-choice : Model -> Machine -> Html Msg
-choice model machine =
-    Html.button
-        [ HA.attribute "aria-pressed"
-            (if machine == model.looking then
-                "true"
-
-             else
-                "false"
-            )
-        , HE.onClick (Looked machine)
-        ]
-        [ Html.text
-            (name machine
-                ++ (case Dict.get (name machine) model.pictures |> Maybe.andThen .ms of
-                        Just ms ->
-                            " · " ++ decimal 2 ms ++ " ms"
-
-                        Nothing ->
-                            ""
-                   )
-            )
-        ]
-
-
-{-| The chosen machine's picture.
+{-| A machine to choose, with how long its last picture took.
 -}
+choice : Machine -> Work -> Html Msg
+choice looking work =
+    let
+        took =
+            case work.picture |> Maybe.andThen .ms of
+                Just ms ->
+                    " · " ++ decimal 2 ms ++ " ms"
+
+                Nothing ->
+                    ""
+    in
+    Choice.button { chosen = work.machine == looking, choose = Looked work.machine } (label work.machine ++ took)
+
+
+label : Machine -> String
+label machine =
+    case machine of
+        Interpreter ->
+            "the IR as it stands"
+
+        Hosted JavaScript ->
+            "JavaScript"
+
+        Hosted WebAssembly ->
+            "WebAssembly"
+
+        Hosted Gpu ->
+            "WGSL, on the GPU"
+
+
+{-| The chosen machine's last picture, if it has made one.
+-}
+chosen : Model -> Maybe Picture
+chosen model =
+    List.filter (\work -> work.machine == model.looking) model.work
+        |> List.head
+        |> Maybe.andThen .picture
+
+
 shown : Model -> List (Svg msg)
 shown model =
-    case Dict.get (name model.looking) model.pictures |> Maybe.map .pixels of
+    case Maybe.map .pixels (chosen model) of
         Just (Ok pixels) ->
-            List.map
-                (\p ->
-                    Svg.rect
-                        [ SA.class "covered"
-                        , SA.x (String.fromInt p.x)
-                        , SA.y (String.fromInt p.y)
-                        , SA.width "1"
-                        , SA.height "1"
-                        , SA.fillOpacity (String.fromFloat (min 1 p.coverage))
-                        ]
-                        []
-                )
-                pixels
+            List.map (\p -> Curve.pixel Curve.Covered ( p.x, p.y ) (min 1 p.coverage)) pixels
 
         _ ->
             []
@@ -403,15 +434,15 @@ shown model =
 
 caption : Model -> List (Html msg)
 caption model =
-    case Dict.get (name model.looking) model.pictures |> Maybe.map .pixels of
+    case Maybe.map .pixels (chosen model) of
         Just (Err why) ->
             [ Html.span [ HA.class "error" ] [ Html.text ("Not on this machine: " ++ why ++ ".") ] ]
 
         _ ->
             case apart model of
-                Just difference ->
+                Just furthest ->
                     [ Html.text "All four have drawn this curve. The most any pixel differs between them is "
-                    , Html.b [] [ Html.text (decimal 6 difference) ]
+                    , Html.b [] [ Html.text (decimal 6 furthest) ]
                     , Html.text " of full cover."
                     ]
 
@@ -419,14 +450,11 @@ caption model =
                     [ Html.text "Drawing…" ]
 
 
-{-| What the chosen machine is given to run.
+{-| What a hosted machine is given to run.
 -}
-code : Made -> Machine -> String
-code made machine =
-    case machine of
-        Interpreter ->
-            ""
-
+code : Made -> Hosted -> String
+code made hosted =
+    case hosted of
         JavaScript ->
             Figure.Source.between ("R[\"" ++ pipeline ++ "\"]") "R[\"" made.javascript
 
@@ -480,62 +508,108 @@ toHex n =
 -- DECODE / ENCODE
 
 
-{-| What the page is asked, for a machine that is not Elm.
+{-| What the page is asked, for a hosted machine to draw a curve; or why
+there is nothing to ask it to run.
 -}
-request : Made -> Machine -> Curve -> Result String E.Value
-request made machine curve =
-    let
-        input =
-            E.list (E.list E.float) (Curve.beziers curve)
-
-        run source =
-            E.object
-                [ ( "ask", E.string "run" )
-                , ( "id", E.string (name machine) )
-                , ( "source", E.string source )
-                , ( "process", E.string pipeline )
-                , ( "params", E.list E.float [] )
-                , ( "input", input )
-                , ( "repeats", E.int 20 )
-                ]
-    in
-    case machine of
+request : Made -> Hosted -> Curve -> Result String E.Value
+request made hosted curve =
+    case hosted of
         JavaScript ->
-            Ok (run made.javascript)
+            Ok (toRun hosted made.javascript curve)
 
         WebAssembly ->
-            Ok (run made.withWasm)
+            Ok (toRun hosted made.withWasm curve)
 
         Gpu ->
-            made.plan
-                |> Result.map
-                    (\plan ->
-                        E.object
-                            [ ( "ask", E.string "gpu" )
-                            , ( "id", E.string (name machine) )
-                            , ( "plan", Umgeni.Gpu.Wire.plan plan )
-                            , ( "params", E.list E.float [] )
-                            , ( "input", input )
-                            ]
-                    )
-
-        Interpreter ->
-            Err "Elm runs this one itself"
+            Result.map (\plan -> toRender plan curve) made.plan
 
 
-{-| What the page answers: tokens from a run on the CPU, or a grid of
-coverage from the GPU, with the time; or why not.
+{-| Generated JavaScript, to be run over the curve some times and timed.
+-}
+toRun : Hosted -> String -> Curve -> E.Value
+toRun hosted source curve =
+    E.object
+        [ ( "ask", E.string "run" )
+        , ( "id", E.string (idOf hosted) )
+        , ( "source", E.string source )
+        , ( "process", E.string pipeline )
+        , ( "params", E.list E.float [] )
+        , ( "input", E.list (E.list E.float) (Curve.beziers curve) )
+        , ( "repeats", E.int 20 )
+        ]
+
+
+{-| A plan for the GPU, to be rendered for the curve.
+-}
+toRender : Plan -> Curve -> E.Value
+toRender plan curve =
+    E.object
+        [ ( "ask", E.string "gpu" )
+        , ( "id", E.string (idOf Gpu) )
+        , ( "plan", Umgeni.Gpu.Wire.plan plan )
+        , ( "params", E.list E.float [] )
+        , ( "input", E.list (E.list E.float) (Curve.beziers curve) )
+        ]
+
+
+{-| What the page answers: whose answer it is, and the drawing, or why
+there is none.
 -}
 answer : D.Decoder Msg
 answer =
     D.map2 Answered
-        (D.field "id" D.string)
+        (D.field "id" (D.andThen whoseId D.string))
         (D.oneOf
             [ D.map Err (D.field "error" D.string)
-            , D.map2 (\tokens ms -> Ok ( List.filterMap point tokens, ms )) (D.field "output" (D.list (D.list D.float))) (D.field "ms" D.float)
-            , D.map2 (\coverage ms -> Ok ( grid coverage, ms )) (D.field "coverage" (D.list D.float)) (D.field "ms" D.float)
+            , D.map Ok drawing
             ]
         )
+
+
+{-| Tokens from a run on the CPU, or a grid of coverage from the GPU; and
+the time.
+-}
+drawing : D.Decoder Drawing
+drawing =
+    D.map2 Drawing
+        (D.oneOf
+            [ D.map (List.filterMap point) (D.field "output" (D.list (D.list D.float)))
+            , D.map grid (D.field "coverage" (D.list D.float))
+            ]
+        )
+        (D.field "ms" D.float)
+
+
+{-| A hosted machine's name on the wire. The page sends it back with the
+answer.
+-}
+idOf : Hosted -> String
+idOf hosted =
+    case hosted of
+        JavaScript ->
+            "javascript"
+
+        WebAssembly ->
+            "webassembly"
+
+        Gpu ->
+            "gpu"
+
+
+whoseId : String -> D.Decoder Hosted
+whoseId id =
+    case id of
+        "javascript" ->
+            D.succeed JavaScript
+
+        "webassembly" ->
+            D.succeed WebAssembly
+
+        "gpu" ->
+            D.succeed Gpu
+
+        _ ->
+            D.fail ("no machine is called " ++ id)
 
 
 {-| A CoveragePoint token: x, y, c, 1 - c. Its pixel is the one (x, y) is in.

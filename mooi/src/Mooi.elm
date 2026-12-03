@@ -1,6 +1,6 @@
 module Mooi exposing
     ( Error(..), M, Program, St, Value(..)
-    , load, global, call, apply
+    , load, global, call, apply, ask
     , succeed, refuse, broken, andThen, map, each, traverse, fold
     , same, truthy, isNull, toStr, describe, tagOf, plain
     , fn1, fn2, fn3, pure1, pure2, pure3
@@ -820,3 +820,17 @@ strict op a b =
 
         _ ->
             broken ("operator " ++ op ++ " on " ++ describe a ++ " and " ++ describe b)
+
+
+
+-- ASKING
+
+
+{-| What a definition answers when it is given these arguments, for a host
+that keeps no state of its own. Each asking starts from nothing: what an
+earlier one computed is not kept.
+-}
+ask : Program () -> String -> List (Value ()) -> Result Error (Value ())
+ask program name arguments =
+    (global program name |> andThen (\definition -> call definition arguments)) { host = (), once = Dict.empty }
+        |> Result.map Tuple.first

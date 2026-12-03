@@ -16,8 +16,6 @@ import Figure.Number exposing (decimal)
 import Figure.Source
 import Html exposing (Html)
 import Html.Attributes as HA
-import Svg
-import Svg.Attributes as SA
 import Umgeni.Ir as Ir
 import Umgeni.Run
 
@@ -100,7 +98,7 @@ view model =
         [ Html.figure []
             (case Result.andThen (\rasterizer -> rasterized rasterizer model.curve) model.rasterizer of
                 Ok spans ->
-                    [ Svg.svg [ SA.class "pixels", SA.viewBox ("0 0 " ++ String.fromFloat Curve.side ++ " " ++ String.fromFloat Curve.side) ]
+                    [ Curve.picture
                         (List.map Curve.covered (List.filter Curve.covers spans)
                             ++ [ Curve.grid, Curve.outline model.curve, Curve.handles model.curve ]
                         )

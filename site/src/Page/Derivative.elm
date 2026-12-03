@@ -18,7 +18,8 @@ the grey shape's.
 import Browser
 import Browser.Events
 import Dict exposing (Dict)
-import Figure.Curve as Curve exposing (Curve, Handle)
+import Figure.Choice as Choice
+import Figure.Curve as Curve exposing (Curve, Handle(..))
 import Figure.Drag as Drag exposing (Drag, Point)
 import Figure.Library exposing (Flags)
 import Figure.Number exposing (decimal)
@@ -54,7 +55,7 @@ init flags =
     , curve = Curve.start
     , drag = Drag.none
     , rasterizer = Exact
-    , direction = 2
+    , direction = { point = B, axis = Across }
     , finding = Nothing
     }
 
@@ -86,7 +87,7 @@ type alias Model =
     , curve : Curve
     , drag : Drag Handle
     , rasterizer : Rasterizer
-    , direction : Int -- which of the six directions the picture shows
+    , direction : Direction -- the one the picture shows
     , finding : Maybe Descent -- going downhill towards the grey shape, if it is
     }
 
@@ -94,6 +95,31 @@ type alias Model =
 type Rasterizer
     = Exact -- roda's: a curve cut where it meets the pixel grid, each piece the area under the curve itself
     | Gezira -- gezira's: a cut moved onto the grid when it is near, each piece a straight line
+
+
+{-| A way the curve can move: one of its points, along one axis.
+-}
+type alias Direction =
+    { point : Handle
+    , axis : Axis
+    }
+
+
+type Axis
+    = Across
+    | Down
+
+
+{-| A number for each of the six directions, laid out as a curve is:
+`slopes.b.y` is the one for B going down. Mostly it is how fast something
+changes as the curve moves each way; it can also be how far the curve is to
+move each way.
+-}
+type alias Slopes =
+    { a : Point
+    , b : Point
+    , c : Point
+    }
 
 
 {-| How far the points move at a step, and how unlike the grey shape's
@@ -108,17 +134,17 @@ type alias Descent =
 type Msg
     = Dragged Curve.Msg
     | Chose Rasterizer
-    | Pointed Int
+    | Pointed Direction
     | Find
     | Stepped
 
 
-{-| A pixel: how covered it is, and how that changes as each of the six
-coordinates grows.
+{-| A pixel: how covered it is, and how that changes as the curve moves
+each way.
 -}
 type alias Pixel =
     { coverage : Float
-    , slopes : List Float
+    , slopes : Slopes
     }
 
 
@@ -130,12 +156,12 @@ type alias Picture =
 -- LOGIC
 
 
-{-| The six directions: each coordinate of each point, as the tokens have
-them.
+{-| The six directions, in the order the tokens have them: each point in
+turn, across and then down.
 -}
-directions : List String
+directions : List Direction
 directions =
-    [ "A →", "A ↓", "B →", "B ↓", "C →", "C ↓" ]
+    [ Direction A Across, Direction A Down, Direction B Across, Direction B Down, Direction C Across, Direction C Down ]
 
 
 {-| The shape the curve can be sent to find.
@@ -222,17 +248,17 @@ step library descent model =
                         descent.stride
 
                 downhill =
-                    List.map negate (slopeOfUnlikeness mine wanted)
+                    each negate (slopeOfUnlikeness mine wanted)
 
                 length =
-                    sqrt (List.sum (List.map (\g -> g * g) downhill))
+                    sqrt (addedUp (each (\g -> g * g) downhill))
             in
             if stride < 0.004 || length == 0 then
                 { model | finding = Nothing }
 
             else
                 { model
-                    | curve = moved (List.map (\g -> stride * g / length) downhill) model.curve
+                    | curve = moved (each (\g -> stride * g / length) downhill) model.curve
                     , finding = Just { stride = stride, unlike = unlike }
                 }
 
@@ -254,28 +280,29 @@ unlikeness mine wanted =
         0
 
 
-slopeOfUnlikeness : Picture -> Picture -> List Float
+slopeOfUnlikeness : Picture -> Picture -> Slopes
 slopeOfUnlikeness mine wanted =
     Dict.foldl
-        (\at p total ->
+        (\at p sums ->
             let
                 difference =
                     p.coverage - Maybe.withDefault 0 (Maybe.map .coverage (Dict.get at wanted))
             in
-            List.map2 (\sum slope -> sum + 2 * difference * slope) total p.slopes
+            both (\sum slope -> sum + 2 * difference * slope) sums p.slopes
         )
-        (List.map (always 0) directions)
+        flat
         mine
 
 
-moved : List Float -> Curve -> Curve
-moved by { a, b, c } =
-    case by of
-        [ ax, ay, bx, by_, cx, cy ] ->
-            { a = within (Point (a.x + ax) (a.y + ay)), b = within (Point (b.x + bx) (b.y + by_)), c = within (Point (c.x + cx) (c.y + cy)) }
-
-        _ ->
-            { a = a, b = b, c = c }
+{-| The curve with each coordinate moved so far, and kept in the picture.
+-}
+moved : Slopes -> Curve -> Curve
+moved by curve =
+    let
+        to =
+            both (+) curve by
+    in
+    { a = within to.a, b = within to.b, c = within to.c }
 
 
 within : Point -> Point
@@ -283,18 +310,18 @@ within p =
     { x = clamp 0 Curve.side p.x, y = clamp 0 Curve.side p.y }
 
 
-{-| The area covered and how it changes along a direction, by the pixels:
-each pixel's, added up.
+{-| How the area covered changes along a direction, by the pixels: each
+pixel's slope, added up.
 -}
-areaByPixels : Int -> Picture -> ( Float, Float )
-areaByPixels direction pic =
-    Dict.foldl (\_ p ( area, changing ) -> ( area + p.coverage, changing + nth direction p.slopes )) ( 0, 0 ) pic
+areaSlopeByPixels : Direction -> Picture -> Float
+areaSlopeByPixels direction pic =
+    Dict.foldl (\_ p changing -> changing + along direction p.slopes) 0 pic
 
 
 {-| How the area changes along a direction, by the curve's formula: the
 area is a third of |AB × AC|, and this is that formula's derivative.
 -}
-areaSlopeByFormula : Int -> Curve -> Float
+areaSlopeByFormula : Direction -> Curve -> Float
 areaSlopeByFormula direction { a, b, c } =
     let
         cross =
@@ -308,14 +335,90 @@ areaSlopeByFormula direction { a, b, c } =
                 1
 
         slopes =
-            [ (b.y - a.y) - (c.y - a.y), (c.x - a.x) - (b.x - a.x), c.y - a.y, a.x - c.x, a.y - b.y, b.x - a.x ]
+            { a = Point ((b.y - a.y) - (c.y - a.y)) ((c.x - a.x) - (b.x - a.x))
+            , b = Point (c.y - a.y) (a.x - c.x)
+            , c = Point (a.y - b.y) (b.x - a.x)
+            }
     in
-    sign * nth direction slopes / 3
+    sign * along direction slopes / 3
 
 
-nth : Int -> List Float -> Float
-nth index values =
-    Maybe.withDefault 0 (List.head (List.drop index values))
+
+-- A NUMBER FOR EACH DIRECTION
+
+
+along : Direction -> Slopes -> Float
+along direction slopes =
+    let
+        atPoint =
+            case direction.point of
+                A ->
+                    slopes.a
+
+                B ->
+                    slopes.b
+
+                C ->
+                    slopes.c
+    in
+    case direction.axis of
+        Across ->
+            atPoint.x
+
+        Down ->
+            atPoint.y
+
+
+{-| One along a direction, and nothing along the others.
+-}
+oneAlong : Direction -> Slopes
+oneAlong direction =
+    let
+        one =
+            case direction.axis of
+                Across ->
+                    Point 1 0
+
+                Down ->
+                    Point 0 1
+    in
+    case direction.point of
+        A ->
+            { flat | a = one }
+
+        B ->
+            { flat | b = one }
+
+        C ->
+            { flat | c = one }
+
+
+flat : Slopes
+flat =
+    { a = Point 0 0, b = Point 0 0, c = Point 0 0 }
+
+
+each : (Float -> Float) -> Slopes -> Slopes
+each change slopes =
+    let
+        point p =
+            Point (change p.x) (change p.y)
+    in
+    { a = point slopes.a, b = point slopes.b, c = point slopes.c }
+
+
+both : (Float -> Float -> Float) -> Slopes -> Slopes -> Slopes
+both join one other =
+    let
+        point p q =
+            Point (join p.x q.x) (join p.y q.y)
+    in
+    { a = point one.a other.a, b = point one.b other.b, c = point one.c other.c }
+
+
+addedUp : Slopes -> Float
+addedUp slopes =
+    slopes.a.x + slopes.a.y + slopes.b.x + slopes.b.y + slopes.c.x + slopes.c.y
 
 
 
@@ -330,21 +433,11 @@ view model =
 
         Ok library ->
             Html.div []
-                [ Html.div [ HA.class "choices" ]
-                    (pressed (model.rasterizer == Exact) (Chose Exact) "roda's exact rasterizer"
-                        :: pressed (model.rasterizer == Gezira) (Chose Gezira) "gezira's"
-                        :: Html.span [ HA.class "gap" ] []
-                        :: List.indexedMap (\i label -> pressed (model.direction == i) (Pointed i) label) directions
-                    )
+                [ Html.div [ HA.class "choices" ] (choices model)
                 , case picture library model.rasterizer model.curve of
                     Ok pic ->
                         Html.div [ HA.class "beside" ]
-                            [ Html.figure []
-                                [ Svg.svg [ SA.class "pixels", SA.viewBox ("0 0 " ++ String.fromFloat Curve.side ++ " " ++ String.fromFloat Curve.side) ]
-                                    (List.map (tinted model.direction) (Dict.toList pic)
-                                        ++ [ Curve.grid, greyShape, Curve.outline model.curve, Svg.map Dragged (Curve.handles model.curve) ]
-                                    )
-                                ]
+                            [ Html.figure [] [ drawn model pic ]
                             , Html.div [ HA.class "readings" ] (said model pic)
                             ]
 
@@ -353,18 +446,57 @@ view model =
                 ]
 
 
+{-| Each pixel tinted, and over them the grid, the grey shape and the curve.
+-}
+drawn : Model -> Picture -> Svg Msg
+drawn model pic =
+    Curve.picture
+        (List.map (tinted model.direction) (Dict.toList pic)
+            ++ [ Curve.grid, greyShape, Curve.outline model.curve, Svg.map Dragged (Curve.handles model.curve) ]
+        )
+
+
+{-| Which rasterizer, and which direction the picture shows.
+-}
+choices : Model -> List (Html Msg)
+choices model =
+    [ Choice.button { chosen = model.rasterizer == Exact, choose = Chose Exact } "roda's exact rasterizer"
+    , Choice.button { chosen = model.rasterizer == Gezira, choose = Chose Gezira } "gezira's"
+    , Html.span [ HA.class "gap" ] []
+    ]
+        ++ List.map (\direction -> Choice.button { chosen = model.direction == direction, choose = Pointed direction } (label direction)) directions
+
+
+label : Direction -> String
+label direction =
+    let
+        point =
+            case direction.point of
+                A ->
+                    "A"
+
+                B ->
+                    "B"
+
+                C ->
+                    "C"
+
+        arrow =
+            case direction.axis of
+                Across ->
+                    "→"
+
+                Down ->
+                    "↓"
+    in
+    point ++ " " ++ arrow
+
+
 said : Model -> Picture -> List (Html Msg)
 said model pic =
-    let
-        ( _, byPixels ) =
-            areaByPixels model.direction pic
-
-        moving =
-            Maybe.withDefault "" (List.head (List.drop model.direction directions))
-    in
     [ Html.div [ HA.class "reading" ]
-        [ Html.span [] [ Html.text ("as " ++ moving ++ " moves a pixel, the area covered changes by") ]
-        , Html.output [] [ Html.text (signed byPixels) ]
+        [ Html.span [] [ Html.text ("as " ++ label model.direction ++ " moves a pixel, the area covered changes by") ]
+        , Html.output [] [ Html.text (signed (areaSlopeByPixels model.direction pic)) ]
         , Html.span [] [ Html.text "pixels: every pixel's slope, added up" ]
         ]
     , Html.div [ HA.class "reading" ]
@@ -396,73 +528,24 @@ signed x =
         decimal 3 x
 
 
-pressed : Bool -> msg -> String -> Html msg
-pressed is msg label =
-    Html.button
-        [ HA.attribute "aria-pressed"
-            (if is then
-                "true"
-
-             else
-                "false"
-            )
-        , HE.onClick msg
-        ]
-        [ Html.text label ]
-
-
 {-| A pixel tinted by its slope along the chosen direction: one colour
 where it would gain cover, the other where it would lose it.
 -}
-tinted : Int -> ( ( Int, Int ), Pixel ) -> Svg msg
-tinted direction ( ( x, y ), p ) =
+tinted : Direction -> ( ( Int, Int ), Pixel ) -> Svg msg
+tinted direction ( place, pixel ) =
     let
-        s =
-            nth direction p.slopes
+        slope =
+            along direction pixel.slopes
     in
     Svg.g []
-        [ Svg.rect [ SA.class "covered", SA.x (String.fromInt x), SA.y (String.fromInt y), SA.width "1", SA.height "1", SA.fillOpacity (String.fromFloat (0.28 * p.coverage)) ] []
-        , Svg.rect
-            [ SA.class
-                (if s < 0 then
-                    "minus"
-
-                 else
-                    "plus"
-                )
-            , SA.x (String.fromInt x)
-            , SA.y (String.fromInt y)
-            , SA.width "1"
-            , SA.height "1"
-            , SA.fillOpacity (String.fromFloat (min 1 (4 * abs s)))
-            ]
-            []
+        [ Curve.pixel Curve.Covered place (0.28 * pixel.coverage)
+        , Curve.pixel (Curve.bySign slope) place (min 1 (4 * abs slope))
         ]
 
 
-{-| The grey shape.
--}
 greyShape : Svg msg
 greyShape =
-    Svg.path
-        [ SA.class "wanted"
-        , SA.d
-            ("M"
-                ++ String.fromFloat target.a.x
-                ++ " "
-                ++ String.fromFloat target.a.y
-                ++ "Q"
-                ++ String.fromFloat target.b.x
-                ++ " "
-                ++ String.fromFloat target.b.y
-                ++ " "
-                ++ String.fromFloat target.c.x
-                ++ " "
-                ++ String.fromFloat target.c.y
-                ++ "Z"
-            )
-        ]
-        []
+    Curve.shape [ SA.class "wanted" ] target
 
 
 
@@ -470,57 +553,55 @@ greyShape =
 
 
 {-| The shape as the derivative library reads it. A token is its six
-numbers and then, for each direction, how each of the six changes along it.
-The curve's own numbers each change along one direction, at rate 1. The
-line back runs from C to A through the point half way, so that point moves
-half as fast as A and as C.
+numbers and then, for each direction, how each of the six changes as the
+curve moves that way. Every one of the six is a sum of the curve's
+coordinates (the line back goes through the point half way from C to A,
+which is half of each). So how they change along a direction is what they
+would be for a curve that is one along it and nothing along the others.
 -}
 beziers : Curve -> List Token
-beziers { a, b, c } =
+beziers curve =
     let
-        unit i =
-            List.map
-                (\j ->
-                    if i == j then
-                        1
-
-                    else
-                        0
-                )
-                (List.range 0 5)
-
-        -- along A's x and y, B's (not at all), C's x and y
-        lineBack =
-            [ [ 0, 0, 0.5, 0, 1, 0 ]
-            , [ 0, 0, 0, 0.5, 0, 1 ]
-            , [ 0, 0, 0, 0, 0, 0 ]
-            , [ 0, 0, 0, 0, 0, 0 ]
-            , [ 1, 0, 0.5, 0, 0, 0 ]
-            , [ 0, 1, 0, 0.5, 0, 0 ]
-            ]
+        withChangesAlong direction tokens =
+            List.map2 (++) tokens (Curve.beziers (oneAlong direction))
     in
-    [ [ a.x, a.y, b.x, b.y, c.x, c.y ] ++ List.concatMap unit (List.range 0 5)
-    , [ c.x, c.y, (a.x + c.x) / 2, (a.y + c.y) / 2, a.x, a.y ] ++ List.concat lineBack
-    ]
+    List.foldl withChangesAlong (Curve.beziers curve) directions
 
 
 {-| A span from the derivative library: x, y, c, l, and then for each
-direction how each of those four changes. Its pixels, each with the
-coverage and how the coverage changes.
+direction how each of those four changes, which is four numbers laid out as
+a span's are. Its pixels, each with the coverage and how the coverage
+changes.
 -}
 pixels : Token -> List ( ( Int, Int ), Pixel )
 pixels token =
-    case token of
-        x :: y :: coverage :: length :: changes ->
-            if coverage > 0 && length > 0 then
-                let
-                    slopes =
-                        List.map (\k -> nth (4 * k + 2) changes) (List.range 0 (List.length directions - 1))
-                in
-                List.map (\i -> ( ( floor x + i, floor y ), Pixel coverage slopes )) (List.range 0 (round length - 1))
+    case List.filterMap Curve.span (inFours token) of
+        [ span, alongAx, alongAy, alongBx, alongBy, alongCx, alongCy ] ->
+            let
+                pixel =
+                    { coverage = span.coverage
+                    , slopes =
+                        { a = Point alongAx.coverage alongAy.coverage
+                        , b = Point alongBx.coverage alongBy.coverage
+                        , c = Point alongCx.coverage alongCy.coverage
+                        }
+                    }
+            in
+            if Curve.covers span then
+                List.map (\i -> ( ( floor span.x + i, floor span.y ), pixel )) (List.range 0 (round span.length - 1))
 
             else
                 []
 
         _ ->
             []
+
+
+inFours : List Float -> List (List Float)
+inFours numbers =
+    case numbers of
+        [] ->
+            []
+
+        _ ->
+            List.take 4 numbers :: inFours (List.drop 4 numbers)
