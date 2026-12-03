@@ -1,0 +1,73 @@
+-- Nile, as its equations write it.
+--
+-- The equations beside this file are about pieces of Nile, and they write
+-- a piece as Nile does, between ⟦ and ⟧. This file says how, and is read
+-- before each of them.
+--
+-- First the letters. Each stands for a piece of Nile of the kind it is
+-- declared with, as in a textbook; a letter with a number after it (e1,
+-- e2) is that letter again. Then every construct: on the left how it is
+-- written with those letters, on the right the node of the syntax tree
+-- that it is. Between the brackets a letter is a place for a piece, and
+-- every other mark is itself.
+
+n                             ∈ Number
+x, f, K                       ∈ Name
+op                            ∈ Operator
+a, b, c, e                    ∈ Expression
+es, args                      ∈ Expressions
+cases                         ∈ Cases
+T, A, B                       ∈ Type
+p                             ∈ Pattern
+body, yes, no, prologue, flush ∈ Statements
+arms                          ∈ ForAlls
+S                             ∈ Process
+pipeline                      ∈ Stages
+keys                          ∈ Keys
+fields                        ∈ Reductions
+
+-- A kernel.
+
+⟦ K : A >> B
+      prologue
+      arms
+      flush ⟧                  = process{name: K, prologue: prologue, forAlls: arms, flush: flush}
+⟦ ∀ p
+      body ⟧                   = forAll{pattern: p, body: body}
+
+-- Statements.
+
+⟦ x = e ⟧                      = decl{name: x, type: null, value: e}
+⟦ x : T = e ⟧                  = decl{name: x, type: T, value: e}
+⟦ p = e ⟧                      = patAssign{pattern: p, value: e}
+⟦ x' = e ⟧                     = assign{name: x, value: e}
+⟦ >> es ⟧                      = out{exprs: es}
+⟦ << es ⟧                      = in{exprs: es}
+⟦ if c
+      yes ⟧                    = if{cond: c, then: yes, else: null}
+⟦ if c
+      yes
+  else
+      no ⟧                     = if{cond: c, then: yes, else: no}
+⟦ ⇒ pipeline ⟧                 = forward{pipeline: pipeline}
+
+-- Expressions.
+
+⟦ n ⟧                          = num{value: n}
+⟦ x ⟧                          = var{name: x}
+⟦ a op b ⟧                     = binOp{op: op, left: a, right: b}
+⟦ op a ⟧                       = unOp{op: op, operand: a}
+⟦ { cases, e } ⟧               = cond{cases: cases, otherwise: e}
+⟦ ( es ) ⟧                     = tuple{elements: es}
+⟦ e . f ⟧                      = field{object: e, field: f}
+⟦ e : T ⟧                      = typed{expr: e, type: T}
+
+-- The stages of a pipeline.
+
+⟦ (→) ⟧                        = identityPipeline{}
+⟦ S ⟧                          = stageRef{name: S}
+⟦ S ( args ) ⟧                 = stageApp{name: S, args: args}
+⟦ GroupBy ( keys ) ⟧           = groupBy{keys: keys, stable: false}
+⟦ GroupBy stable ( keys ) ⟧    = groupBy{keys: keys, stable: true}
+⟦ ReduceBy ( keys ; fields ) ⟧ = reduceBy{keys: keys, fields: fields}
+⟦ @ f ⟧                        = offset{field: f}

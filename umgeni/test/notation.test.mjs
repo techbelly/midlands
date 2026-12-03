@@ -1,8 +1,9 @@
 // The candidate notation for Nile's equations (umgeni/meaning/notation/):
 // the same meaning written with the Nile on the page. Read in place of
 // the originals they must compile every library to exactly what is
-// recorded, and interpret as the originals do. And the legend at their
-// head must be true: each piece of Nile it shows must be the node it says.
+// recorded, and interpret as the originals do. And the legend they
+// share (syntax.mooi) must be true: each piece of Nile it shows must be the
+// node it says.
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
@@ -12,7 +13,9 @@ import { gezira, geziraWhole, libraries, library, mooi, read } from './sources.m
 const recorded = JSON.parse(readFileSync(new URL('../../tools/corpus.json', import.meta.url), 'utf8'));
 const hashOf = (source) => createHash('sha256').update(source).digest('hex').slice(0, 16);
 const FILES = ['nile', 'pipelines'];
-const candidate = { ...mooi, ...Object.fromEntries(FILES.map((name) => [name, read(`umgeni/meaning/notation/${name}.mooi`)])) };
+// syntax.mooi says how the others write Nile, and is read before each.
+const syntax = read('umgeni/meaning/notation/syntax.mooi');
+const candidate = { ...mooi, ...Object.fromEntries(FILES.map((name) => [name, `${syntax}\n${read(`umgeni/meaning/notation/${name}.mooi`)}`])) };
 
 describe.skipIf(!hasElm)("Nile's equations with the Nile on the page", () => {
   for (const name of libraries) {
@@ -81,13 +84,11 @@ const SAMPLES = {
   '@ f': () => stage('SortBy (@x)')().args[0],
 };
 
-describe.skipIf(!hasElm)('the legend at the head of each candidate file', () => {
-  for (const file of FILES) {
-    for (const { written, kind, fixed } of legend(file)) {
-      it(`${file}.mooi: ⟦ ${written} ⟧ is a ${kind}`, () => {
-        expect(SAMPLES[written], 'a piece of real Nile to try it on').toBeDefined();
-        expect(SAMPLES[written]()).toMatchObject({ kind, ...fixed });
-      });
-    }
+describe.skipIf(!hasElm)('syntax.mooi, which says how the equations write Nile', () => {
+  for (const { written, kind, fixed } of legend('syntax')) {
+    it(`⟦ ${written} ⟧ is a ${kind}`, () => {
+      expect(SAMPLES[written], 'a piece of real Nile to try it on').toBeDefined();
+      expect(SAMPLES[written]()).toMatchObject({ kind, ...fixed });
+    });
   }
 });

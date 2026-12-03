@@ -26,17 +26,8 @@
 -- and the environments: empty, bind, lookupProc, bindProc. Values are in
 -- values.mooi, loaded with this file.
 
--- A pipeline's stages, as these equations write them: on the left a piece
--- of Nile, on the right the node of the syntax tree that it is.
-
-⟦ (→) ⟧                        = identityPipeline{}
-⟦ S ⟧                          = stageRef{name: S}
-⟦ S ( args ) ⟧                 = stageApp{name: S, args: args}
-⟦ GroupBy ( keys ) ⟧           = groupBy{keys: keys, stable: false}
-⟦ GroupBy stable ( keys ) ⟧    = groupBy{keys: keys, stable: true}
-⟦ ReduceBy ( keys ; fields ) ⟧ = reduceBy{keys: keys, fields: fields}
-⟦ @ f ⟧                        = offset{field: f}
-⟦ x ⟧                          = var{name: x}
+-- A stage is written here as Nile writes it, between ⟦ and ⟧, in the
+-- letters and the ways of writing set out in syntax.mooi.
 
 -- A scope is where a pipeline is being read: the pipeline being defined
 -- (for messages), what its parameters are bound to, and the closures of

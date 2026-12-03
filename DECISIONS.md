@@ -9,20 +9,27 @@ Each has what was prepared so that the decision is a pick.
 ways. In short:
 
 - **Today**: `expr binOp{op, left, right} ρ = …`
-- **A, built and running**: the file says how it writes Nile
+- **A, built and running**: a file says which letters it uses for pieces
+  of Nile (`a, b, e ∈ Expression`) and how it writes each construct
   (`⟦ a op b ⟧ = binOp{…}`), then `expr ⟦ a op b ⟧ ρ = …`. The candidate
-  files are in `umgeni/meaning/notation/`, beside the real ones, and a test
-  holds them to the recorded output.
+  files are in `umgeni/meaning/notation/`, beside the real ones:
+  `syntax.mooi` is Nile's syntax on one page, and `nile.mooi` and
+  `pipelines.mooi` are the equations. A test holds them to the recorded
+  output of every library and holds `syntax.mooi` to the real parser.
 - **A in a table**: the same without repeating `expr … ρ` on each line.
   Sketch only.
 - **B**: the grammar and the meaning in one file, the parser made from it.
   Sketch only; a few days' work and a change of direction.
 
-**To adopt A**: copy the three files from `umgeni/meaning/notation/` over
-`umgeni/meaning/`, delete the directory and its test. Nothing else changes.
-**To drop it**: delete the directory, the test, `mooi/examples/notation/`
-and `mooi/src/Mooi/Notation.elm`, and take the `Quote` token out of
-`Mooi/Lex.elm`.
+**To adopt A**: copy `nile.mooi` and `pipelines.mooi` from
+`umgeni/meaning/notation/` over those in `umgeni/meaning/`, move
+`syntax.mooi` beside them, and have the compiler read `syntax.mooi` before
+each of the two (a line in `Umgeni/Meaning.elm` and one more text in the
+request, where the test now joins the texts itself). Then delete the
+directory and fold its test into the others.
+**To drop it**: delete the directory, its test, `mooi/examples/notation/`,
+`mooi/test/notation.test.mjs` and `mooi/src/Mooi/Notation.elm`, and take
+the `Quote` token and `∈` out of `Mooi/Lex.elm`.
 
 My recommendation: adopt A for `nile.mooi` and `pipelines.mooi`. Talk about
 B before doing more.

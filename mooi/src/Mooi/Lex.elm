@@ -6,7 +6,8 @@ A line that starts at the margin starts a definition, and a `Paragraph`
 token marks each. `--` starts a comment. A node is a name with `{` hard
 against it. Text between ⟦ and ⟧ is kept whole, as a `Quote`: it is a piece
 of the language being defined, written in that language's own way, and
-Mooi.Notation says what it stands for. A line at the margin of the form
+Mooi.Notation says what it stands for, and reads the lines `a, b ∈ Kind`
+that declare the letters used between them. A line at the margin of the form
 `name : …` says what kind of thing a definition takes and gives; it is for
 the reader, and is passed over.
 
@@ -151,6 +152,9 @@ nextToken first rest =
 
     else if first == '⟦' then
         quote rest
+
+    else if first == '∈' then
+        Ok ( Sym "∈", rest )
 
     else if first == '"' then
         text rest

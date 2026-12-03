@@ -51,21 +51,34 @@ type and often a line saying what it is.
 
 ## Notation: candidate A, the language on the page
 
-A file says how it will write the language it defines, and then writes it
-that way:
+A file says which letters it uses for pieces of the language it defines,
+how it writes each construct with them, and then writes it that way:
+
+    a, b ∈ Expression
+    op ∈ Operator
 
     ⟦ a op b ⟧ = binOp{op: op, left: a, right: b}
 
     expr ⟦ a op b ⟧ ρ = apply op [expr a ρ, expr b ρ]
 
-Built as an addition to mooi (`mooi/src/Mooi/Notation.elm`, 350 lines;
-nothing that was mooi before reads differently). Two files are written in
-it, beside the originals and not in place of them:
+Built as an addition to mooi (`mooi/src/Mooi/Notation.elm`, about 500 lines
+with its comments; nothing that was mooi before reads differently). Written
+in it, beside the originals and not in place of them:
 
 - `mooi/examples/notation/arithmetic.mooi`
-- `umgeni/meaning/notation/nile.mooi`, which `umgeni/test/notation.test.mjs`
-  reads in place of nile.mooi and holds to the recorded output of every
-  library.
+- `umgeni/meaning/notation/syntax.mooi` (Nile's syntax on a page),
+  `nile.mooi` and `pipelines.mooi`. `umgeni/test/notation.test.mjs` reads
+  them in place of the originals, holds them to the recorded output of
+  every library and to the interpreter's answers, and holds every line of
+  `syntax.mooi` to what the Nile parser really gives.
+
+Three cuts so far. The first was scored 5 against a baseline of 3. The
+second took up the critic's faults in the files (a kernel, ∀ and `if` on
+the page; honest equations for a declaration and an `if`). The third took
+up its first suggestion for mooi: letters declared with their kinds, which
+is what tells a place from a literal word and one notation from another,
+and one shared legend. `umgeni/meaning/notation/README.md` sets the
+candidates side by side.
 
 Also in the prototype: a line `expr : Expression → Environment → Value` at
 the margin is allowed and passed over, for the reader.
@@ -92,6 +105,9 @@ the margin is allowed and passed over, for the reader.
   language says what its own letters are), and the Nile parser and mooi's
   notation module each keep a five-line helper of their own, so that neither
   language's front end imports the compiler.
+- Notation, third cut: letters with kinds (`a, b ∈ Expression`) and a shared
+  `syntax.mooi`; mooi's own tests for notations added.
+- Pass 1 iteration 2 started: workers on front, middle and back.
 - Noticed, not touched: `npm test` reports two obsolete snapshots in
   `runtime/gpu/gpu.test.ts`, left from an older name of a `describe`.
 

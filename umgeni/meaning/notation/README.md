@@ -5,15 +5,16 @@ code that describes expressions look like, and how can you glance at a mooi
 file and see that it is Nile's equations?
 
 The files in this directory are candidate A below, written out in full
-beside the real equations in `umgeni/meaning/` (`nile.mooi` and
-`pipelines.mooi`). They run: `umgeni/test/notation.test.mjs` reads them in
+beside the real equations in `umgeni/meaning/`: `nile.mooi` and
+`pipelines.mooi`, and `syntax.mooi`, which says how the two of them write
+Nile and is read before each. They run: `umgeni/test/notation.test.mjs` reads them in
 place of the originals and gets the recorded output for every library, and
 the same answers from the interpreter. Nothing uses them otherwise. B and C
 are sketches and do not run.
 
 An independent critic scored the equations as they are at 3 on the rubric's
-scale and the first cut of A at 5. What it faulted is fixed below where it
-could be without changing mooi further; what is left is listed.
+scale and the first cut of A at 5. What it faulted has been taken up in two
+further cuts; what is left is listed.
 
 All the samples are the same eight equations: what a Nile expression means.
 
@@ -35,9 +36,18 @@ names come from the parser, and nothing on the page shows any Nile.
 
 ## A. The language on the page (built)
 
-The file first says how it will write Nile, then writes it that way.
+First the letters and what kind of piece each stands for, as a textbook
+does. Then how each construct is written with them. Then the equations,
+written that way.
 
 ```
+n          ∈ Number
+x, f       ∈ Name
+op         ∈ Operator
+a, b, c, e ∈ Expression
+es         ∈ Expressions
+T          ∈ Type
+
 ⟦ n ⟧            = num{value: n}
 ⟦ x ⟧            = var{name: x}
 ⟦ a op b ⟧       = binOp{op: op, left: a, right: b}
@@ -58,20 +68,25 @@ expr ⟦ e . f ⟧ ρ        = part (expr e ρ) f
 expr ⟦ e : T ⟧ ρ        = fitted (expr e ρ) (P.type T) "cannot ascribe this value to its type"
 ```
 
-How it works: a line `⟦ … ⟧ = node` at the margin declares a notation. The
-names the node binds are places; everything else between the brackets is
-literal. After that `⟦ … ⟧` can stand wherever the node could, in a pattern
-or in an expression. It is spelled out before the equations are read, so the
-evaluator knows nothing about it. `mooi/src/Mooi/Notation.elm`, about 350
-lines.
+How it works: a line `a, b ∈ Kind` at the margin declares letters, and a
+line `⟦ … ⟧ = node` declares a notation. Between the brackets a declared
+letter is a place for a piece of its kind, and everything else is literal.
+After that `⟦ … ⟧` can stand wherever the node could, in a pattern or in an
+expression. A use may put any letter of the same kind in a place (`e1` and
+`e2` are `e` again), and which notation is meant is told by the kinds:
+`⟦ n ⟧` and `⟦ x ⟧` differ because `n` is a Number and `x` a Name. It is all
+spelled out before the equations are read, so the evaluator knows nothing
+about it. `mooi/src/Mooi/Notation.elm`, about 500 lines with its comments, with its own tests
+in `mooi/test/notation.test.mjs`.
 
 The line `expr : Expression → Environment → Value` is for the reader. mooi
 passes over it and checks nothing.
 
-What I like: `nile.mooi` now opens with a table of Nile's syntax, grouped
-as a kernel, statements, expressions and stages, which goes most of the way
-to the glance question. A bracket may run over several lines, so the legend
-shows a kernel, a ∀ and an `if` laid out as Nile lays them out:
+What I like: `syntax.mooi` is Nile's syntax on a page, grouped as a kernel,
+statements, expressions and stages, and `nile.mooi` is then equations about
+bracketed Nile from its first definition. That goes most of the way to the
+glance question. A bracket may run over several lines, so the legend shows
+a kernel, a ∀ and an `if` laid out as Nile lays them out:
 
 ```
 ⟦ ∀ p
@@ -106,21 +121,19 @@ not interrupted by English.
 
 Where it falls short:
 
-- **The letters matter.** `⟦ n ⟧` is a number and `⟦ x ⟧` is a name only
-  because of which letter is used, as in a textbook. Write `⟦ y ⟧` and mooi
-  says it could be either. A use can rename places only when one notation
-  has that shape.
+- **The kinds are only names.** mooi uses them to tell places from literal
+  words and one notation from another. It does not check that what ends up
+  in a place is of that kind, or that `expr` has an equation for every
+  Expression. The second would be worth having.
 - **No nesting.** A place holds a name or a number, not another bracket. So
   `{ s if on ∧ key = last, identity }` cannot be written in one go.
   `sugar.mooi`, which builds Nile, gained so little that I took its
   candidate out: thirteen lines of legend to rewrite eleven one-line
   builders.
-- **Places are told from literal words only by the right-hand side.**
-  `yes`, `no`, `body` and `arms` are places; `if` and `else` are not; nothing
-  in the type shows which. A textbook would declare its letters
-  (`e, a, b ∈ Expression`), and mooi has nowhere to do that yet.
-- **Each file has its own legend.** `pipelines.mooi` repeats three entries
-  from `nile.mooi`, because the equation files are loaded separately.
+- **`syntax.mooi` is put in front of each file by whoever loads them.**
+  The test does it by joining the texts. mooi has no way for one file to
+  name another, and an error's line number would count from the top of
+  `syntax.mooi`.
 - **Nile's patterns collide with its expressions.** A name is written the
   same in both, so `varPat{name}` and `tuplePat{elements}` stay as nodes.
 - In an equation an `if` is written on one line, `⟦ if c yes else no ⟧`,
@@ -194,7 +207,7 @@ legend at the top of the file is the thing you asked for.
 
 The critic's view of what would take it further, in its order: declare the
 places with their kinds, in a legend laid out as a grammar and shared
-between the files; the table form; then B. It also pointed out that B is
+between the files (done in the third cut); the table form; then B. It also pointed out that B is
 bigger than my sketch makes it look: there are seven functions over the same
 syntax here, not one meaning per rule, and a real grammar with the offside
 rule and precedence is noisier than a legend.

@@ -1,56 +1,9 @@
 -- What a Nile kernel means, as equations.
 
--- Nile, as these equations write it. On the left a piece of Nile, between
--- ⟦ and ⟧; on the right the node of the syntax tree that it is. A word on
--- the left that the right side names is a place for part of a program, and
--- every other mark is itself. The places:
---
---   n   a number          a b c e   an expression     es   several of them
---   x   a name            T         a type            p    a pattern
---   op  an operator       S         a process         f    a field's name
---   K   a kernel's name   body yes no   statements    arms the ∀s of a kernel
-
--- A kernel.
-
-⟦ K : A >> B
-      prologue
-      arms
-      flush ⟧           = process{name: K, prologue: prologue, forAlls: arms, flush: flush}
-⟦ ∀ p
-      body ⟧            = forAll{pattern: p, body: body}
-
--- Statements.
-
-⟦ x = e ⟧               = decl{name: x, type: null, value: e}
-⟦ x : T = e ⟧           = decl{name: x, type: T, value: e}
-⟦ p = e ⟧               = patAssign{pattern: p, value: e}
-⟦ x' = e ⟧              = assign{name: x, value: e}
-⟦ >> es ⟧               = out{exprs: es}
-⟦ << es ⟧               = in{exprs: es}
-⟦ if c
-      yes ⟧             = if{cond: c, then: yes, else: null}
-⟦ if c
-      yes
-  else
-      no ⟧              = if{cond: c, then: yes, else: no}
-⟦ ⇒ pipeline ⟧          = forward{pipeline: pipeline}
-
--- Expressions.
-
-⟦ n ⟧                   = num{value: n}
-⟦ x ⟧                   = var{name: x}
-⟦ a op b ⟧              = binOp{op: op, left: a, right: b}
-⟦ op a ⟧                = unOp{op: op, operand: a}
-⟦ { cases, e } ⟧        = cond{cases: cases, otherwise: e}
-⟦ ( es ) ⟧              = tuple{elements: es}
-⟦ e . f ⟧               = field{object: e, field: f}
-⟦ e : T ⟧               = typed{expr: e, type: T}
-
--- The stages of a ⇒.
-
-⟦ (→) ⟧                 = identityPipeline{}
-⟦ S ⟧                   = stageRef{name: S}
-⟦ S ( args ) ⟧          = stageApp{name: S, args: args}
+-- A piece of Nile is written here as Nile writes it, between ⟦ and ⟧:
+-- ⟦ a op b ⟧ is any expression with an operator between two others. The
+-- letters, and every way of writing used, are set out in syntax.mooi,
+-- which is read before this file.
 
 -- The equations do not say what a number is, or what it is to emit one.
 -- That is left to a reader, D (the domain), and who reads decides what the
