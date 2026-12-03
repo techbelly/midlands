@@ -18,7 +18,7 @@ import Umgeni.Ir as Ir exposing (Module, Stmt(..))
 
 tail : Module -> Module
 tail =
-    Ir.mapKernels (\k -> { k | body = mark k.body })
+    Ir.mapKernels (\kernel -> { kernel | body = mark kernel.body })
 
 
 {-| The last statement of a block is in tail position, and so is the last
@@ -53,16 +53,16 @@ looping body =
         all =
             Ir.allStmts body
 
-        waits st =
-            case st of
+        waits stmt =
+            case stmt of
                 Feed _ ->
                     True
 
                 _ ->
                     False
 
-        turns st =
-            case st of
+        turns stmt =
+            case stmt of
                 TailFeed _ ->
                     True
 

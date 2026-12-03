@@ -66,8 +66,8 @@ unassigned =
 
 
 after : Stmt -> Marks -> Marks
-after st marks =
-    case st of
+after stmt marks =
+    case stmt of
         Assign name _ ->
             { marks | locals = Dict.update name (\n -> Just (Maybe.withDefault 0 n + 1)) marks.locals }
 
@@ -152,20 +152,20 @@ countStmts stmts start =
 
 
 countStmt : Stmt -> Counting -> Counting
-countStmt st counting =
+countStmt stmt counting =
     let
         withItsOwn =
-            { counting | counts = List.foldl (\e -> countExpr (keyed counting.marks e)) counting.counts (Ir.stmtExprs st) }
+            { counting | counts = List.foldl (\e -> countExpr (keyed counting.marks e)) counting.counts (Ir.stmtExprs stmt) }
 
         withItsBranches =
-            case st of
+            case stmt of
                 If _ then_ else_ ->
                     countStmts else_ (countStmts then_ withItsOwn)
 
                 _ ->
                     withItsOwn
     in
-    { withItsBranches | marks = after st withItsBranches.marks }
+    { withItsBranches | marks = after stmt withItsBranches.marks }
 
 
 countExpr : Keyed -> Counts -> Counts
@@ -200,13 +200,13 @@ nameStmts counts stmts start =
 needed.
 -}
 nameStmt : Counts -> Stmt -> Naming -> ( List Stmt, Naming )
-nameStmt counts st naming =
+nameStmt counts stmt naming =
     let
         ( rewritten, withLets ) =
-            rewrite counts st naming
+            rewrite counts stmt naming
     in
     ( List.reverse withLets.pending ++ [ rewritten ]
-    , { withLets | pending = [], marks = after st withLets.marks }
+    , { withLets | pending = [], marks = after stmt withLets.marks }
     )
 
 
@@ -215,7 +215,7 @@ pending. What an `if`'s branches name is theirs alone, and is forgotten
 after it.
 -}
 rewrite : Counts -> Stmt -> Naming -> ( Stmt, Naming )
-rewrite counts st naming =
+rewrite counts stmt naming =
     let
         name e =
             nameExpr counts (keyed naming.marks e)
@@ -226,7 +226,7 @@ rewrite counts st naming =
         several make values =
             Tuple.mapFirst make (mapThrough name values naming)
     in
-    case st of
+    case stmt of
         Let local e ->
             one (Let local) e
 
@@ -246,7 +246,7 @@ rewrite counts st naming =
             several TailFeed values
 
         Forward _ ->
-            ( st, naming )
+            ( stmt, naming )
 
         If cond then_ else_ ->
             let
@@ -329,8 +329,8 @@ over what it made.
 firstFree : List Stmt -> Int
 firstFree stmts =
     List.filterMap
-        (\st ->
-            case st of
+        (\stmt ->
+            case stmt of
                 Let name _ ->
                     if isShared name then
                         String.toInt (String.dropLeft 4 name)
@@ -377,8 +377,8 @@ putBack reads stmts taken =
 for a shared `let` read once, which is taken away itself.
 -}
 putBackIn : Dict String Int -> Stmt -> Taken -> ( List Stmt, Taken )
-putBackIn reads st taken =
-    case st of
+putBackIn reads stmt taken =
+    case stmt of
         Let name e ->
             if isShared name && Dict.get name reads == Just 1 then
                 ( [], Dict.insert name (fill taken e) taken )
@@ -397,7 +397,7 @@ putBackIn reads st taken =
             ( [ If (fill taken cond) newThen newElse ], afterElse )
 
         _ ->
-            ( Ir.mapStmts (fill taken) [ st ], taken )
+            ( Ir.mapStmts (fill taken) [ stmt ], taken )
 
 
 {-| An expression with each `let` that was taken away written out where it

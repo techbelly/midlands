@@ -34,7 +34,7 @@ in JavaScript (`inWasm` says which; Umgeni.Js does the choosing).
 -}
 
 import Umgeni.Ir exposing (FusedStage, Run(..), Stage(..), Stmt(..))
-import Umgeni.Lists exposing (mapThrough)
+import Umgeni.Lists as Lists exposing (mapThrough)
 import Umgeni.Pass.Tail as Tail exposing (Looping(..))
 import Umgeni.Wasm.Binary as Binary exposing (..)
 import Umgeni.Wasm.Expression as Expression exposing (Slots)
@@ -66,7 +66,7 @@ inWasm : Run -> Bool
 inWasm run =
     case run of
         Kernels stages ->
-            List.all (\st -> List.isEmpty st.kernel.prologue) stages
+            List.all (\stage -> List.isEmpty stage.kernel.prologue) stages
 
         Whole (DupCat _ _) ->
             False
@@ -93,24 +93,30 @@ compilePipeline runs inputWidth pipelineParams =
         outWidth =
             Maybe.withDefault inputWidth (Maybe.map .outputWidth (List.head (List.reverse sections)))
 
-        m =
+        places =
             place sections { params = pipelineParams, inputWidth = inputWidth, outputWidth = outWidth }
     in
     { bytes =
         Binary.encode
-            { functions = inOrder (functions m)
-            , globals = inOrder (globals m)
-            , pages = m.pages
+            { functions = inOrder (functions places)
+            , globals = inOrder (globals places)
+            , pages = places.pages
             , exports =
                 [ ( "memory", Memory )
-                , ( "push", FunctionNumber m.push )
-                , ( "pushAll", FunctionNumber m.pushAll )
-                , ( "init", FunctionNumber m.init )
-                , ( "end", FunctionNumber m.end )
-                , ( "out", GlobalNumber m.outPointer )
+                , ( "push", FunctionNumber places.push )
+                , ( "pushAll", FunctionNumber places.pushAll )
+                , ( "init", FunctionNumber places.init )
+                , ( "end", FunctionNumber places.end )
+                , ( "out", GlobalNumber places.outPointer )
                 ]
             }
-    , layout = { outBase = m.outBase, outWidth = outWidth, inBase = m.inBase, inWidth = inputWidth, inTokens = inTokens }
+    , layout =
+        { outBase = places.outBase
+        , outWidth = outWidth
+        , inBase = places.inBase
+        , inWidth = inputWidth
+        , inTokens = inTokens
+        }
     }
 
 
@@ -164,34 +170,47 @@ then they start a new one, which reads what the barriers leave. A
 whole-stream stage is one more barrier.
 -}
 addRun : Run -> Partition -> Partition
-addRun run so =
+addRun run soFar =
     let
         filling =
-            so.filling
+            soFar.filling
+
+        behind stage =
+            { filling | barriers = filling.barriers ++ [ stage ] }
     in
     case run of
         Whole Identity ->
-            so
+            soFar
 
         Kernels stages ->
-            let
-                after =
-                    Maybe.withDefault so.width (Maybe.map (\st -> st.kernel.outputWidth) (List.head (List.reverse stages)))
-            in
-            if List.isEmpty filling.barriers then
-                { so | filling = { filling | stages = filling.stages ++ stages, outputWidth = after }, width = after }
-
-            else
-                { filling = { stages = stages, inputWidth = so.width, outputWidth = after, barriers = [] }
-                , filled = filling :: so.filled
-                , width = after
-                }
+            addKernels stages soFar
 
         Whole (ReduceBy reduced keys fields) ->
-            { so | filling = { filling | barriers = filling.barriers ++ [ ReduceBy reduced keys fields ] }, width = reduced }
+            { soFar | filling = behind (ReduceBy reduced keys fields), width = reduced }
 
         Whole stage ->
-            { so | filling = { filling | barriers = filling.barriers ++ [ stage ] } }
+            { soFar | filling = behind stage }
+
+
+addKernels : List FusedStage -> Partition -> Partition
+addKernels stages soFar =
+    let
+        filling =
+            soFar.filling
+
+        after =
+            List.head (List.reverse stages)
+                |> Maybe.map (\last -> last.kernel.outputWidth)
+                |> Maybe.withDefault soFar.width
+    in
+    if List.isEmpty filling.barriers then
+        { soFar | filling = { filling | stages = filling.stages ++ stages, outputWidth = after }, width = after }
+
+    else
+        { filling = { stages = stages, inputWidth = soFar.width, outputWidth = after, barriers = [] }
+        , filled = filling :: soFar.filled
+        , width = after
+        }
 
 
 
@@ -252,7 +271,7 @@ function its `>>` calls.
 -}
 type alias Slot =
     { stage : FusedStage
-    , shape : Looping
+    , looping : Looping
     , stackBase : Int
     , stackEnd : Int
     , stackPointer : Int
@@ -328,13 +347,10 @@ place sections { params, inputWidth, outputWidth } =
         inBase =
             outLimit
 
-        lastSection =
-            List.length sections - 1
-
         -- global 0 is the output pointer and function 1 is ensure
         ( parts, free ) =
             mapThrough placePart
-                (List.indexedMap (\number section -> { isLast = number == lastSection, section = section }) sections)
+                (Lists.mapWithPosition (\position section -> { isLast = position.isLast, section = section }) sections)
                 { function = 2, global = 1, memory = inBase + 8 * inputWidth * inTokens }
     in
     { parts = parts
@@ -361,8 +377,11 @@ place sections { params, inputWidth, outputWidth } =
 placePart : { isLast : Bool, section : Section } -> Free -> ( Part, Free )
 placePart { isLast, section } free =
     let
-        ( emit, entry ) =
-            ( free.function, free.function + 1 )
+        emit =
+            free.function
+
+        entry =
+            free.function + 1
 
         ( slots, afterSlots ) =
             mapThrough placeSlot section.stages { free | function = free.function + 2 }
@@ -372,11 +391,7 @@ placePart { isLast, section } free =
                 ( Nothing, afterSlots )
 
             else
-                let
-                    ( barriers, afterBarriers ) =
-                        mapThrough placeBarrier section.barriers { afterSlots | global = afterSlots.global + 2 }
-                in
-                ( Just { base = afterSlots.global, top = afterSlots.global + 1, barriers = List.concat barriers }, afterBarriers )
+                Tuple.mapFirst Just (placeBuffer section.barriers afterSlots)
     in
     ( { inputWidth = section.inputWidth
       , outputWidth = section.outputWidth
@@ -389,14 +404,27 @@ placePart { isLast, section } free =
     )
 
 
+{-| A buffer's two globals, and a function for each ReduceBy done to it.
+-}
+placeBuffer : List Stage -> Free -> ( Buffer, Free )
+placeBuffer barriers free =
+    let
+        ( placed, afterBarriers ) =
+            mapThrough placeBarrier barriers { free | global = free.global + 2 }
+    in
+    ( { base = free.global, top = free.global + 1, barriers = List.concat placed }
+    , afterBarriers
+    )
+
+
 placeSlot : FusedStage -> Free -> ( Slot, Free )
 placeSlot stage free =
     let
-        shape =
+        looping =
             Tail.looping stage.kernel.body
 
         stack =
-            if shape == Worklist then
+            if looping == Worklist then
                 stackBytes stage.kernel.inputWidth
 
             else
@@ -409,7 +437,7 @@ placeSlot stage free =
             List.length stage.kernel.stateInit
     in
     ( { stage = stage
-      , shape = shape
+      , looping = looping
       , stackBase = free.memory
       , stackEnd = free.memory + stack
       , stackPointer = free.global
@@ -451,7 +479,9 @@ placeBarrier stage free =
             ( [ Backwards ], free )
 
         ReduceBy width keys fields ->
-            ( [ Reduced free.function { width = width, keys = keys, fields = fields } ], { free | function = free.function + 1 } )
+            ( [ Reduced free.function { width = width, keys = keys, fields = fields } ]
+            , { free | function = free.function + 1 }
+            )
 
         _ ->
             ( [], free )
@@ -461,101 +491,124 @@ placeBarrier stage free =
 -- GLOBALS
 
 
-globals : Places -> List ( Int, ( Type, Code ) )
-globals m =
-    let
-        ofSlot slot =
-            ( slot.stackPointer, ( I32, i32 slot.stackBase ) )
-                :: numbered slot.args (List.length (List.concat slot.stage.args))
-                ++ numbered slot.state (List.length slot.stage.kernel.stateInit)
-
-        -- so many f64s from this number on, each 0 to start with
-        numbered first count =
-            List.map (\i -> ( first + i, ( F64, f64 0 ) )) (List.range 0 (count - 1))
-
-        ofPart part =
-            List.concatMap ofSlot part.slots
-                ++ (case part.out of
-                        Just buffer ->
-                            [ ( buffer.base, ( I32, i32 0 ) ), ( buffer.top, ( I32, i32 0 ) ) ]
-
-                        Nothing ->
-                            []
-                   )
-    in
+globals : Places -> List (Numbered Global)
+globals places =
     List.concat
-        [ [ ( m.outPointer, ( I32, i32 m.outBase ) ) ]
-        , List.concatMap ofPart m.parts
-        , [ ( m.heap, ( I32, i32 m.heapStart ) )
-          , ( m.limit, ( I32, i32 (m.pages * page) ) )
+        [ [ address places.outPointer places.outBase ]
+        , List.concatMap partGlobals places.parts
+        , [ address places.heap places.heapStart
+          , address places.limit (places.pages * page)
           ]
         ]
+
+
+partGlobals : Part -> List (Numbered Global)
+partGlobals part =
+    List.concatMap slotGlobals part.slots
+        ++ (case part.out of
+                Just buffer ->
+                    [ address buffer.base 0, address buffer.top 0 ]
+
+                Nothing ->
+                    []
+           )
+
+
+slotGlobals : Slot -> List (Numbered Global)
+slotGlobals slot =
+    address slot.stackPointer slot.stackBase
+        :: numbers slot.args (List.length (List.concat slot.stage.args))
+        ++ numbers slot.state (List.length slot.stage.kernel.stateInit)
+
+
+{-| A global that holds an address, and the address it starts as.
+-}
+address : Int -> Int -> Numbered Global
+address number start =
+    { number = number, item = { type_ = I32, start = i32 start } }
+
+
+{-| So many globals from this number on, each an f64 that starts as 0.
+-}
+numbers : Int -> Int -> List (Numbered Global)
+numbers first count =
+    List.map (\i -> { number = first + i, item = { type_ = F64, start = f64 0 } }) (List.range 0 (count - 1))
 
 
 
 -- FUNCTIONS
 
 
-functions : Places -> List ( Int, Function )
-functions m =
-    let
-        ofSlot slot =
-            [ ( slot.body, kernelBody slot )
-            , ( slot.flush, kernelFlush slot )
-            ]
-
-        ofBarrier buffer barrier =
-            case barrier of
-                Reduced function reduction ->
-                    [ ( function, InPlace.reduce reduction { base = buffer.base, top = buffer.top } ) ]
-
-                _ ->
-                    []
-
-        ofPart part =
-            List.concat
-                [ [ ( part.emit, partEmit m part )
-                  , ( part.entry, partEntry part )
-                  ]
-                , List.concatMap ofSlot part.slots
-                , case part.out of
-                    Just buffer ->
-                        List.concatMap (ofBarrier buffer) buffer.barriers
-
-                    Nothing ->
-                        []
-                ]
-    in
+functions : Places -> List (Numbered Function)
+functions places =
     List.concat
-        [ [ ( m.ensure, ensure m ) ]
-        , List.concatMap ofPart m.parts
-        , [ ( m.sort, InPlace.sort { heap = m.heap, ensure = m.ensure } )
-          , ( m.reverse, InPlace.reverse )
-          , ( m.init, init m )
-          , ( m.end, endOfStream m )
-          , ( m.push, push m )
-          , ( m.pushAll, pushAll m )
+        [ [ Numbered places.ensure (ensure places) ]
+        , List.concatMap (partFunctions places) places.parts
+        , [ Numbered places.sort (InPlace.sort { heap = places.heap, ensure = places.ensure })
+          , Numbered places.reverse InPlace.reverse
+          , Numbered places.init (init places)
+          , Numbered places.end (endOfStream places)
+          , Numbered places.push (push places)
+          , Numbered places.pushAll (pushAll places)
           ]
         ]
+
+
+partFunctions : Places -> Part -> List (Numbered Function)
+partFunctions places part =
+    List.concat
+        [ [ Numbered part.emit (partEmit places part)
+          , Numbered part.entry (partEntry part)
+          ]
+        , List.concatMap slotFunctions part.slots
+        , case part.out of
+            Just buffer ->
+                List.filterMap (reduction buffer) buffer.barriers
+
+            Nothing ->
+                []
+        ]
+
+
+slotFunctions : Slot -> List (Numbered Function)
+slotFunctions slot =
+    [ Numbered slot.body (kernelBody slot)
+    , Numbered slot.flush (kernelFlush slot)
+    ]
+
+
+{-| The function that reduces a buffer, if that is what is done to it.
+-}
+reduction : Buffer -> Barrier -> Maybe (Numbered Function)
+reduction buffer barrier =
+    case barrier of
+        Reduced function how ->
+            Just (Numbered function (InPlace.reduce how { base = buffer.base, top = buffer.top }))
+
+        _ ->
+            Nothing
 
 
 {-| ensure(bytes): the heap has so many bytes free above it, memory grown
 by whole pages if it has not.
 -}
 ensure : Places -> Function
-ensure m =
+ensure places =
     let
         need =
             ByName "need"
+
+        pagesShort =
+            [ get need, globalGet places.limit, i32Sub, i32 (page - 1), i32Add, i32 page, i32DivU ]
     in
     { params = [ I32 ]
     , results = []
     , locals = [ ( need, I32 ) ]
     , code =
-        [ Seq [ globalGet m.heap, get (Arg 0), i32Add, set need ]
-        , ifThen [ get need, globalGet m.limit, i32GtU ]
-            [ Seq [ get need, globalGet m.limit, i32Sub, i32 (page - 1), i32Add, i32 page, i32DivU, memoryGrow, drop ]
-            , Seq [ memorySize, i32 page, i32Mul, globalSet m.limit ]
+        [ Seq [ globalGet places.heap, get (Arg 0), i32Add, set need ]
+        , ifThen [ get need, globalGet places.limit, i32GtU ]
+            [ Seq [ Seq pagesShort, memoryGrow, drop ]
+            , Seq [ memorySize, i32 page, i32Mul, globalSet places.limit ]
             ]
         ]
     }
@@ -567,25 +620,25 @@ of the heap. From the last section it goes in the output buffer, and when
 that is full the host is called to empty it.
 -}
 partEmit : Places -> Part -> Function
-partEmit m part =
+partEmit places part =
     let
-        w =
+        width =
             part.outputWidth
     in
-    { params = List.repeat w F64
+    { params = List.repeat width F64
     , results = []
     , locals = []
     , code =
         case part.out of
             Just buffer ->
-                [ Seq [ i32 (8 * w), call m.ensure ]
-                , append buffer.top (arguments w)
-                , Seq [ globalGet buffer.top, globalSet m.heap ]
+                [ Seq [ i32 (8 * width), call places.ensure ]
+                , append buffer.top (arguments width)
+                , Seq [ globalGet buffer.top, globalSet places.heap ]
                 ]
 
             Nothing ->
-                [ append m.outPointer (arguments w)
-                , ifThen [ globalGet m.outPointer, i32 m.outLimit, i32GeU ] [ call drain ]
+                [ append places.outPointer (arguments width)
+                , ifThen [ globalGet places.outPointer, i32 places.outLimit, i32GeU ] [ call drain ]
                 ]
     }
 
@@ -600,20 +653,41 @@ has no kernels.
 -}
 partEntry : Part -> Function
 partEntry part =
+    let
+        first =
+            Maybe.withDefault part.emit (Maybe.map .body (List.head part.slots))
+    in
     { params = List.repeat part.inputWidth F64
     , results = []
     , locals = []
-    , code = arguments part.inputWidth ++ [ call (Maybe.withDefault part.emit (Maybe.map .body (List.head part.slots))) ]
+    , code = arguments part.inputWidth ++ [ call first ]
     }
 
 
-{-| init(): the heap, the output buffer and the worklists empty again; each
-kernel's arguments worked out from the pipeline's parameters, which the
-host has left at the bottom of memory; and each kernel's state as it
-starts.
+{-| init(): the heap and the output buffer empty again, and each kernel as
+it starts.
 -}
 init : Places -> Function
-init m =
+init places =
+    { params = []
+    , results = []
+    , locals = []
+    , code =
+        [ Seq [ i32 places.outBase, globalSet places.outPointer ]
+        , Seq [ i32 places.heapStart, globalSet places.heap ]
+        , Seq [ memorySize, i32 page, i32Mul, globalSet places.limit ]
+        , Seq (List.filterMap (\part -> Maybe.map (open places) part.out) (List.take 1 places.parts))
+        , Seq (List.map kernelStart (List.concatMap .slots places.parts))
+        ]
+    }
+
+
+{-| A kernel as it starts: its worklist empty; its arguments worked out
+from the pipeline's parameters, which the host has left at the bottom of
+memory; and its state, which may read its arguments.
+-}
+kernelStart : Slot -> Code
+kernelStart slot =
     let
         nowhere =
             Expression.nowhere
@@ -621,34 +695,28 @@ init m =
         fromMemory =
             { nowhere | param = \i -> Seq [ i32 0, loadF64 (8 * i) ] }
 
-        ofSlot slot =
-            let
-                own =
-                    { nowhere | param = \i -> globalGet (slot.args + i), state = \i -> globalGet (slot.state + i) }
-            in
-            Seq
-                [ Seq [ i32 slot.stackBase, globalSet slot.stackPointer ]
-                , Seq (List.indexedMap (\i arg -> Seq [ Expression.number fromMemory arg, globalSet (slot.args + i) ]) (List.concat slot.stage.args))
-                , Seq (List.indexedMap (\i e -> Seq [ Expression.number own e, globalSet (slot.state + i) ]) slot.stage.kernel.stateInit)
-                ]
+        own =
+            { nowhere | param = \i -> globalGet (slot.args + i), state = \i -> globalGet (slot.state + i) }
+
+        argument i given =
+            Seq [ Expression.number fromMemory given, globalSet (slot.args + i) ]
+
+        state i initial =
+            Seq [ Expression.number own initial, globalSet (slot.state + i) ]
     in
-    { params = []
-    , results = []
-    , locals = []
-    , code =
-        [ Seq [ i32 m.outBase, globalSet m.outPointer, i32 m.heapStart, globalSet m.heap, memorySize, i32 page, i32Mul, globalSet m.limit ]
-        , Seq (List.filterMap (\part -> Maybe.map (open m) part.out) (List.take 1 m.parts))
-        , Seq (List.map ofSlot (List.concatMap .slots m.parts))
+    Seq
+        [ Seq [ i32 slot.stackBase, globalSet slot.stackPointer ]
+        , Seq (List.indexedMap argument (List.concat slot.stage.args))
+        , Seq (List.indexedMap state slot.stage.kernel.stateInit)
         ]
-    }
 
 
 {-| A buffer opens at the top of the heap: empty, and above everything
 there so far.
 -}
 open : Places -> Buffer -> Code
-open m buffer =
-    Seq [ globalGet m.heap, globalSet buffer.base, globalGet m.heap, globalSet buffer.top ]
+open places buffer =
+    Seq [ globalGet places.heap, globalSet buffer.base, globalGet places.heap, globalSet buffer.top ]
 
 
 {-| end(): each section finished in turn. Its kernels flush; then what is
@@ -657,11 +725,11 @@ to the next section. It gives back how far the output buffer is filled, so
 that the host need not ask.
 -}
 endOfStream : Places -> Function
-endOfStream m =
+endOfStream places =
     { params = []
     , results = [ I32 ]
     , locals = [ ( cursor, I32 ) ]
-    , code = List.map2 (finish m) m.parts (tails m.parts) ++ [ globalGet m.outPointer ]
+    , code = List.map2 (finish places) places.parts (tails places.parts) ++ [ globalGet places.outPointer ]
     }
 
 
@@ -675,14 +743,14 @@ cursor =
 {-| A section finished, with the sections that follow it to hand on to.
 -}
 finish : Places -> Part -> List Part -> Code
-finish m part following =
+finish places part following =
     let
         flushed =
             List.map (\slot -> call slot.flush) part.slots
     in
     case ( part.out, following ) of
         ( Just buffer, next :: _ ) ->
-            Seq (flushed ++ handOn m part.outputWidth buffer next)
+            Seq (flushed ++ handOn places part.outputWidth buffer next)
 
         _ ->
             Seq flushed
@@ -693,9 +761,9 @@ reversed or reduced and then read out to the next section. The next
 section's buffer starts at the top of the heap, above this one.
 -}
 handOn : Places -> Int -> Buffer -> Part -> List Code
-handOn m width buffer next =
-    List.map (barrierCode m width buffer) buffer.barriers
-        ++ [ Seq (List.filterMap (Maybe.map (open m)) [ next.out ])
+handOn places width buffer next =
+    List.map (barrierCode places width buffer) buffer.barriers
+        ++ [ Seq (List.filterMap (Maybe.map (open places)) [ next.out ])
            , stream
                 { from = globalGet buffer.base
                 , to = globalGet buffer.top
@@ -707,7 +775,7 @@ handOn m width buffer next =
 
 
 barrierCode : Places -> Int -> Buffer -> Barrier -> Code
-barrierCode m width buffer how =
+barrierCode places width buffer how =
     let
         wholeBuffer =
             [ globalGet buffer.base, globalGet buffer.top, i32 (8 * width) ]
@@ -715,10 +783,10 @@ barrierCode m width buffer how =
     case how of
         SortedBy keys ->
             -- a sort by each key, the least first: each keeps the order the one before left
-            Seq (List.map (\key -> Seq (wholeBuffer ++ [ i32 (8 * key), call m.sort ])) (List.reverse keys))
+            Seq (List.map (\key -> Seq (wholeBuffer ++ [ i32 (8 * key), call places.sort ])) (List.reverse keys))
 
         Backwards ->
-            Seq (wholeBuffer ++ [ call m.reverse ])
+            Seq (wholeBuffer ++ [ call places.reverse ])
 
         Reduced function _ ->
             call function
@@ -727,11 +795,11 @@ barrierCode m width buffer how =
 {-| push(a0, …): a token into the first section.
 -}
 push : Places -> Function
-push m =
-    { params = List.repeat m.inputWidth F64
+push places =
+    { params = List.repeat places.inputWidth F64
     , results = [ I32 ]
     , locals = []
-    , code = arguments m.inputWidth ++ [ call (firstEntry m), globalGet m.outPointer ]
+    , code = arguments places.inputWidth ++ [ call (firstEntry places), globalGet places.outPointer ]
     }
 
 
@@ -739,28 +807,34 @@ push m =
 first section.
 -}
 pushAll : Places -> Function
-pushAll m =
+pushAll places =
     let
         last =
             ByName "end"
 
         tokenBytes =
-            8 * m.inputWidth
+            8 * places.inputWidth
     in
     { params = [ I32 ]
     , results = [ I32 ]
     , locals = [ ( last, I32 ), ( cursor, I32 ) ]
     , code =
-        [ Seq [ get (Arg 0), i32 tokenBytes, i32Mul, i32 m.inBase, i32Add, set last ]
-        , stream { from = i32 m.inBase, to = get last, stride = tokenBytes, width = m.inputWidth, into = firstEntry m }
-        , globalGet m.outPointer
+        [ Seq [ get (Arg 0), i32 tokenBytes, i32Mul, i32 places.inBase, i32Add, set last ]
+        , stream
+            { from = i32 places.inBase
+            , to = get last
+            , stride = tokenBytes
+            , width = places.inputWidth
+            , into = firstEntry places
+            }
+        , globalGet places.outPointer
         ]
     }
 
 
 firstEntry : Places -> Int
-firstEntry m =
-    Maybe.withDefault 0 (Maybe.map .entry (List.head m.parts))
+firstEntry places =
+    Maybe.withDefault 0 (Maybe.map .entry (List.head places.parts))
 
 
 {-| The tokens from one address to another, `stride` bytes apart: the first
@@ -797,8 +871,8 @@ arguments count =
 -- A KERNEL
 
 
-{-| A kernel's function for a token: its body, in the kernel's shape
-(Umgeni.Pass.Tail says what the shapes are).
+{-| A kernel's function for a token: its body, as it loops
+(Umgeni.Pass.Tail says what the ways are).
 -}
 kernelBody : Slot -> Function
 kernelBody slot =
@@ -806,7 +880,7 @@ kernelBody slot =
     , results = []
     , locals = []
     , code =
-        case slot.shape of
+        case slot.looping of
             Straight ->
                 body slot
 
@@ -825,16 +899,14 @@ instead, since a tail feed writes the next token over them.
 body : Slot -> List Code
 body slot =
     let
-        tokenLocal i =
-            if slot.shape == Straight then
-                Arg i
+        input i =
+            if slot.looping == Straight then
+                get (Arg i)
 
             else
-                token i
+                get (token i)
     in
-    statements
-        { slot = slot, reads = reading slot (\i -> get (tokenLocal i)), tokenLocal = tokenLocal, ifsAround = 0, path = "" }
-        slot.stage.kernel.body
+    statements { slot = slot, reads = reading slot input, ifsAround = 0, path = "" } slot.stage.kernel.body
 
 
 token : Int -> Local
@@ -900,7 +972,7 @@ kernelFlush slot =
     , locals = []
     , code =
         statements
-            { slot = slot, reads = reading slot (\_ -> unreachable), tokenLocal = Arg, ifsAround = 0, path = "" }
+            { slot = slot, reads = reading slot (\_ -> unreachable), ifsAround = 0, path = "" }
             slot.stage.kernel.flush
     }
 
@@ -918,91 +990,118 @@ reading slot input =
     }
 
 
-{-| Where statements stand in a kernel's function.
+{-| What is around a statement in a kernel's function.
 -}
-type alias Standing =
+type alias Surroundings =
     { slot : Slot -- the kernel's place
-    , reads : Slots -- how an expression there reads the kernel's slots
-    , tokenLocal : Int -> Local -- the local that holds each number of the token, for a tail feed to write
+    , reads : Slots -- how an expression there reads the kernel's slots: in a flush there is no token to read
     , ifsAround : Int -- how far a tail feed must jump to reach the loop round the body
     , path : String -- which statement of the body this is, so that each tail feed has locals no other has
     }
 
 
-statements : Standing -> List Stmt -> List Code
-statements standing stmts =
-    List.indexedMap (\i st -> statement { standing | path = standing.path ++ "." ++ String.fromInt i } st) stmts
+statements : Surroundings -> List Stmt -> List Code
+statements surroundings stmts =
+    List.indexedMap (\i -> statement { surroundings | path = surroundings.path ++ "." ++ String.fromInt i }) stmts
 
 
-statement : Standing -> Stmt -> Code
-statement standing st =
+statement : Surroundings -> Stmt -> Code
+statement surroundings stmt =
     let
         slot =
-            standing.slot
+            surroundings.slot
 
         number =
-            Expression.number standing.reads
+            Expression.number surroundings.reads
     in
-    case st of
-        Let name e ->
-            Seq [ number e, set (standing.reads.local name) ]
+    case stmt of
+        Let name value ->
+            Seq [ number value, set (surroundings.reads.local name) ]
 
-        Assign name e ->
-            Seq [ number e, set (standing.reads.local name) ]
+        Assign name value ->
+            Seq [ number value, set (surroundings.reads.local name) ]
 
-        SetState index e ->
-            Seq [ number e, globalSet (slot.state + index) ]
+        SetState index value ->
+            Seq [ number value, globalSet (slot.state + index) ]
 
         Emit values ->
             Seq (List.map number values ++ [ call slot.next ])
 
         Feed values ->
-            -- onto the worklist; a list that is full stops the module
-            Seq
-                [ append slot.stackPointer (List.map number values)
-                , ifThen [ globalGet slot.stackPointer, i32 slot.stackEnd, i32GtU ] [ unreachable ]
-                ]
+            feed slot (List.map number values)
 
         TailFeed values ->
-            -- the new token worked out whole (its numbers read the old one's), then put in the old one's place, and round again
-            let
-                waiting i =
-                    ByName ("next" ++ standing.path ++ " " ++ String.fromInt i)
-            in
-            Seq
-                [ Seq (List.indexedMap (\i value -> Seq [ number value, set (waiting i) ]) values)
-                , Seq (List.indexedMap (\i _ -> Seq [ get (waiting i), set (standing.tokenLocal i) ]) values)
-                , br standing.ifsAround
-                ]
+            tailFeed surroundings (List.map number values)
 
-        If cond then_ else_ ->
-            let
-                inside branch =
-                    statements { standing | ifsAround = standing.ifsAround + 1, path = standing.path ++ branch }
-
-                holds =
-                    [ Expression.truth standing.reads cond ]
-            in
-            if List.isEmpty else_ then
-                ifThen holds (inside "t" then_)
-
-            else
-                ifElse holds (inside "t" then_) (inside "e" else_)
+        If condition then_ else_ ->
+            branches surroundings (Expression.truth surroundings.reads condition) then_ else_
 
         Forward _ ->
             -- a mid-stream ⇒ is compiled away before a kernel is done
             Seq []
 
 
+{-| `<<`: the token onto the kernel's worklist. A list that is full stops
+the module.
+-}
+feed : Slot -> List Code -> Code
+feed slot values =
+    Seq
+        [ append slot.stackPointer values
+        , ifThen [ globalGet slot.stackPointer, i32 slot.stackEnd, i32GtU ] [ unreachable ]
+        ]
+
+
+{-| A tail feed. The new token is worked out whole, since its numbers read
+the old one's; then it is put in the old one's locals, and the body goes
+round again.
+-}
+tailFeed : Surroundings -> List Code -> Code
+tailFeed surroundings values =
+    let
+        waiting i =
+            ByName ("next" ++ surroundings.path ++ " " ++ String.fromInt i)
+    in
+    Seq
+        [ Seq (List.indexedMap (\i value -> Seq [ value, set (waiting i) ]) values)
+        , Seq (List.indexedMap (\i _ -> Seq [ get (waiting i), set (token i) ]) values)
+        , br surroundings.ifsAround
+        ]
+
+
+{-| An `if`. Its branches are one block further from the loop round the
+body.
+-}
+branches : Surroundings -> Code -> List Stmt -> List Stmt -> Code
+branches surroundings holds then_ else_ =
+    let
+        inside branch =
+            statements { surroundings | ifsAround = surroundings.ifsAround + 1, path = surroundings.path ++ branch }
+    in
+    if List.isEmpty else_ then
+        ifThen [ holds ] (inside "t" then_)
+
+    else
+        ifElse [ holds ] (inside "t" then_) (inside "e" else_)
+
+
 
 -- HELPERS
 
 
+{-| A function or a global of the module, with the number it is known by.
+-}
+type alias Numbered a =
+    { number : Int
+    , item : a
+    }
+
+
 {-| Things by number, in the order of their numbers.
 -}
-inOrder : List ( Int, a ) -> List a
+inOrder : List (Numbered a) -> List a
 inOrder items =
-    List.map Tuple.second (List.sortBy Tuple.first items)
+    List.map .item (List.sortBy .number items)
 
 
 {-| For each item of a list, the items after it.

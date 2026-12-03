@@ -18,16 +18,16 @@ import Umgeni.Scalar as Scalar
 fold : Module -> Module
 fold =
     Ir.mapKernels
-        (\k ->
-            Ir.mapRegions (Ir.mapStmts foldExpr) { k | stateInit = List.map foldExpr k.stateInit }
+        (\kernel ->
+            Ir.mapRegions (Ir.mapStmts foldExpr) { kernel | stateInit = List.map foldExpr kernel.stateInit }
         )
 
 
 foldExpr : ScalarExpr -> ScalarExpr
-foldExpr e =
+foldExpr expression =
     let
         folded =
-            Ir.mapOperands foldExpr e
+            Ir.mapOperands foldExpr expression
     in
     case folded of
         Bin op (Const a) (Const b) ->

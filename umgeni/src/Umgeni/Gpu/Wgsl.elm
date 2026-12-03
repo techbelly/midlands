@@ -46,14 +46,17 @@ statements slots indent stmts =
             else
                 "let " ++ slots.local name
     in
-    Statements.statements { dialect = dialect slots, slots = slots, bind = bind, before = \_ -> [] } indent stmts
+    Statements.statements
+        { dialect = dialect (Statements.leaf slots), slots = slots, bind = bind, before = \_ -> [] }
+        indent
+        stmts
 
 
 assigned : List Stmt -> Set String
 assigned stmts =
     List.filterMap
-        (\st ->
-            case st of
+        (\stmt ->
+            case stmt of
                 Assign name _ ->
                     Just name
 
@@ -66,7 +69,7 @@ assigned stmts =
 
 expression : Slots -> ScalarExpr -> String
 expression slots =
-    CLike.expression (dialect slots)
+    CLike.expression (dialect (Statements.leaf slots))
 
 
 {-| An expression that may read parameters alone (a stage's argument is
@@ -74,7 +77,7 @@ worked out before any token), spelled as given; or the kind of slot it
 reads that it may not, for whoever asked to word the refusal.
 -}
 overParams : (Int -> String) -> ScalarExpr -> Result String String
-overParams param e =
+overParams param scalar =
     let
         misplaced node =
             case node of
@@ -87,34 +90,23 @@ overParams param e =
                 _ ->
                     Nothing
     in
-    case List.head (List.filterMap misplaced (Ir.allNodes e)) of
+    case List.head (List.filterMap misplaced (Ir.allNodes scalar)) of
         Just kind ->
             Err kind
 
         Nothing ->
-            Ok
-                (expression
-                    { param = param
-                    , state = \_ -> ""
-                    , input = \_ -> ""
-                    , local = local
-                    , emit = \_ _ -> ""
-                    , feed = \_ _ -> ""
-                    , tailFeed = \_ _ -> ""
-                    }
-                    e
-                )
+            Ok (CLike.expression (dialect (Statements.leafOverParams { param = param, local = local })) scalar)
 
 
-{-| WGSL's spellings.
+{-| WGSL's spellings, around how a slot or a local is spelled.
 -}
-dialect : Slots -> Dialect
-dialect slots =
+dialect : (ScalarExpr -> String) -> Dialect
+dialect leaf =
     { number = number
-    , leaf = Statements.leaf slots
-    , ofBool = \b -> "select(0.0, 1.0, " ++ b ++ ")"
-    , truthy = \x -> "(" ++ x ++ " != 0.0)"
-    , select = \b x y -> "select(" ++ y ++ ", " ++ x ++ ", " ++ b ++ ")"
+    , leaf = leaf
+    , ofBool = \truth -> "select(0.0, 1.0, " ++ truth ++ ")"
+    , truthy = \value -> "(" ++ value ++ " != 0.0)"
+    , select = \condition then_ else_ -> "select(" ++ else_ ++ ", " ++ then_ ++ ", " ++ condition ++ ")"
     , function = identity
     , eq = "=="
     , ne = "!="
@@ -126,19 +118,19 @@ dialect slots =
 it for an integer.
 -}
 number : Float -> String
-number v =
-    if toFloat (floor v) == v && abs v < 1.0e15 then
-        if v < 0 then
-            "(-" ++ String.fromFloat (abs v) ++ ".0)"
+number value =
+    if toFloat (floor value) == value && abs value < 1.0e15 then
+        if value < 0 then
+            "(-" ++ String.fromFloat (abs value) ++ ".0)"
 
         else
-            String.fromFloat (abs v) ++ ".0"
+            String.fromFloat (abs value) ++ ".0"
 
-    else if v < 0 then
-        "(" ++ String.fromFloat v ++ ")"
+    else if value < 0 then
+        "(" ++ String.fromFloat value ++ ")"
 
     else
-        String.fromFloat v
+        String.fromFloat value
 
 
 {-| A slot spelled as whatever is in that place of a list: how a kernel

@@ -85,7 +85,7 @@ import Umgeni.CLike as CLike exposing (Dialect)
 import Umgeni.CLike.Statements as Statements exposing (Slots)
 import Umgeni.Ir as Ir exposing (Fused, FusedStage, Kernel, Module, Process(..), Run(..), ScalarExpr(..), Stage(..), Stmt(..))
 import Umgeni.Ir.Wire as Wire
-import Umgeni.Lists exposing (lines, mapThrough, when)
+import Umgeni.Lists as Lists exposing (Position, lines, mapThrough, when)
 import Umgeni.Pass.Tail as Tail exposing (Looping(..))
 import Umgeni.Results as Results
 import Umgeni.Wasm as Wasm
@@ -117,7 +117,7 @@ wholeLibrary options library written =
             [ [ "(rt) => {"
               , "const R = Object.create(null);"
               ]
-            , List.map (\host -> "R[" ++ quote host.name ++ "] = rt.hostProcess(R, " ++ quote host.name ++ ");") library.host
+            , List.map hostProcess library.host
             , written.wasmModules
             , written.memos
             , when options.countOps [ "let OPS = 0;" ]
@@ -131,6 +131,14 @@ wholeLibrary options library written =
               ]
             ]
         )
+
+
+{-| A place for a process the host supplies, which it fills before any
+process that names it is made.
+-}
+hostProcess : { host | name : String } -> String
+hostProcess { name } =
+    "R[" ++ quote name ++ "] = rt.hostProcess(R, " ++ quote name ++ ");"
 
 
 {-| What has been written so far: the WebAssembly modules, the places
@@ -152,18 +160,14 @@ define : Options -> Process -> Written -> Result String Written
 define options process written =
     case process of
         KernelProcess kernel ->
-            -- a kernel by itself is a run of one, its arguments its own parameters
+            Ok (kept kernel.name [ kernelAlone options kernel ] written)
+
+        PipelineProcess { name, stages } ->
             let
-                params =
-                    List.range 0 (kernel.paramWidth - 1)
-
-                alone =
-                    { name = kernel.name, kernel = kernel, args = [ List.map Param params ] }
+                definition =
+                    "R[" ++ quote name ++ "] = (P = []) => " ++ pipeline options stages ++ ";"
             in
-            Ok (kept kernel.name [ { code = run options [ alone ], holdsStream = False, reads = params } ] written)
-
-        PipelineProcess p ->
-            Ok { written | definitions = written.definitions ++ [ "R[" ++ quote p.name ++ "] = (P = []) => " ++ pipeline options p.stages ++ ";" ] }
+            Ok { written | definitions = written.definitions ++ [ definition ] }
 
         FusedProcess fused ->
             if options.wasm && List.all Wasm.inWasm fused.runs then
@@ -175,6 +179,20 @@ define options process written =
                         mapThrough (part options fused.paramWidth) fused.runs written
                 in
                 Ok (kept fused.name parts after)
+
+
+{-| A kernel by itself is a run of one, its arguments its own parameters.
+-}
+kernelAlone : Options -> Kernel -> Part
+kernelAlone options kernel =
+    let
+        params =
+            List.range 0 (kernel.paramWidth - 1)
+
+        alone =
+            { name = kernel.name, kernel = kernel, args = [ List.map Param params ] }
+    in
+    { code = runOfKernels options [ alone ], holdsStream = False, reads = params }
 
 
 {-| A part of a process, as the runtime is told of it: the JavaScript that
@@ -197,11 +215,17 @@ kept name parts written =
         cell =
             "M" ++ String.fromInt (List.length written.memos)
 
+        holdStream =
+            list bool (List.map .holdsStream parts)
+
+        read =
+            list (list String.fromInt) (List.map .reads parts)
+
         definition =
             String.join "\n"
                 (("R[" ++ quote name ++ "] = (P = []) => rt.memoPipeline(" ++ cell ++ ", P, [")
                     :: List.map (\made -> "    () => " ++ made.code ++ ",") parts
-                    ++ [ "  ], " ++ list bool (List.map .holdsStream parts) ++ ", " ++ list (list String.fromInt) (List.map .reads parts) ++ ");" ]
+                    ++ [ "  ], " ++ holdStream ++ ", " ++ read ++ ");" ]
                 )
     in
     { written
@@ -234,30 +258,30 @@ oneWasmModule fused written =
 supplies, or kernels, in WebAssembly if that was asked for and can be.
 -}
 part : Options -> Int -> Run -> Written -> ( Part, Written )
-part options paramWidth r written =
+part options paramWidth run written =
     let
         made code =
-            { code = code, holdsStream = holdsStream r, reads = Ir.paramReads r }
+            { code = code, holdsStream = holdsStream run, reads = Ir.paramReads run }
     in
-    case r of
+    case run of
         Whole stage ->
             ( made (wholeStream options stage), written )
 
         Kernels stages ->
-            if options.wasm && Wasm.inWasm r then
-                wasmPart [ r ] (inputWidth stages) paramWidth written
+            if options.wasm && Wasm.inWasm run then
+                wasmPart [ run ] (inputWidth stages) paramWidth written
                     |> Tuple.mapFirst made
 
             else
-                ( made (run options stages), written )
+                ( made (runOfKernels options stages), written )
 
 
 {-| A run after which the stream is whole again: where a later run over the
 same tokens can start from.
 -}
 holdsStream : Run -> Bool
-holdsStream r =
-    case r of
+holdsStream run =
+    case run of
         Whole (SortBy _) ->
             True
 
@@ -306,8 +330,8 @@ wasmPart runs width paramWidth written =
 
 
 runName : Run -> String
-runName r =
-    case r of
+runName run =
+    case run of
         Kernels stages ->
             String.join " → " (List.map .name stages)
 
@@ -351,7 +375,7 @@ pipelineStage : Options -> Stage -> String
 pipelineStage options stage =
     case stage of
         Named name args ->
-            "R[" ++ quote name ++ "]([" ++ String.join ", " (List.map (expression options ownSlots) (List.concat args)) ++ "])"
+            "R[" ++ quote name ++ "]([" ++ String.join ", " (List.map (overParams options) (List.concat args)) ++ "])"
 
         _ ->
             wholeStream options stage
@@ -385,28 +409,30 @@ wholeStream options stage =
             "rt.groupBy(" ++ indexes keys ++ ")"
 
         ReduceBy _ keys fields ->
-            let
-                field ( index, op ) =
-                    "{ index: " ++ String.fromInt index ++ ", fn: (" ++ local "#ra" ++ ", " ++ local "#rb" ++ ") => " ++ expression options ownSlots op ++ " }"
-            in
-            "rt.reduceBy(" ++ indexes keys ++ ", [" ++ String.join ", " (List.map field fields) ++ "])"
+            "rt.reduceBy(" ++ indexes keys ++ ", [" ++ String.join ", " (List.map (reducedField options) fields) ++ "])"
 
         Named name _ ->
             "R[" ++ quote name ++ "]()"
+
+
+{-| A field a ReduceBy reduces, with its operator as a function of what
+there is so far and the newcomer.
+-}
+reducedField : Options -> ( Int, ScalarExpr ) -> String
+reducedField options ( index, operator ) =
+    ("{ index: " ++ String.fromInt index)
+        ++ (", fn: (" ++ local "#ra" ++ ", " ++ local "#rb" ++ ") => " ++ overParams options operator ++ " }")
 
 
 
 -- RUNS: kernels handing tokens straight to one another
 
 
-run : Options -> List FusedStage -> String
-run options stages =
+runOfKernels : Options -> List FusedStage -> String
+runOfKernels options stages =
     let
-        last =
-            List.length stages - 1
-
         written =
-            List.indexedMap (\number stage -> runStage options (inRun options { number = number, isLast = number == last } stage)) stages
+            Lists.mapWithPosition (\position stage -> wholeStage options (stageAt options position stage)) stages
     in
     lines
         (List.concat
@@ -449,8 +475,8 @@ type alias RunStage =
     }
 
 
-inRun : Options -> { number : Int, isLast : Bool } -> FusedStage -> RunStage
-inRun options position stage =
+stageAt : Options -> Position -> FusedStage -> RunStage
+stageAt options position stage =
     let
         looping =
             loopingOf stage.kernel
@@ -486,8 +512,8 @@ tokenLocal stageNumber index =
 {-| The stage, and what the run's `end()` must do for it, in order: the
 prologue if no token came, what is still waiting, the flush.
 -}
-runStage : Options -> RunStage -> { lines : List String, atEnd : List String }
-runStage options stage =
+wholeStage : Options -> RunStage -> { lines : List String, atEnd : List String }
+wholeStage options stage =
     { lines = List.concat [ state options stage, prologue options stage, body options stage, flush options stage ]
     , atEnd =
         List.concat
@@ -507,8 +533,12 @@ runStage options stage =
 -}
 state : Options -> RunStage -> List String
 state options stage =
+    let
+        starts i initial =
+            "  " ++ stage.slots.state i ++ " = " ++ expression options stage.slots initial ++ ";"
+    in
     ("  const S" ++ stage.number ++ " = new Float64Array(" ++ String.fromInt (List.length stage.kernel.stateInit) ++ ");")
-        :: List.indexedMap (\i e -> "  " ++ stage.slots.state i ++ " = " ++ expression options stage.slots e ++ ";") stage.kernel.stateInit
+        :: List.indexedMap starts stage.kernel.stateInit
 
 
 {-| A stage's prologue, if it has one. It runs once: before the first
@@ -644,9 +674,12 @@ worklist options stage =
         number =
             stage.number
 
+        fromToken i name =
+            name ++ " = T" ++ number ++ "[" ++ String.fromInt i ++ "];"
+
         pop =
             ("T" ++ number ++ " = q" ++ number ++ ".pop(); ")
-                ++ String.join " " (List.indexedMap (\i name -> name ++ " = T" ++ number ++ "[" ++ String.fromInt i ++ "];") stage.tokenLocals)
+                ++ String.join " " (List.indexedMap fromToken stage.tokenLocals)
 
         pushAndRun =
             prologueCall stage ++ [ "q" ++ number ++ ".push([" ++ stage.arguments ++ "]);", "run" ++ number ++ "();" ]
@@ -682,36 +715,31 @@ declared names =
 -- STATEMENTS AND EXPRESSIONS
 
 
-{-| Slots as an expression over a process's own parameters spells them:
-`P`, as it was called with them. Such an expression (a stage's argument, a
-reduction's operator) reads no state and no token and has no `>>` or `<<`,
-so only `param` and `local` are ever asked for; the rest are here to make
-up the record.
+{-| An expression over a process's own parameters: `P`, as it was called
+with them. A stage's argument and a reduction's operator are such; they
+are worked out where there is no kernel, so no state and no token.
 -}
-ownSlots : Slots
-ownSlots =
-    { param = \i -> "P[" ++ String.fromInt i ++ "]"
-    , state = \i -> "S[" ++ String.fromInt i ++ "]"
-    , input = \i -> "IN[" ++ String.fromInt i ++ "]"
-    , local = local
-    , emit = \indent values -> indent ++ "emit([" ++ String.join ", " values ++ "]);"
-    , feed = \indent values -> indent ++ "feed([" ++ String.join ", " values ++ "]);"
-    , tailFeed = \indent values -> indent ++ "feed([" ++ String.join ", " values ++ "]);"
-    }
+overParams : Options -> ScalarExpr -> String
+overParams options =
+    let
+        param i =
+            "P[" ++ String.fromInt i ++ "]"
+    in
+    CLike.expression (dialect options (Statements.leafOverParams { param = param, local = local }))
 
 
 {-| A stage of a run. Its parameters are what the pipeline gave it, as
 expressions over the pipeline's own; `>>` calls the next stage, or `EMIT`
 from the last; and `<<` puts a token on the list.
 -}
-stageSlots : Options -> { number : Int, isLast : Bool } -> Looping -> FusedStage -> Slots
+stageSlots : Options -> Position -> Looping -> FusedStage -> Slots
 stageSlots options position looping stage =
     let
         number =
             String.fromInt position.number
 
         given =
-            List.map (expression options ownSlots) (List.concat stage.args)
+            List.map (overParams options) (List.concat stage.args)
 
         input =
             if looping == Straight then
@@ -755,7 +783,7 @@ goRound tokenLocalOf values =
 statements : Options -> Slots -> String -> List Stmt -> String
 statements options slots =
     Statements.statements
-        { dialect = dialect options slots
+        { dialect = dialect options (Statements.leaf slots)
         , slots = slots
         , bind = \name -> "let " ++ local name
         , before = operationsCounted options
@@ -766,35 +794,35 @@ statements options slots =
 before it does them.
 -}
 operationsCounted : Options -> Stmt -> List String
-operationsCounted options st =
+operationsCounted options stmt =
     let
         operations =
-            List.sum (List.map Ir.opCount (Ir.stmtExprs st))
+            List.sum (List.map Ir.opCount (Ir.stmtExprs stmt))
     in
     when (options.countOps && operations > 0) [ "OPS += " ++ String.fromInt operations ++ ";" ]
 
 
 expression : Options -> Slots -> ScalarExpr -> String
 expression options slots =
-    CLike.expression (dialect options slots)
+    CLike.expression (dialect options (Statements.leaf slots))
 
 
-{-| JavaScript's spellings.
+{-| JavaScript's spellings, around how a slot or a local is spelled.
 -}
-dialect : Options -> Slots -> Dialect
-dialect options slots =
+dialect : Options -> (ScalarExpr -> String) -> Dialect
+dialect options leaf =
     { number =
-        \v ->
-            if v < 0 then
-                "(" ++ String.fromFloat v ++ ")"
+        \value ->
+            if value < 0 then
+                "(" ++ String.fromFloat value ++ ")"
 
             else
-                String.fromFloat v
-    , leaf = Statements.leaf slots
-    , ofBool = \c -> "(" ++ c ++ " ? 1 : 0)"
-    , truthy = \x -> "(" ++ x ++ " !== 0)"
-    , select = \c a b -> "(" ++ c ++ " ? " ++ a ++ " : " ++ b ++ ")"
-    , function = \f -> "Math." ++ f
+                String.fromFloat value
+    , leaf = leaf
+    , ofBool = \truth -> "(" ++ truth ++ " ? 1 : 0)"
+    , truthy = \value -> "(" ++ value ++ " !== 0)"
+    , select = \condition then_ else_ -> "(" ++ condition ++ " ? " ++ then_ ++ " : " ++ else_ ++ ")"
+    , function = \name -> "Math." ++ name
     , eq = "==="
     , ne = "!=="
     , boolCond = options.boolCond
@@ -830,8 +858,8 @@ list each items =
 
 
 bool : Bool -> String
-bool b =
-    if b then
+bool value =
+    if value then
         "true"
 
     else

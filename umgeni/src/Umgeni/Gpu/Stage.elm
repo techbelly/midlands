@@ -22,7 +22,7 @@ import Umgeni.CLike.Statements exposing (Slots)
 import Umgeni.Gpu.Sink exposing (Sink)
 import Umgeni.Gpu.Wgsl as Wgsl
 import Umgeni.Ir as Ir exposing (Access(..), FusedStage, Kernel, ScalarExpr(..), Stmt(..))
-import Umgeni.Lists exposing (when)
+import Umgeni.Lists exposing (Position, when)
 import Umgeni.Pass.Tail as Tail exposing (Looping(..))
 import Umgeni.Results as Results
 
@@ -85,18 +85,18 @@ type alias Admitted =
 got to, and written.
 -}
 admitNext : Settings -> Int -> FusedStage -> Admitted -> Result String Admitted
-admitNext settings count st so =
+admitNext settings count stage soFar =
     let
         number =
-            List.length so.stages
+            List.length soFar.stages
 
         next =
-            inPass settings { number = number, isLast = number + 1 == count } st
+            stageAt settings { number = number, isLast = number + 1 == count } stage
                 |> Result.map (written settings)
     in
     Result.map2
-        (\keyAfter one -> { majorKey = keyAfter, stages = so.stages ++ [ one ] })
-        (admit settings.pipeline so.majorKey st.kernel)
+        (\keyAfter one -> { majorKey = keyAfter, stages = soFar.stages ++ [ one ] })
+        (admit settings.pipeline soFar.majorKey stage.kernel)
         next
 
 
@@ -132,69 +132,92 @@ only a segment gives; and then it must have declared a scan or a window by
 the grid's major key, which is what says the segments do not need one
 another.
 
-`key` is the slot the major key comes into this kernel by (none, in a pass
-over tokens); the answer is the slot it leaves by, for the next stage.
+`majorKey` is the slot the major key comes into this kernel by (none, in a
+pass over tokens); the answer is the slot it leaves by, for the next stage.
 
 -}
 admit : String -> Maybe Int -> Kernel -> Result String (Maybe Int)
-admit pipeline key k =
+admit pipeline majorKey kernel =
     let
-        refuse why =
-            Err ("'" ++ k.name ++ "' in '" ++ pipeline ++ "': " ++ why)
+        refusal why =
+            "'" ++ kernel.name ++ "' in '" ++ pipeline ++ "': " ++ why
 
-        keepsState =
-            List.any isSetState (Ir.allStmts (k.body ++ k.flush))
+        admitted =
+            case majorKey of
+                Nothing ->
+                    withAToken kernel
+
+                Just key ->
+                    withASegment key kernel
     in
-    if not (List.isEmpty k.prologue) then
-        refuse "a prologue runs once per stream, which has no parallel lowering"
+    if not (List.isEmpty kernel.prologue) then
+        Err (refusal "a prologue runs once per stream, which has no parallel lowering")
 
     else
-        case key of
+        Result.mapError refusal admitted
+
+
+{-| A thread that has one token has no end of a stream and no token
+before.
+-}
+withAToken : Kernel -> Result String (Maybe Int)
+withAToken kernel =
+    if not (List.isEmpty kernel.flush) then
+        Err "a flush body runs once per stream; it needs a segment (GroupBy → ReduceBy before it)"
+
+    else if keepsState kernel then
+        Err
+            ("carries state across tokens; "
+                ++ "it needs a declared scan or window over a grouped stream (GroupBy → ReduceBy before it)"
+            )
+
+    else
+        Ok Nothing
+
+
+{-| A thread that has a segment has its tokens in order. A kernel may keep
+state over them if it has declared that it keeps it by the major key.
+-}
+withASegment : Int -> Kernel -> Result String (Maybe Int)
+withASegment majorKey kernel =
+    let
+        byMajorKey declared otherwise =
+            if declared == majorKey then
+                Ok (carried kernel majorKey)
+
+            else
+                Err otherwise
+    in
+    if not (keepsState kernel) then
+        Ok (carried kernel majorKey)
+
+    else
+        case kernel.access of
             Nothing ->
-                if not (List.isEmpty k.flush) then
-                    refuse "a flush body runs once per stream; it needs a segment (GroupBy → ReduceBy before it)"
+                Err "carries state across tokens without declaring a scan or window by the grid's major key"
 
-                else if keepsState then
-                    refuse "carries state across tokens; it needs a declared scan or window over a grouped stream (GroupBy → ReduceBy before it)"
+            Just (Scan scan) ->
+                byMajorKey scan.key "scans by a field that is not the grid's major key"
 
-                else
-                    Ok Nothing
+            Just (Window Nothing) ->
+                Err "the window must declare its segment ('∷ … by @key') to run one segment per thread"
 
-            Just major ->
-                if not keepsState then
-                    Ok (carried k major)
-
-                else
-                    case k.access of
-                        Nothing ->
-                            refuse "carries state across tokens without declaring a scan or window by the grid's major key"
-
-                        Just (Scan scan) ->
-                            if scan.key /= major then
-                                refuse "scans by a field that is not the grid's major key"
-
-                            else
-                                Ok (carried k major)
-
-                        Just (Window Nothing) ->
-                            refuse "the window must declare its segment ('∷ … by @key') to run one segment per thread"
-
-                        Just (Window (Just by)) ->
-                            if by /= major then
-                                refuse "windows by a field that is not the grid's major key carried through the stages before it"
-
-                            else
-                                Ok (carried k major)
+            Just (Window (Just key)) ->
+                byMajorKey key "windows by a field that is not the grid's major key carried through the stages before it"
 
 
-isSetState : Stmt -> Bool
-isSetState st =
-    case st of
-        SetState _ _ ->
-            True
+keepsState : Kernel -> Bool
+keepsState kernel =
+    let
+        isSetState stmt =
+            case stmt of
+                SetState _ _ ->
+                    True
 
-        _ ->
-            False
+                _ ->
+                    False
+    in
+    List.any isSetState (Ir.allStmts (kernel.body ++ kernel.flush))
 
 
 {-| The output slot that is the input slot `key`, untouched, in every `>>`
@@ -202,19 +225,18 @@ of the body: where the key is to be found by the next stage. None, if no
 slot is.
 -}
 carried : Kernel -> Int -> Maybe Int
-carried k key =
+carried kernel key =
     let
-        emits =
-            List.filterMap
-                (\st ->
-                    case st of
-                        Emit values ->
-                            Just values
+        emitted stmt =
+            case stmt of
+                Emit values ->
+                    Just values
 
-                        _ ->
-                            Nothing
-                )
-                (Ir.allStmts k.body)
+                _ ->
+                    Nothing
+
+        emits =
+            List.filterMap emitted (Ir.allStmts kernel.body)
 
         isKey slot values =
             List.head (List.drop slot values) == Just (Input key)
@@ -223,7 +245,7 @@ carried k key =
         Nothing
 
     else
-        List.filter (\slot -> List.all (isKey slot) emits) (List.range 0 (k.outputWidth - 1))
+        List.filter (\slot -> List.all (isKey slot) emits) (List.range 0 (kernel.outputWidth - 1))
             |> List.head
 
 
@@ -243,19 +265,21 @@ type alias PassStage =
     }
 
 
-inPass : Settings -> { number : Int, isLast : Bool } -> FusedStage -> Result String PassStage
-inPass settings position st =
-    Result.map2
-        (\given hasFlush ->
-            { kernel = st.kernel
+stageAt : Settings -> Position -> FusedStage -> Result String PassStage
+stageAt settings position stage =
+    let
+        looping =
+            Tail.looping stage.kernel.body
+
+        numbered given hasFlush =
+            { kernel = stage.kernel
             , number = String.fromInt position.number
-            , looping = Tail.looping st.kernel.body
-            , slots = stageSlots settings position st given
+            , looping = looping
+            , slots = stageSlots settings position looping stage given
             , hasFlush = hasFlush
             }
-        )
-        (parameters st)
-        (flushable st.kernel)
+    in
+    Result.map2 numbered (parameters stage) (flushable stage.kernel)
 
 
 {-| A stage as the pieces of a shader.
@@ -305,7 +329,11 @@ starts, and its list empty.
 -}
 atStart : PassStage -> List String
 atStart stage =
-    List.indexedMap (\i e -> "  " ++ stage.slots.state i ++ " = " ++ Wgsl.expression stage.slots e ++ ";") stage.kernel.stateInit
+    let
+        starts i initial =
+            "  " ++ stage.slots.state i ++ " = " ++ Wgsl.expression stage.slots initial ++ ";"
+    in
+    List.indexedMap starts stage.kernel.stateInit
         ++ when (stage.looping == Worklist) [ "  sp" ++ stage.number ++ " = 0u;" ]
 
 
@@ -333,18 +361,23 @@ over the pipeline's own (`P`). They are worked out before any token, so
 they may read nothing else.
 -}
 parameters : FusedStage -> Result String (List String)
-parameters st =
-    Results.traverse (\e -> Wgsl.overParams (\i -> "P[" ++ String.fromInt i ++ "u]") e |> Result.mapError noMeaning) (List.concat st.args)
+parameters stage =
+    let
+        overPipelines argument =
+            Wgsl.overParams (\i -> "P[" ++ String.fromInt i ++ "u]") argument
+                |> Result.mapError noMeaning
+    in
+    Results.traverse overPipelines (List.concat stage.args)
 
 
 {-| Whether the kernel has a flush; one that reads the token is refused,
 since at the end of a segment there is none.
 -}
 flushable : Kernel -> Result String Bool
-flushable k =
+flushable kernel =
     let
         readsToken =
-            List.concatMap Ir.stmtExprs (Ir.allStmts k.flush)
+            List.concatMap Ir.stmtExprs (Ir.allStmts kernel.flush)
                 |> List.concatMap Ir.allNodes
                 |> List.any isInput
     in
@@ -352,12 +385,12 @@ flushable k =
         Err (noMeaning "input in a flush body")
 
     else
-        Ok (not (List.isEmpty k.flush))
+        Ok (not (List.isEmpty kernel.flush))
 
 
 isInput : ScalarExpr -> Bool
-isInput e =
-    case e of
+isInput scalar =
+    case scalar of
         Input _ ->
             True
 
@@ -373,23 +406,20 @@ noMeaning what =
 {-| How a stage's slots are spelled, and what its `>>` and `<<` come to. A
 stage that feeds reads its token from `Tj`, which a tail feed overwrites;
 one that does not reads its arguments. `>>` calls the next stage, or is
-the sink's from the last.
+the sink's from the last. Its parameters are what the pipeline gave it.
 -}
-stageSlots : Settings -> { number : Int, isLast : Bool } -> FusedStage -> List String -> Slots
-stageSlots settings position st given =
+stageSlots : Settings -> Position -> Looping -> FusedStage -> List String -> Slots
+stageSlots settings position looping stage given =
     let
         number =
             String.fromInt position.number
 
-        feeds =
-            Tail.looping st.kernel.body /= Straight
-
         input i =
-            if feeds then
-                "T" ++ number ++ "[" ++ String.fromInt i ++ "u]"
+            if looping == Straight then
+                "a" ++ String.fromInt i
 
             else
-                "a" ++ String.fromInt i
+                "T" ++ number ++ "[" ++ String.fromInt i ++ "u]"
 
         emit indent values =
             if position.isLast then
@@ -403,7 +433,7 @@ stageSlots settings position st given =
     , input = input
     , local = Wgsl.local
     , emit = emit
-    , feed = wait { number = number, width = st.kernel.inputWidth, cap = settings.cap }
+    , feed = wait { number = number, width = stage.kernel.inputWidth, cap = settings.cap }
     , tailFeed = goRound number
     }
 
@@ -500,7 +530,8 @@ worklist settings stage =
             [ "    if (!again) {"
             , "      if (sp" ++ number ++ " == 0u) { break; }"
             , "      sp" ++ number ++ " -= 1u;"
-            , "      for (var k = 0u; k < " ++ width ++ "u; k += 1u) { T" ++ number ++ "[k] = F" ++ number ++ "[sp" ++ number ++ " * " ++ width ++ "u + k]; }"
+            , ("      for (var k = 0u; k < " ++ width ++ "u; k += 1u) ")
+                ++ ("{ T" ++ number ++ "[k] = F" ++ number ++ "[sp" ++ number ++ " * " ++ width ++ "u + k]; }")
             , "    }"
             , "    again = false;"
             ]
@@ -557,10 +588,14 @@ A full list sets OVERFLOW and the token is lost.
 -}
 wait : { number : String, width : Int, cap : Int } -> String -> List String -> String
 wait { number, width, cap } indent values =
+    let
+        slot i =
+            "F" ++ number ++ "[sp" ++ number ++ " * " ++ String.fromInt width ++ "u + " ++ String.fromInt i ++ "u]"
+    in
     String.join "\n"
         (List.concat
             [ [ indent ++ "if (sp" ++ number ++ " < " ++ String.fromInt cap ++ "u) {" ]
-            , List.indexedMap (\i v -> indent ++ "  F" ++ number ++ "[sp" ++ number ++ " * " ++ String.fromInt width ++ "u + " ++ String.fromInt i ++ "u] = " ++ v ++ ";") values
+            , List.indexedMap (\i value -> indent ++ "  " ++ slot i ++ " = " ++ value ++ ";") values
             , [ indent ++ "  sp" ++ number ++ " += 1u;"
               , indent ++ "} else {"
               , indent ++ "  atomicStore(&OVERFLOW, 1u);"
@@ -580,11 +615,18 @@ The values wait in `next0`, `next1`, … and not `f0`, `f1`, …: `f16` and
 -}
 goRound : String -> String -> List String -> String
 goRound number indent values =
+    let
+        workedOut i value =
+            indent ++ "  let next" ++ String.fromInt i ++ " = " ++ value ++ ";"
+
+        putInToken i _ =
+            indent ++ "  T" ++ number ++ "[" ++ String.fromInt i ++ "] = next" ++ String.fromInt i ++ ";"
+    in
     String.join "\n"
         (List.concat
             [ [ indent ++ "{" ]
-            , List.indexedMap (\i v -> indent ++ "  let next" ++ String.fromInt i ++ " = " ++ v ++ ";") values
-            , List.indexedMap (\i _ -> indent ++ "  T" ++ number ++ "[" ++ String.fromInt i ++ "] = next" ++ String.fromInt i ++ ";") values
+            , List.indexedMap workedOut values
+            , List.indexedMap putInToken values
             , [ indent ++ "  again = true;"
               , indent ++ "  continue;"
               , indent ++ "}"

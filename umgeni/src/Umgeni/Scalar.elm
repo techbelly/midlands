@@ -91,8 +91,8 @@ unary name =
 
 
 truth : Bool -> Float
-truth b =
-    if b then
+truth holds =
+    if holds then
         1
 
     else

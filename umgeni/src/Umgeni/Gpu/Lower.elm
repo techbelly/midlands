@@ -117,8 +117,8 @@ type Over
 there is none.
 -}
 lower : Options -> Module -> String -> Result String Plan
-lower options m name =
-    case List.filter (\p -> Ir.processName p == name) m.processes of
+lower options library name =
+    case List.filter (\process -> Ir.processName process == name) library.processes of
         (FusedProcess fused) :: _ ->
             lowerFused options fused
 
@@ -141,7 +141,7 @@ lowerFused options fused =
                 refuse fused.name "cannot tell its input width"
 
             Just inputWidth ->
-                walk options fused fused.runs { passes = [], grids = [], grid = Nothing, width = inputWidth, kernels = [] }
+                walk options fused fused.runs (atTheStart inputWidth)
                     |> Result.andThen (close options fused options.sink)
                     |> Result.map (plan options fused inputWidth)
 
@@ -183,24 +183,35 @@ type alias Walk =
     }
 
 
+{-| Before the first run: the host's tokens, so wide.
+-}
+atTheStart : Int -> Walk
+atTheStart inputWidth =
+    { passes = [], grids = [], grid = Nothing, width = inputWidth, kernels = [] }
+
+
 walk : Options -> Fused -> List Run -> Walk -> Result String Walk
-walk options fused runs so =
+walk options fused runs soFar =
     let
         inOrder written =
             refuse fused.name (written ++ " needs the whole stream in order, which has no parallel lowering")
     in
     case runs of
         [] ->
-            Ok so
+            Ok soFar
 
         (Kernels stages) :: rest ->
-            walk options fused rest { so | kernels = so.kernels ++ stages }
+            walk options fused rest { soFar | kernels = soFar.kernels ++ stages }
 
         (Whole Identity) :: rest ->
-            walk options fused rest so
+            walk options fused rest soFar
 
         (Whole (GroupBy keys stable)) :: (Whole (ReduceBy width reducedBy fields)) :: rest ->
-            group options fused { keys = keys, stable = stable, width = width, reducedBy = reducedBy, fields = fields } so
+            let
+                grouping =
+                    { keys = keys, stable = stable, width = width, reducedBy = reducedBy, fields = fields }
+            in
+            group options fused grouping soFar
                 |> Result.andThen (walk options fused rest)
 
         (Whole (GroupBy _ _)) :: _ ->
@@ -229,37 +240,39 @@ walk options fused runs so =
 stream stands as that grid from here.
 -}
 group : Options -> Fused -> Grouping -> Walk -> Result String Walk
-group options fused grouping so =
+group options fused grouping soFar =
     let
         standingAs grid closed =
             { closed | grids = closed.grids ++ List.map .buffer grid.fields, grid = Just grid, width = grid.width }
     in
-    gridOf fused.name options.extent (List.length so.grids) grouping
-        |> Result.andThen (\grid -> Result.map (standingAs grid) (close options fused (gridSink grid) so))
+    gridOf fused.name options.extent (List.length soFar.grids) grouping
+        |> Result.andThen (\grid -> Result.map (standingAs grid) (close options fused (gridSink grid) soFar))
 
 
-{-| The kernels met so far made a pass, whose last `>>` goes to `sink`.
+{-| The kernels met so far made a pass, whose last `>>` goes to `sink`. How
+the stream stands says what its threads are for.
 -}
 close : Options -> Fused -> Sink -> Walk -> Result String Walk
-close options fused sink so =
+close options fused sink soFar =
     let
         settings =
             { pipeline = fused.name, cap = options.stackCap, sink = sink }
 
-        made =
-            case so.grid of
+        threads =
+            case soFar.grid of
                 Just grid ->
-                    segmentsPass settings fused.paramWidth grid so.kernels
+                    overSegments grid
 
                 Nothing ->
-                    tokensPass settings fused.paramWidth so.width so.kernels
+                    overTokens soFar.width
 
         widthAfter =
-            List.head (List.reverse so.kernels)
+            List.head (List.reverse soFar.kernels)
                 |> Maybe.map (\last -> last.kernel.outputWidth)
-                |> Maybe.withDefault so.width
+                |> Maybe.withDefault soFar.width
     in
-    Result.map (\one -> { so | passes = so.passes ++ [ one ], width = widthAfter, kernels = [] }) made
+    pass settings fused.paramWidth soFar.kernels threads
+        |> Result.map (\one -> { soFar | passes = soFar.passes ++ [ one ], width = widthAfter, kernels = [] })
 
 
 
@@ -293,8 +306,8 @@ Its buffers are named G0, G1, … from `first`.
 gridOf : String -> List Int -> Int -> Grouping -> Result String Grid
 gridOf pipeline extent first { keys, stable, width, reducedBy, fields } =
     let
-        adds ( _, op ) =
-            case op of
+        adds ( _, operator ) =
+            case operator of
                 Ir.Bin "add" _ _ ->
                     True
 
@@ -303,6 +316,9 @@ gridOf pipeline extent first { keys, stable, width, reducedBy, fields } =
 
         slots =
             Set.fromList (keys ++ List.map Tuple.first fields)
+
+        buffered i ( slot, _ ) =
+            { slot = slot, buffer = "G" ++ String.fromInt (first + i) }
     in
     if reducedBy /= keys then
         -- a cell of the grid is a group only if both name the same keys
@@ -312,7 +328,10 @@ gridOf pipeline extent first { keys, stable, width, reducedBy, fields } =
         refuse pipeline "GroupBy stable cannot lower to atomic grids (order would matter)"
 
     else if List.length keys /= List.length extent then
-        refuse pipeline ("GroupBy has " ++ String.fromInt (List.length keys) ++ " keys, but the host gave " ++ String.fromInt (List.length extent) ++ " extents")
+        refuse pipeline
+            (("GroupBy has " ++ String.fromInt (List.length keys) ++ " keys, ")
+                ++ ("but the host gave " ++ String.fromInt (List.length extent) ++ " extents")
+            )
 
     else if not (List.all adds fields) then
         refuse pipeline "ReduceBy combines a field with an operator that has no atomic (only '+' so far)"
@@ -324,7 +343,7 @@ gridOf pipeline extent first { keys, stable, width, reducedBy, fields } =
         Ok
             { keys = keys
             , width = width
-            , fields = List.indexedMap (\i ( slot, _ ) -> { slot = slot, buffer = "G" ++ String.fromInt (first + i) }) fields
+            , fields = List.indexedMap buffered fields
             }
 
 
@@ -396,135 +415,130 @@ addIntoGrid grid indent values =
 -- THE TWO KINDS OF PASS
 
 
-{-| What a pass is made of.
+{-| What a pass's threads are for, and so how each runs the kernels.
 -}
-type alias Parts =
+type alias Threads =
     { over : Over
     , how : String -- in words, for the shader's first line
-    , stages : List FusedStage
-    , written : Stages
-    , paramWidth : Int
-    , sink : Sink
-    , input : List Binding -- the tokens, in a pass over tokens
-    , grids : List Binding -- the grids it reads, in a pass over segments
-    , main : List String -- what each thread does
+    , width : Int -- how wide the tokens the first kernel takes are
+    , majorKey : Maybe Int -- the slot the grid's major key comes in by, where there is a grid
+    , reads : List Binding -- the buffers the tokens come from
+    , claim : List String -- which token or segment is this thread's; if none, it has nothing to do
+    , run : List String -- each of its tokens to the first kernel
     }
 
 
 {-| A thread to each input token.
 -}
-tokensPass : Stage.Settings -> Int -> Int -> List FusedStage -> Result String Pass
-tokensPass settings paramWidth width stages =
+overTokens : Int -> Threads
+overTokens width =
     let
-        token =
-            slotsOf width (\k -> "INBUF[i * " ++ String.fromInt width ++ "u + " ++ String.fromInt k ++ "u]")
-
-        made written =
-            pass
-                { over = Tokens
-                , how = "one thread per token"
-                , stages = stages
-                , written = written
-                , paramWidth = paramWidth
-                , sink = settings.sink
-                , input = [ Binding "INBUF" ForInput Read "array<f32>" ]
-                , grids = []
-                , main =
-                    List.concat
-                        [ [ "  let i = gid.x;"
-                          , "  if (i >= META.n) { return; }"
-                          ]
-                        , written.atStart
-                        , [ "  st0(" ++ token ++ ");" ]
-                        ]
-                }
+        slot number =
+            "INBUF[i * " ++ String.fromInt width ++ "u + " ++ String.fromInt number ++ "u]"
     in
-    Result.map made (Stage.stages settings width Nothing stages)
+    { over = Tokens
+    , how = "one thread per token"
+    , width = width
+    , majorKey = Nothing
+    , reads = [ Binding "INBUF" ForInput Read "array<f32>" ]
+    , claim =
+        [ "  let i = gid.x;"
+        , "  if (i >= META.n) { return; }"
+        ]
+    , run = [ "  st0(" ++ slotsOf width slot ++ ");" ]
+    }
 
 
 {-| A thread to each value of the grid's major key, walking the minor key.
 A cell becomes a token again: a reduced field is its sum, and a key is the
 middle of its cell.
 -}
-segmentsPass : Stage.Settings -> Int -> Grid -> List FusedStage -> Result String Pass
-segmentsPass settings paramWidth grid stages =
+overSegments : Grid -> Threads
+overSegments grid =
     let
         majorKey =
             List.head grid.keys
 
-        slot i =
-            case List.filter (\field -> field.slot == i) grid.fields of
+        slot number =
+            case List.filter (\field -> field.slot == number) grid.fields of
                 field :: _ ->
                     "f32(" ++ field.buffer ++ "[gi]) / " ++ fixedScale
 
                 [] ->
-                    if majorKey == Just i then
+                    if majorKey == Just number then
                         "f32(seg) + 0.5"
 
                     else
                         "f32(m) + 0.5"
-
-        made written =
-            pass
-                { over = Segments
-                , how = "one thread per segment of the grid"
-                , stages = stages
-                , written = written
-                , paramWidth = paramWidth
-                , sink = settings.sink
-                , input = []
-                , grids = List.map (\field -> Binding field.buffer ForGrid Read "array<i32>") grid.fields
-                , main =
-                    List.concat
-                        [ [ "  let seg = gid.x + META.segBase;"
-                          , "  if (seg >= META.segEnd) { return; }"
-                          ]
-                        , written.atStart
-                        , [ "  for (var m = META.minBase; m < META.minEnd; m += 1u) {"
-                          , "    let gi = seg * META.minor + m;"
-                          , "    st0(" ++ slotsOf grid.width slot ++ ");"
-                          , "  }"
-                          ]
-                        , written.atEnd
-                        ]
-                }
     in
-    Result.map made (Stage.stages settings grid.width majorKey stages)
-
-
-{-| A pass from its parts. Its bindings are in the order a host fills
-them: META, the input, the parameters if the pipeline has any, the grids
-it reads, the overflow word if a stage has a list, and the sink's.
--}
-pass : Parts -> Pass
-pass parts =
-    let
-        bindings =
-            List.concat
-                [ [ meta ]
-                , parts.input
-                , when (parts.paramWidth > 0) [ Binding "P" ForParams Read "array<f32>" ]
-                , parts.grids
-                , when parts.written.overflows [ Binding "OVERFLOW" ForOverflow ReadWrite "atomic<u32>" ]
-                , parts.sink.bindings
-                ]
-
-        names =
-            if List.isEmpty parts.stages then
-                "(→)"
-
-            else
-                String.join " → " (List.map .name parts.stages)
-    in
-    { name = names
-    , over = parts.over
-    , bindings = bindings
-    , wgsl = shader (names ++ ", " ++ parts.how ++ " (generated from Nile IR)") bindings parts.written parts.main
+    { over = Segments
+    , how = "one thread per segment of the grid"
+    , width = grid.width
+    , majorKey = majorKey
+    , reads = List.map (\field -> Binding field.buffer ForGrid Read "array<i32>") grid.fields
+    , claim =
+        [ "  let seg = gid.x + META.segBase;"
+        , "  if (seg >= META.segEnd) { return; }"
+        ]
+    , run =
+        [ "  for (var m = META.minBase; m < META.minEnd; m += 1u) {"
+        , "    let gi = seg * META.minor + m;"
+        , "    st0(" ++ slotsOf grid.width slot ++ ");"
+        , "  }"
+        ]
     }
 
 
+{-| The kernels as a pass whose threads run so. Its bindings are in the
+order a host fills them: META, the tokens uploaded, the parameters if the
+pipeline has any, the grids read, the overflow word if a stage has a list,
+and the sink's.
+
+A thread claims what is its own, starts the stages, runs them on its
+tokens and, where it has a segment that ends, flushes them.
+
+-}
+pass : Stage.Settings -> Int -> List FusedStage -> Threads -> Result String Pass
+pass settings paramWidth kernels threads =
+    let
+        name =
+            if List.isEmpty kernels then
+                "(→)"
+
+            else
+                String.join " → " (List.map .name kernels)
+
+        bindings stages =
+            List.concat
+                [ [ meta ]
+                , when (threads.over == Tokens) threads.reads
+                , when (paramWidth > 0) [ Binding "P" ForParams Read "array<f32>" ]
+                , when (threads.over == Segments) threads.reads
+                , when stages.overflows [ Binding "OVERFLOW" ForOverflow ReadWrite "atomic<u32>" ]
+                , settings.sink.bindings
+                ]
+
+        title =
+            name ++ ", " ++ threads.how ++ " (generated from Nile IR)"
+
+        main stages =
+            List.concat [ threads.claim, stages.atStart, threads.run, stages.atEnd ]
+
+        written stages =
+            { name = name
+            , over = threads.over
+            , bindings = bindings stages
+            , wgsl = shader title (bindings stages) stages (main stages)
+            }
+    in
+    Result.map written (Stage.stages settings threads.width threads.majorKey kernels)
+
+
+{-| A shader's text: its bindings declared in their order, the stages'
+declarations and functions, and `main`, which every thread runs.
+-}
 shader : String -> List Binding -> Stages -> List String -> String
-shader title bindings written main =
+shader title bindings stages main =
     let
         declared i binding =
             "@group(0) @binding(" ++ String.fromInt i ++ ") var<" ++ storage binding.access ++ "> " ++ binding.name ++ " : " ++ binding.wgslType ++ ";"
@@ -535,8 +549,8 @@ shader title bindings written main =
               , metaStruct
               ]
             , List.indexedMap declared bindings
-            , written.declarations
-            , written.functions
+            , stages.declarations
+            , stages.functions
             , [ "@compute @workgroup_size(" ++ String.fromInt Wgsl.workgroupSize ++ ")"
               , "fn main(@builtin(global_invocation_id) gid : vec3<u32>) {"
               ]

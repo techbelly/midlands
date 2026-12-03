@@ -1,4 +1,4 @@
-module Umgeni.Lists exposing (lines, mapThrough, when)
+module Umgeni.Lists exposing (Position, lines, mapThrough, mapWithPosition, when)
 
 {-| What several of the passes and back ends each want of a list, said
 once.
@@ -39,3 +39,23 @@ mapThrough step items start =
         ( [], start )
         items
         |> Tuple.mapFirst List.reverse
+
+
+{-| Where an item is in its list: its number, from 0, and whether it is
+the last.
+-}
+type alias Position =
+    { number : Int
+    , isLast : Bool
+    }
+
+
+{-| Each item made into something, given where it is in the list.
+-}
+mapWithPosition : (Position -> a -> b) -> List a -> List b
+mapWithPosition make items =
+    let
+        last =
+            List.length items - 1
+    in
+    List.indexedMap (\number item -> make { number = number, isLast = number == last } item) items

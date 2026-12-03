@@ -33,10 +33,10 @@ import Umgeni.Results as Results
 one.
 -}
 texture : Module -> String -> Result String String
-texture m name =
+texture library name =
     let
         processes =
-            Dict.fromList (List.map (\p -> ( Ir.processName p, p )) m.processes)
+            Dict.fromList (List.map (\one -> ( Ir.processName one, one )) library.processes)
     in
     case Dict.get name processes of
         Nothing ->
@@ -133,9 +133,9 @@ run processes params r =
 
 
 fusedStage : List String -> FusedStage -> Step
-fusedStage params st painting =
-    arguments params st.args
-        |> Result.andThen (\given -> kernel st.kernel given painting)
+fusedStage params fused painting =
+    arguments params fused.args
+        |> Result.andThen (\given -> kernel fused.kernel given painting)
 
 
 stages : Dict String Process -> List String -> List Stage -> Step
@@ -213,12 +213,15 @@ kernel k params painting =
             numbered name i =
                 own (name ++ String.fromInt i)
 
+            out indent i value =
+                indent ++ "let " ++ numbered "out" i ++ " = " ++ value ++ ";"
+
             slots =
                 { param = Wgsl.nth params
                 , state = numbered "state"
                 , input = Wgsl.nth painting.values
                 , local = \name -> own (Wgsl.local name)
-                , emit = \indent values -> String.join "\n" (List.indexedMap (\i v -> indent ++ "let " ++ numbered "out" i ++ " = " ++ v ++ ";") values)
+                , emit = \indent values -> String.join "\n" (List.indexedMap (out indent) values)
                 , feed = \_ _ -> ""
                 , tailFeed = \_ _ -> ""
                 }
@@ -228,7 +231,7 @@ kernel k params painting =
             , lines =
                 List.concat
                     [ painting.lines
-                    , List.indexedMap (\i e -> "  let " ++ slots.state i ++ " = " ++ Wgsl.expression slots e ++ ";") k.stateInit
+                    , List.indexedMap (\i initial -> "  let " ++ slots.state i ++ " = " ++ Wgsl.expression slots initial ++ ";") k.stateInit
                     , [ "  // " ++ k.name
                       , Wgsl.statements slots "  " k.body
                       ]
@@ -244,16 +247,16 @@ and exactly one `>>`, which is the last thing it does.
 isMap : Kernel -> Bool
 isMap k =
     let
-        isEmit st =
-            case st of
+        isEmit stmt =
+            case stmt of
                 Emit _ ->
                     True
 
                 _ ->
                     False
 
-        keepsOrFeeds st =
-            case st of
+        keepsOrFeeds stmt =
+            case stmt of
                 Feed _ ->
                     True
 
@@ -274,7 +277,7 @@ isMap k =
             List.isEmpty k.prologue
                 && List.isEmpty k.flush
                 && isEmit last
-                && not (List.any (\st -> isEmit st || keepsOrFeeds st) (Ir.allStmts before))
+                && not (List.any (\stmt -> isEmit stmt || keepsOrFeeds stmt) (Ir.allStmts before))
 
         [] ->
             False
@@ -286,7 +289,12 @@ its colours written in).
 -}
 arguments : List String -> List (List ScalarExpr) -> Result String (List String)
 arguments params args =
-    Results.traverse (\e -> Wgsl.overParams (Wgsl.nth params) e |> Result.mapError (\kind -> "pipeline " ++ kind)) (List.concat args)
+    let
+        overPipelines argument =
+            Wgsl.overParams (Wgsl.nth params) argument
+                |> Result.mapError (\kind -> "pipeline " ++ kind)
+    in
+    Results.traverse overPipelines (List.concat args)
 
 
 {-| Steps one after another, each taking what the one before left.

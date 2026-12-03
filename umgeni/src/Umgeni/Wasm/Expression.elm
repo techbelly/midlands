@@ -36,8 +36,8 @@ nowhere =
 {-| The expression's value, as an f64.
 -}
 number : Slots -> ScalarExpr -> Code
-number slots e =
-    case e of
+number slots expression =
+    case expression of
         Const value ->
             Binary.f64 value
 
@@ -55,64 +55,66 @@ number slots e =
 
         Bin op a b ->
             let
-                is =
+                operator =
                     Scalar.binary op
             in
-            if is.class == Arith then
-                Seq [ number slots a, number slots b, Bytes [ is.wasm ] ]
+            if operator.class == Arith then
+                Seq [ number slots a, number slots b, Bytes [ operator.wasm ] ]
 
             else
-                Seq [ truth slots e, Binary.f64ConvertI32U ]
+                Seq [ truth slots expression, Binary.f64ConvertI32U ]
 
         Un op a ->
             let
-                is =
+                operator =
                     Scalar.unary op
             in
-            if is.class == Logic then
-                Seq [ truth slots e, Binary.f64ConvertI32U ]
+            if operator.class == Logic then
+                Seq [ truth slots expression, Binary.f64ConvertI32U ]
 
             else
-                Seq [ number slots a, Bytes [ is.wasm ] ]
+                Seq [ number slots a, Bytes [ operator.wasm ] ]
 
-        Select cond then_ else_ ->
-            Seq [ number slots then_, number slots else_, truth slots cond, Binary.select ]
+        Select condition then_ else_ ->
+            Seq [ number slots then_, number slots else_, truth slots condition, Binary.select ]
 
 
-{-| Whether the expression holds, as an i32. A number holds if it is not 0.
+{-| Whether the expression holds, as an i32. A comparison or a logical
+operator leaves one itself; a number holds if it is not 0.
 -}
 truth : Slots -> ScalarExpr -> Code
-truth slots e =
-    let
-        ofNumber () =
-            Seq [ number slots e, Binary.f64 0, Binary.f64Ne ]
-    in
-    case e of
+truth slots expression =
+    case expression of
         Bin op a b ->
             let
-                is =
+                operator =
                     Scalar.binary op
             in
-            case is.class of
+            case operator.class of
                 Compare ->
-                    Seq [ number slots a, number slots b, Bytes [ is.wasm ] ]
+                    Seq [ number slots a, number slots b, Bytes [ operator.wasm ] ]
 
                 Logic ->
-                    Seq [ truth slots a, truth slots b, Bytes [ is.wasm ] ]
+                    Seq [ truth slots a, truth slots b, Bytes [ operator.wasm ] ]
 
                 _ ->
-                    ofNumber ()
+                    notZero slots expression
 
         Un op a ->
             let
-                is =
+                operator =
                     Scalar.unary op
             in
-            if is.class == Logic then
-                Seq [ truth slots a, Bytes [ is.wasm ] ]
+            if operator.class == Logic then
+                Seq [ truth slots a, Bytes [ operator.wasm ] ]
 
             else
-                ofNumber ()
+                notZero slots expression
 
         _ ->
-            ofNumber ()
+            notZero slots expression
+
+
+notZero : Slots -> ScalarExpr -> Code
+notZero slots expression =
+    Seq [ number slots expression, Binary.f64 0, Binary.f64Ne ]

@@ -60,48 +60,63 @@ import Umgeni.Ir as Ir exposing (Kernel, Module, Process(..), Refusal, ScalarExp
 import Umgeni.Results as Results
 
 
-{-| The module in n directions, and the processes left out of it. An error
-is a mistake in the compiler: IR that reads a local before binding it.
+{-| The library in so many directions, and the processes left out of it.
+An error is a mistake in the compiler: IR that reads a local before
+binding it.
 -}
 derivative : Int -> Module -> Result String { ir : Module, unsupported : List Refusal }
-derivative n m =
-    Results.traverse (process n (Set.fromList (List.map .name m.host))) m.processes
-        |> Result.map (\taken -> dropUnmade { processes = List.filterMap made taken, unsupported = List.filterMap refused taken })
-        |> Result.map (\derived -> { ir = { m | processes = derived.processes, host = [] }, unsupported = derived.unsupported })
+derivative directions library =
+    let
+        host =
+            Set.fromList (List.map .name library.host)
+
+        sorted taken =
+            { processes = List.filterMap made taken, unsupported = List.filterMap refused taken }
+
+        asLibrary derived =
+            { ir = { library | processes = derived.processes, host = [] }, unsupported = derived.unsupported }
+    in
+    Results.traverse (process directions host) library.processes
+        |> Result.map (\taken -> asLibrary (dropUnmade (sorted taken)))
 
 
-{-| A process's derivative, or the name of one that has none and why.
+{-| A process's derivative, or that it has none and why.
 -}
 type Taken
     = Has Process
-    | HasNone String String
+    | HasNone Refusal
 
 
 process : Int -> Set String -> Process -> Result String Taken
-process n host p =
-    case p of
-        KernelProcess k ->
-            Result.map (\derived -> Has (KernelProcess derived)) (kernel n k)
+process directions host original =
+    case original of
+        KernelProcess alone ->
+            Result.map (\derived -> Has (KernelProcess derived)) (kernel directions alone)
 
         PipelineProcess pipeline ->
-            case stages n host pipeline.stages of
+            case stages directions host pipeline.stages of
                 Ok derived ->
                     Ok (Has (PipelineProcess { pipeline | stages = derived }))
 
                 Err reason ->
-                    Ok (HasNone pipeline.name reason)
+                    Ok (HasNone (noDerivative pipeline.name reason))
 
         FusedProcess fused ->
-            Ok (HasNone fused.name "the derivative is taken before fusion")
+            Ok (HasNone (noDerivative fused.name "the derivative is taken before fusion"))
+
+
+noDerivative : String -> String -> Refusal
+noDerivative name reason =
+    { name = name, reason = "no derivative: " ++ reason }
 
 
 made : Taken -> Maybe Process
 made taken =
     case taken of
-        Has p ->
-            Just p
+        Has derived ->
+            Just derived
 
-        HasNone _ _ ->
+        HasNone _ ->
             Nothing
 
 
@@ -111,8 +126,8 @@ refused taken =
         Has _ ->
             Nothing
 
-        HasNone name reason ->
-            Just { name = name, reason = "no derivative: " ++ reason }
+        HasNone refusal ->
+            Just refusal
 
 
 {-| The processes that have derivatives, and those that have none.
@@ -133,34 +148,39 @@ dropUnmade { processes, unsupported } =
         have =
             Set.fromList (List.map Ir.processName processes)
 
-        missing p =
-            case p of
-                PipelineProcess pipeline ->
-                    List.filter (\name -> not (Set.member name have)) (stageNames pipeline.stages)
-                        |> List.head
-                        |> Maybe.map (\name -> { name = pipeline.name, reason = "no derivative: it uses '" ++ name ++ "', which has none" })
-
-                _ ->
-                    Nothing
-
         gone =
-            List.filterMap missing processes
+            List.filterMap (missing have) processes
     in
     if List.isEmpty gone then
         { processes = processes, unsupported = unsupported }
 
     else
         dropUnmade
-            { processes = List.filter (\p -> missing p == Nothing) processes
+            { processes = List.filter (\one -> missing have one == Nothing) processes
             , unsupported = unsupported ++ gone
             }
 
 
+{-| A pipeline that names a process not among those there are, as the
+refusal of it.
+-}
+missing : Set String -> Process -> Maybe Refusal
+missing have one =
+    case one of
+        PipelineProcess pipeline ->
+            List.filter (\name -> not (Set.member name have)) (stageNames pipeline.stages)
+                |> List.head
+                |> Maybe.map (\name -> noDerivative pipeline.name ("it uses '" ++ name ++ "', which has none"))
+
+        _ ->
+            Nothing
+
+
 stageNames : List Stage -> List String
 stageNames =
-    List.concatMap
-        (\s ->
-            case s of
+    let
+        names one =
+            case one of
                 Named name _ ->
                     [ name ]
 
@@ -172,7 +192,8 @@ stageNames =
 
                 _ ->
                     []
-        )
+    in
+    List.concatMap names
 
 
 
@@ -182,52 +203,60 @@ stageNames =
 {-| The stages of a derivative pipeline, or why it has none.
 -}
 stages : Int -> Set String -> List Stage -> Result String (List Stage)
-stages n host =
-    Results.traverse (stage n host)
+stages directions host =
+    Results.traverse (stage directions host)
 
 
 stage : Int -> Set String -> Stage -> Result String Stage
-stage n host s =
-    case s of
+stage directions host original =
+    case original of
         Named name _ ->
             if Set.member name host then
                 Err ("'" ++ name ++ "' is the host's, and nobody knows its derivative")
 
             else
-                Ok s
+                Ok original
 
         ReduceBy width keys fields ->
-            if List.all (\( _, op ) -> isSum op) fields then
-                -- each direction's copy of a field is added as the field is
+            if List.all (\( _, operator ) -> isSum operator) fields then
                 Ok
-                    (ReduceBy (width * (1 + n))
+                    (ReduceBy (width * (1 + directions))
                         keys
-                        (fields ++ List.concatMap (\j -> List.map (\( index, op ) -> ( j * width + index, op )) fields) (List.range 1 n))
+                        (List.concatMap (inCopy width fields) (List.range 0 directions))
                     )
 
             else
                 Err "a ReduceBy by an operator other than + is not a reduction field by field"
 
         DupCat a b ->
-            Result.map2 DupCat (stages n host a) (stages n host b)
+            Result.map2 DupCat (stages directions host a) (stages directions host b)
 
         DupZip _ _ ->
             Err "DupZip joins two tokens end to end, which is not how a token carries its derivatives"
 
         _ ->
-            Ok s
+            Ok original
 
 
 {-| A reduction's operator that adds what there is so far to the newcomer.
 -}
 isSum : ScalarExpr -> Bool
-isSum op =
-    case op of
+isSum operator =
+    case operator of
         Bin "add" (Local _) (Local _) ->
             True
 
         _ ->
             False
+
+
+{-| A sum's fields as they are in one copy of a token `width` wide: copy 0
+is the values and copy j direction j's derivatives, and each direction's
+copy of a field is added as the field is.
+-}
+inCopy : Int -> List ( Int, ScalarExpr ) -> Int -> List ( Int, ScalarExpr )
+inCopy width fields copy =
+    List.map (\( index, operator ) -> ( copy * width + index, operator )) fields
 
 
 
@@ -237,7 +266,7 @@ isSum op =
 {-| What is known of the kernel being rewritten.
 -}
 type alias Taking =
-    { n : Int -- how many directions
+    { directions : Int
     , name : String
     , inputWidth : Int -- of the kernel as it was: where a direction's copy of a token starts
     , stateWidth : Int
@@ -246,36 +275,39 @@ type alias Taking =
 
 
 kernel : Int -> Kernel -> Result String Kernel
-kernel n k =
+kernel directions original =
     let
+        everyStatement =
+            Ir.allStmts (original.prologue ++ original.body ++ original.flush)
+
         taking =
-            { n = n
-            , name = k.name
-            , inputWidth = k.inputWidth
-            , stateWidth = List.length k.stateInit
-            , written = Set.fromList (List.filterMap assigned (Ir.allStmts (k.prologue ++ k.body ++ k.flush)))
+            { directions = directions
+            , name = original.name
+            , inputWidth = original.inputWidth
+            , stateWidth = List.length original.stateInit
+            , written = Set.fromList (List.filterMap assigned everyStatement)
             }
-    in
-    Result.map4
-        (\stateInit prologue body flush ->
-            { k
-                | inputWidth = k.inputWidth * (1 + n)
-                , outputWidth = k.outputWidth * (1 + n)
+
+        derived stateInit prologue body flush =
+            { original
+                | inputWidth = original.inputWidth * (1 + directions)
+                , outputWidth = original.outputWidth * (1 + directions)
                 , stateInit = stateInit
                 , prologue = prologue
                 , body = body
                 , flush = flush
             }
-        )
-        (wide taking Dict.empty k.stateInit)
-        (block taking Dict.empty k.prologue)
-        (block taking Dict.empty k.body)
-        (block taking Dict.empty k.flush)
+    in
+    Result.map4 derived
+        (wide taking Dict.empty original.stateInit)
+        (block taking Dict.empty original.prologue)
+        (block taking Dict.empty original.body)
+        (block taking Dict.empty original.flush)
 
 
 assigned : Stmt -> Maybe String
-assigned st =
-    case st of
+assigned stmt =
+    case stmt of
         Assign name _ ->
             Just name
 
@@ -307,31 +339,33 @@ type alias Written =
 
 
 next : Taking -> Stmt -> Written -> Result String Written
-next taking st so =
-    statement taking so.bound st
-        |> Result.map (\( new, bound ) -> { latestFirst = List.reverse new ++ so.latestFirst, bound = bound })
+next taking stmt soFar =
+    statement taking soFar.bound stmt
+        |> Result.map (\( new, bound ) -> { latestFirst = List.reverse new ++ soFar.latestFirst, bound = bound })
 
 
 {-| What a statement becomes, and what is bound after it.
 -}
 statement : Taking -> Bound -> Stmt -> Result String ( List Stmt, Bound )
-statement taking bound st =
+statement taking bound stmt =
     let
         unchanged new =
             ( new, bound )
+
+        -- the derivatives first: they read the value as it was
+        derivativesThenValue assignAlong assign value =
+            dual taking bound value
+                |> Result.map (\x -> unchanged (List.indexedMap assignAlong x.d ++ [ assign x.v ]))
     in
-    case st of
-        Let name e ->
-            Result.map (bind taking bound name) (dual taking bound e)
+    case stmt of
+        Let name value ->
+            Result.map (bind taking bound name) (dual taking bound value)
 
-        Assign name e ->
-            -- the derivatives first: they read the value as it was
-            dual taking bound e
-                |> Result.map (\x -> unchanged (List.indexedMap (\j dx -> Assign (moving name j) dx) x.d ++ [ Assign name x.v ]))
+        Assign name value ->
+            derivativesThenValue (\j -> Assign (moving name j)) (Assign name) value
 
-        SetState index e ->
-            dual taking bound e
-                |> Result.map (\x -> unchanged (List.indexedMap (\j dx -> SetState ((j + 1) * taking.stateWidth + index) dx) x.d ++ [ SetState index x.v ]))
+        SetState index value ->
+            derivativesThenValue (\j -> SetState (movingSlot taking index j)) (SetState index) value
 
         Emit values ->
             wide taking bound values |> Result.map (\token -> unchanged [ Emit token ])
@@ -342,12 +376,14 @@ statement taking bound st =
         TailFeed values ->
             wide taking bound values |> Result.map (\token -> unchanged [ TailFeed token ])
 
-        If cond then_ else_ ->
-            Result.map2 (\thens elses -> unchanged [ If cond thens elses ]) (block taking bound then_) (block taking bound else_)
+        If condition then_ else_ ->
+            Result.map2 (\thens elses -> unchanged [ If condition thens elses ])
+                (block taking bound then_)
+                (block taking bound else_)
 
         Forward _ ->
             -- a mid-stream ⇒ is compiled away before a kernel is done
-            Ok (unchanged [ st ])
+            Ok (unchanged [ stmt ])
 
 
 {-| `let x = e`: the value, then a `let` for each of its derivatives. One
@@ -362,7 +398,7 @@ bind taking bound name x =
         directions =
             List.indexedMap (\j dx -> { local = moving name j, moves = not (still dx), by = dx }) x.d
 
-        derivativeOf direction =
+        derivativeAlong direction =
             if direction.moves then
                 Local direction.local
 
@@ -370,15 +406,22 @@ bind taking bound name x =
                 zero
     in
     ( Let name x.v :: List.map (\direction -> Let direction.local direction.by) (List.filter .moves directions)
-    , Dict.insert name { v = Local name, d = List.map derivativeOf directions } bound
+    , Dict.insert name { v = Local name, d = List.map derivativeAlong directions } bound
     )
 
 
-{-| The local that holds how `name` moves along direction j.
+{-| The local that holds how `name` moves along direction j, and the state
+slot that holds how slot `index` does: each direction has a copy of the
+state after the values.
 -}
 moving : String -> Int -> String
 moving name j =
     name ++ "#d" ++ String.fromInt j
+
+
+movingSlot : Taking -> Int -> Int -> Int
+movingSlot taking index j =
+    (j + 1) * taking.stateWidth + index
 
 
 {-| So many scalars as a token, or as state, holds them: the values, then
@@ -387,28 +430,35 @@ each direction's derivatives.
 wide : Taking -> Bound -> List ScalarExpr -> Result String (List ScalarExpr)
 wide taking bound values =
     Results.traverse (dual taking bound) values
-        |> Result.map
-            (\duals ->
-                List.map .v duals
-                    ++ List.concat (List.foldr (\x directions -> List.map2 (::) x.d directions) (List.repeat taking.n []) duals)
-            )
+        |> Result.map (\duals -> List.map .v duals ++ List.concat (byDirection taking.directions duals))
+
+
+{-| Each direction's derivatives of every value, where what is to hand is
+each value's derivatives along every direction.
+-}
+byDirection : Int -> List Dual -> List (List ScalarExpr)
+byDirection directions duals =
+    List.foldr (\x rest -> List.map2 (::) x.d rest) (List.repeat directions []) duals
 
 
 {-| An expression with its derivatives. A slot's derivatives are the slots
 its direction's copies are in; a local's are what was bound with it.
 -}
 dual : Taking -> Bound -> ScalarExpr -> Result String Dual
-dual taking bound e =
+dual taking bound expression =
     let
         copies slot width index =
-            { v = e, d = List.map (\j -> slot (j * width + index)) (List.range 1 taking.n) }
+            { v = expression, d = List.map (\copy -> slot (copy * width + index)) (List.range 1 taking.directions) }
+
+        unbound name =
+            "derivative of '" ++ taking.name ++ "': '" ++ name ++ "' is read before it is bound"
     in
-    case e of
+    case expression of
         Const _ ->
-            Ok (constant taking.n e)
+            Ok (constant taking.directions expression)
 
         Param _ ->
-            Ok (constant taking.n e)
+            Ok (constant taking.directions expression)
 
         Input index ->
             Ok (copies Input taking.inputWidth index)
@@ -417,23 +467,27 @@ dual taking bound e =
             Ok (copies State taking.stateWidth index)
 
         Local name ->
-            Dict.get name bound
-                |> Result.fromMaybe ("derivative of '" ++ taking.name ++ "': '" ++ name ++ "' is read before it is bound")
+            Result.fromMaybe (unbound name) (Dict.get name bound)
 
         Bin op a b ->
-            Result.map2 (binary taking.n op) (dual taking bound a) (dual taking bound b)
+            Result.map2 (binary taking.directions op) (dual taking bound a) (dual taking bound b)
 
         Un op a ->
-            Result.map (unary taking.n op) (dual taking bound a)
+            Result.map (unary taking.directions op) (dual taking bound a)
 
-        Select cond then_ else_ ->
-            Result.map3 select (dual taking bound cond) (dual taking bound then_) (dual taking bound else_)
+        Select condition then_ else_ ->
+            Result.map3 select (dual taking bound condition) (dual taking bound then_) (dual taking bound else_)
 
 
 
 -- THE RULES: a value and how far it moves along each direction
 
 
+{-| As in Umgeni.Dual, and in a calculus book: `v` is the value and `d` its
+derivatives, one for each direction. In the rules below `a` and `b` are an
+operator's operands, and `da` and `db` their derivatives along one
+direction.
+-}
 type alias Dual =
     { v : ScalarExpr
     , d : List ScalarExpr
@@ -443,12 +497,12 @@ type alias Dual =
 {-| What does not move.
 -}
 constant : Int -> ScalarExpr -> Dual
-constant n v =
-    { v = v, d = List.repeat n zero }
+constant directions v =
+    { v = v, d = List.repeat directions zero }
 
 
 binary : Int -> String -> Dual -> Dual -> Dual
-binary n op a b =
+binary directions op a b =
     let
         v =
             Bin op a.v b.v
@@ -468,58 +522,55 @@ binary n op a b =
             { v = v, d = List.map2 (\da db -> div (sub da (mul v db)) b.v) a.d b.d }
 
         _ ->
-            constant n v
+            constant directions v
 
 
 unary : Int -> String -> Dual -> Dual
-unary n op a =
+unary directions op a =
     let
         v =
             Un op a.v
 
-        moved by =
-            { v = v
-            , d =
-                List.map
-                    (\da ->
-                        if isZero da then
-                            zero
-
-                        else
-                            by da
-                    )
-                    a.d
-            }
+        -- (√a)' = a' / 2√a; and nothing, if a' turns out to be nothing as the code runs
+        ofRoot da =
+            Select (Bin "eq" da zero) zero (Bin "div" da (Bin "mul" (Const 2) v))
     in
     case op of
         "neg" ->
-            moved (Un "neg")
+            { v = v, d = List.map (whereItMoves (Un "neg")) a.d }
 
         "sqrt" ->
-            -- (√a)' = a' / 2√a; and nothing, if a' turns out to be nothing as the code runs
-            moved (\da -> Select (Bin "eq" da zero) zero (Bin "div" da (Bin "mul" (Const 2) v)))
+            { v = v, d = List.map (whereItMoves ofRoot) a.d }
 
         _ ->
-            constant n v
+            constant directions v
+
+
+{-| A rule for a derivative, kept from one that is known to be zero: what
+stands still goes on standing still.
+-}
+whereItMoves : (ScalarExpr -> ScalarExpr) -> ScalarExpr -> ScalarExpr
+whereItMoves rule da =
+    if isZero da then
+        zero
+
+    else
+        rule da
 
 
 {-| A choice moves as the branch taken moves.
 -}
 select : Dual -> Dual -> Dual -> Dual
-select cond a b =
-    { v = Select cond.v a.v b.v
-    , d =
-        List.map2
-            (\da db ->
-                if isZero da && isZero db then
-                    zero
+select condition a b =
+    let
+        chosen da db =
+            if isZero da && isZero db then
+                zero
 
-                else
-                    Select cond.v da db
-            )
-            a.d
-            b.d
-    }
+            else
+                Select condition.v da db
+    in
+    { v = Select condition.v a.v b.v, d = List.map2 chosen a.d b.d }
 
 
 {-| The arithmetic of the rules, which leaves out what is known to be zero
@@ -531,8 +582,8 @@ zero =
 
 
 isZero : ScalarExpr -> Bool
-isZero e =
-    case e of
+isZero expression =
+    case expression of
         Const value ->
             value == 0
 

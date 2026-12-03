@@ -102,7 +102,7 @@ counts them.
 appended : Int -> Sink
 appended width =
     let
-        w =
+        stride =
             String.fromInt width ++ "u"
     in
     { bindings =
@@ -114,9 +114,9 @@ appended width =
             braced indent
                 (List.concat
                     [ [ "let slot = atomicAdd(&COUNT, 1u);"
-                      , "if ((slot + 1u) * " ++ w ++ " <= arrayLength(&OUT)) {"
+                      , "if ((slot + 1u) * " ++ stride ++ " <= arrayLength(&OUT)) {"
                       ]
-                    , List.indexedMap (\i v -> "  OUT[slot * " ++ w ++ " + " ++ String.fromInt i ++ "u] = " ++ v ++ ";") values
+                    , List.indexedMap (\i value -> "  OUT[slot * " ++ stride ++ " + " ++ String.fromInt i ++ "u] = " ++ value ++ ";") values
                     , [ "}" ]
                     ]
                 )

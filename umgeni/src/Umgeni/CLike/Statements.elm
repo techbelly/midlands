@@ -1,4 +1,4 @@
-module Umgeni.CLike.Statements exposing (Slots, Writer, leaf, statements)
+module Umgeni.CLike.Statements exposing (Slots, Writer, leaf, leafOverParams, statements)
 
 {-| A kernel's statements as text in a C-like language. JavaScript and
 WGSL write `let`, assignment, `if` and braces alike, so the statements are
@@ -39,8 +39,8 @@ type alias Writer =
 leaf.
 -}
 leaf : Slots -> ScalarExpr -> String
-leaf slots e =
-    case e of
+leaf slots scalar =
+    case scalar of
         Param index ->
             slots.param index
 
@@ -57,46 +57,63 @@ leaf slots e =
             ""
 
 
+{-| The same for an expression that is worked out before there is a kernel
+to have slots (a stage's argument, a reduction's operator): it reads
+parameters and locals, spelled as given, and nothing else.
+-}
+leafOverParams : { param : Int -> String, local : String -> String } -> ScalarExpr -> String
+leafOverParams spelled scalar =
+    case scalar of
+        Param index ->
+            spelled.param index
+
+        Local name ->
+            spelled.local name
+
+        _ ->
+            ""
+
+
 {-| The statements, each on its own lines at the indent, an `if`'s
 branches two spaces further in.
 -}
 statements : Writer -> String -> List Stmt -> String
 statements writer indent stmts =
     let
-        withItsLinesBefore st =
-            List.map (\line -> indent ++ line) (writer.before st) ++ statement writer indent st
+        withItsLinesBefore stmt =
+            List.map (\line -> indent ++ line) (writer.before stmt) ++ statement writer indent stmt
     in
     Lists.lines (List.concatMap withItsLinesBefore stmts)
 
 
 statement : Writer -> String -> Stmt -> List String
-statement writer indent st =
+statement writer indent stmt =
     let
-        value =
+        text =
             CLike.expression writer.dialect
     in
-    case st of
-        Let name e ->
-            [ indent ++ writer.bind name ++ " = " ++ value e ++ ";" ]
+    case stmt of
+        Let name value ->
+            [ indent ++ writer.bind name ++ " = " ++ text value ++ ";" ]
 
-        Assign name e ->
-            [ indent ++ writer.slots.local name ++ " = " ++ value e ++ ";" ]
+        Assign name value ->
+            [ indent ++ writer.slots.local name ++ " = " ++ text value ++ ";" ]
 
-        SetState index e ->
-            [ indent ++ writer.slots.state index ++ " = " ++ value e ++ ";" ]
+        SetState index value ->
+            [ indent ++ writer.slots.state index ++ " = " ++ text value ++ ";" ]
 
         Emit values ->
-            [ writer.slots.emit indent (List.map value values) ]
+            [ writer.slots.emit indent (List.map text values) ]
 
         Feed values ->
-            [ writer.slots.feed indent (List.map value values) ]
+            [ writer.slots.feed indent (List.map text values) ]
 
         TailFeed values ->
-            [ writer.slots.tailFeed indent (List.map value values) ]
+            [ writer.slots.tailFeed indent (List.map text values) ]
 
-        If cond then_ else_ ->
+        If condition then_ else_ ->
             List.concat
-                [ [ indent ++ "if (" ++ CLike.condition writer.dialect cond ++ ") {"
+                [ [ indent ++ "if (" ++ CLike.condition writer.dialect condition ++ ") {"
                   , statements writer (indent ++ "  ") then_
                   ]
                 , Lists.when (not (List.isEmpty else_))

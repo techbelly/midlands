@@ -35,92 +35,73 @@ sanitize name =
 
 
 expression : Dialect -> ScalarExpr -> String
-expression d e =
-    case e of
+expression dialect scalar =
+    case scalar of
         Const value ->
-            d.number value
+            dialect.number value
 
         Bin op a b ->
             let
-                is =
+                operator =
                     Scalar.binary op
             in
-            if is.class == Arith then
-                "(" ++ expression d a ++ " " ++ is.symbol ++ " " ++ expression d b ++ ")"
+            if operator.class == Arith then
+                "(" ++ expression dialect a ++ " " ++ operator.symbol ++ " " ++ expression dialect b ++ ")"
 
             else
-                d.ofBool (truth d e)
+                dialect.ofBool (truth dialect scalar)
 
         Un op a ->
             let
-                is =
+                operator =
                     Scalar.unary op
             in
-            case is.class of
+            case operator.class of
                 Arith ->
-                    "(" ++ is.symbol ++ expression d a ++ ")"
+                    "(" ++ operator.symbol ++ expression dialect a ++ ")"
 
                 Function ->
-                    d.function is.symbol ++ "(" ++ expression d a ++ ")"
+                    dialect.function operator.symbol ++ "(" ++ expression dialect a ++ ")"
 
                 _ ->
-                    d.ofBool (truth d e)
+                    dialect.ofBool (truth dialect scalar)
 
         Select cond then_ else_ ->
-            d.select (condition d cond) (expression d then_) (expression d else_)
+            dialect.select (condition dialect cond) (expression dialect then_) (expression dialect else_)
 
         _ ->
-            d.leaf e
+            dialect.leaf scalar
 
 
 {-| An expression where a condition is wanted: of an `if`, or a select.
 -}
 condition : Dialect -> ScalarExpr -> String
-condition d e =
-    if d.boolCond then
-        truth d e
+condition dialect scalar =
+    if dialect.boolCond then
+        truth dialect scalar
 
     else
-        d.truthy (expression d e)
+        dialect.truthy (expression dialect scalar)
 
 
 {-| An expression as a truth value of the language's own.
 -}
 truth : Dialect -> ScalarExpr -> String
-truth d e =
-    let
-        number () =
-            d.truthy (expression d e)
-    in
-    case e of
+truth dialect scalar =
+    case scalar of
         Bin op a b ->
-            let
-                is =
-                    Scalar.binary op
-            in
-            case is.class of
+            case (Scalar.binary op).class of
                 Compare ->
-                    let
-                        symbol =
-                            if op == "eq" then
-                                d.eq
-
-                            else if op == "ne" then
-                                d.ne
-
-                            else
-                                is.symbol
-                    in
-                    "(" ++ expression d a ++ " " ++ symbol ++ " " ++ expression d b ++ ")"
+                    "(" ++ expression dialect a ++ " " ++ comparison dialect op ++ " " ++ expression dialect b ++ ")"
 
                 Logic ->
-                    "(" ++ truth d a ++ " " ++ is.symbol ++ " " ++ truth d b ++ ")"
+                    "(" ++ truth dialect a ++ " " ++ (Scalar.binary op).symbol ++ " " ++ truth dialect b ++ ")"
 
                 _ ->
-                    number ()
+                    dialect.truthy (expression dialect scalar)
 
         Un "not" a ->
-            "!" ++ truth d a
+            "!" ++ truth dialect a
 
         Const value ->
             if value /= 0 then
@@ -130,4 +111,20 @@ truth d e =
                 "false"
 
         _ ->
-            number ()
+            dialect.truthy (expression dialect scalar)
+
+
+{-| A comparison's sign. The dialect has its own for equal and not equal;
+the rest are the same in every C-like language.
+-}
+comparison : Dialect -> String -> String
+comparison dialect op =
+    case op of
+        "eq" ->
+            dialect.eq
+
+        "ne" ->
+            dialect.ne
+
+        _ ->
+            (Scalar.binary op).symbol

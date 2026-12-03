@@ -27,8 +27,8 @@ pruneRegion stmts =
     let
         assigned =
             List.filterMap
-                (\st ->
-                    case st of
+                (\stmt ->
+                    case stmt of
                         Assign name _ ->
                             Just name
 
@@ -53,11 +53,11 @@ pruneRegion stmts =
 keep : Set String -> List Stmt -> List Stmt
 keep live stmts =
     List.filterMap
-        (\st ->
-            case st of
+        (\stmt ->
+            case stmt of
                 Let name _ ->
                     if Set.member name live then
-                        Just st
+                        Just stmt
 
                     else
                         Nothing
@@ -66,6 +66,6 @@ keep live stmts =
                     Just (If cond (keep live then_) (keep live else_))
 
                 _ ->
-                    Just st
+                    Just stmt
         )
         stmts

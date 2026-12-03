@@ -59,8 +59,20 @@ sort { heap, ensure } =
     { params = [ I32, I32, I32, I32 ]
     , results = []
     , locals =
-        [ ( count, I32 ), ( keys, I32 ), ( order, I32 ), ( nextOrder, I32 ), ( counts, I32 ), ( copy, I32 ) ]
-            ++ [ ( index, I32 ), ( shift, I32 ), ( borrowed, I32 ), ( alsoBorrowed, I32 ), ( bits, I64 ), ( vary, I64 ), ( first, I64 ) ]
+        [ ( count, I32 ) -- how many tokens there are
+        , ( keys, I32 ) -- where their keys are
+        , ( order, I32 ) -- where the list of the tokens' numbers is, in the order so far
+        , ( nextOrder, I32 ) -- where the list is that the pass in hand is filling
+        , ( counts, I32 ) -- where the 256 counts are
+        , ( copy, I32 ) -- where the copy of the tokens is
+        , ( index, I32 ) -- the token in hand
+        , ( shift, I32 ) -- the pass in hand: how many bits up the keys its byte is
+        , ( spare, I32 ) -- these two are lent to each piece of a pass in its turn
+        , ( otherSpare, I32 )
+        , ( bits, I64 ) -- the key being made
+        , ( vary, I64 ) -- the bits in which any two keys differ
+        , ( first, I64 ) -- the first token's key
+        ]
     , code =
         [ Seq [ get top, get base, i32Sub, get tokenBytes, i32DivU, set count ]
         , roomAboveHeap heap ensure
@@ -70,6 +82,13 @@ sort { heap, ensure } =
         , tokensIntoOrder
         ]
     }
+
+
+{-| sort's fourth parameter: how far into a token its key is, in bytes.
+-}
+keyOffset : Local
+keyOffset =
+    Arg 3
 
 
 {-| Room above the heap: a u64 key for each token, the two lists of the
@@ -94,11 +113,21 @@ differ.
 -}
 keysThatOrder : Code
 keysThatOrder =
+    let
+        key =
+            [ get base, get index, get tokenBytes, i32Mul, i32Add, get keyOffset, i32Add, loadF64 0 ]
+
+        flipped =
+            [ get bits, i64 (negate 1), i64Xor ]
+
+        topBitSet =
+            [ get bits, i64 (negate (2 ^ 63)), i64Xor ]
+    in
     Seq
         [ Seq [ i64 0, set vary, i64 0, set first ]
         , eachToken
-            [ Seq [ get base, get index, get tokenBytes, i32Mul, i32Add, get keyOffset, i32Add, loadF64 0, f64 0, f64Add, i64ReinterpretF64, set bits ]
-            , ifValue I64 [ get bits, i64 0, i64LtS ] [ get bits, i64 (negate 1), i64Xor ] [ get bits, i64 (negate (2 ^ 63)), i64Xor ]
+            [ Seq [ Seq key, f64 0, f64Add, i64ReinterpretF64, set bits ]
+            , ifValue I64 [ get bits, i64 0, i64LtS ] flipped topBitSet
             , set bits
             , ifThen [ get index, i32Eqz ] [ get bits, set first ]
             , Seq [ get vary, get bits, get first, i64Xor, i64Or, set vary ]
@@ -111,14 +140,21 @@ keysThatOrder =
 {-| One pass, by the byte of the keys that is `shift` bits up: the tokens'
 numbers from `order` into `nextOrder` by that byte, and the two lists
 changed over. Nothing, if no two keys differ in the byte.
+
+Each of a pass's three pieces wants a local or two for a moment. They do
+not have their own: each in its turn is lent the function's two spare
+ones, under the names it uses them by. The second is lent the tokens'
+counter as well, which is free between one loop over the tokens and the
+next.
+
 -}
 passByOneByte : List Code
 passByOneByte =
     [ block
     , ifThen [ get vary, thisByte, i64Eqz ] [ br 1 ]
-    , countEachValue
-    , countsToPlaces
-    , eachToItsPlace
+    , countEachValue { itsCount = spare }
+    , countsToPlaces { value = spare, smaller = otherSpare, itsCount = index }
+    , eachToItsPlace { token = spare, itsPlace = otherSpare }
     , Seq [ get order, get nextOrder, set order, set nextOrder ]
     , end
     ]
@@ -126,12 +162,8 @@ passByOneByte =
 
 {-| How many keys have each value of the byte.
 -}
-countEachValue : Code
-countEachValue =
-    let
-        itsCount =
-            borrowed
-    in
+countEachValue : { itsCount : Local } -> Code
+countEachValue { itsCount } =
     Seq
         [ Seq [ get counts, i32 0, i32 1024, memoryFill ]
         , eachToken
@@ -144,31 +176,26 @@ countEachValue =
 {-| So, for each value, how many keys have a smaller: where the first key
 with that value goes. Each count gives way to the sum of those before it.
 -}
-countsToPlaces : Code
-countsToPlaces =
-    let
-        ( value, smaller, itsCount ) =
-            ( borrowed, alsoBorrowed, index )
-    in
+countsToPlaces : { value : Local, smaller : Local, itsCount : Local } -> Code
+countsToPlaces { value, smaller, itsCount } =
     Seq
         [ Seq [ i32 0, set smaller ]
         , forRange value
             (i32 0)
             (i32 256)
             (i32 1)
-            [ Seq [ i32At counts [ get value ], tee itsCount, loadI32 0, get itsCount, get smaller, storeI32 0, get smaller, i32Add, set smaller ] ]
+            [ Seq [ i32At counts [ get value ], tee itsCount, loadI32 0 ]
+            , Seq [ get itsCount, get smaller, storeI32 0 ]
+            , Seq [ get smaller, i32Add, set smaller ]
+            ]
         ]
 
 
 {-| Each token's number to its place in the other list, in the order they
 stand in this one: equal keys keep their order.
 -}
-eachToItsPlace : Code
-eachToItsPlace =
-    let
-        ( token, itsPlace ) =
-            ( borrowed, alsoBorrowed )
-    in
+eachToItsPlace : { token : Local, itsPlace : Local } -> Code
+eachToItsPlace { token, itsPlace } =
     eachToken
         [ Seq [ i32At order [ get index ], loadI32 0, set token ]
         , Seq [ u64At keys [ get token ], countForKey, set itsPlace ]
@@ -220,18 +247,8 @@ i32At list item =
     Seq [ get list, Seq item, shiftLeft 2, i32Add ]
 
 
-{-| sort's fourth parameter, and its locals: how many tokens there are;
-where their keys are, the list of their numbers in the order so far, the
-list the pass in hand is filling, the counts, and the copy of the tokens;
-the token and the pass in hand; and the key being made.
 
-A function has few locals to spare, so two are borrowed by each piece of a
-pass in its turn, under the name it uses them by.
-
--}
-keyOffset : Local
-keyOffset =
-    Arg 3
+-- sort's locals, which `sort` declares and says the use of
 
 
 count : Local
@@ -274,14 +291,14 @@ shift =
     ByName "shift"
 
 
-borrowed : Local
-borrowed =
-    ByName "borrowed"
+spare : Local
+spare =
+    ByName "spare"
 
 
-alsoBorrowed : Local
-alsoBorrowed =
-    ByName "also borrowed"
+otherSpare : Local
+otherSpare =
+    ByName "other spare"
 
 
 bits : Local
@@ -310,11 +327,14 @@ bytes at a time.
 reverse : Function
 reverse =
     let
-        ( low, high ) =
-            ( ByName "low", ByName "high" )
+        low =
+            ByName "low"
 
-        ( offset, held ) =
-            ( ByName "offset", ByName "held" )
+        high =
+            ByName "high"
+
+        held =
+            ByName "held"
     in
     { params = [ I32, I32, I32 ]
     , results = []
@@ -334,6 +354,14 @@ reverse =
             ]
         ]
     }
+
+
+{-| How far into a token, in bytes: reverse and reduce each go along a
+token with it, eight bytes at a time.
+-}
+offset : Local
+offset =
+    ByName "offset"
 
 
 
@@ -364,63 +392,125 @@ reduce reduction buffer =
     let
         tokenSize =
             8 * reduction.width
-
-        ( reading, writing, offset ) =
-            ( ByName "reading", ByName "writing", ByName "offset" )
-
-        ( anyWritten, same ) =
-            ( ByName "any written", ByName "same" )
-
-        ( soFar, newcomer ) =
-            ( ByName "so far", ByName "newcomer" )
-
-        operands =
-            { param = Expression.nowhere.param
-            , state = Expression.nowhere.state
-            , input = Expression.nowhere.input
-            , local =
-                \name ->
-                    if name == "#ra" then
-                        soFar
-
-                    else
-                        newcomer
-            }
-
-        ofLastWritten field =
-            Seq [ get writing, i32 tokenSize, i32Sub, loadF64 (8 * field) ]
-
-        ofThisOne field =
-            Seq [ get reading, loadF64 (8 * field) ]
-
-        sameKey key =
-            Seq [ ifValue I32 [ get same ] [ ofLastWritten key, ofThisOne key, f64Eq ] [ i32 0 ], set same ]
-
-        merge ( field, operator ) =
-            Seq
-                [ Seq [ ofLastWritten field, set soFar, ofThisOne field, set newcomer ]
-                , Seq [ get writing, i32 tokenSize, i32Sub, Expression.number operands operator, storeF64 (8 * field) ]
-                ]
-
-        writeWhole =
-            [ forRange offset (i32 0) (i32 tokenSize) (i32 8) [ get writing, get offset, i32Add, get reading, get offset, i32Add, loadI64 0, storeI64 0 ]
-            , Seq [ get writing, i32 tokenSize, i32Add, set writing, i32 1, set anyWritten ]
-            ]
     in
     { params = []
     , results = []
-    , locals = [ ( reading, I32 ), ( writing, I32 ), ( anyWritten, I32 ), ( same, I32 ), ( offset, I32 ), ( soFar, F64 ), ( newcomer, F64 ) ]
+    , locals =
+        [ ( reading, I32 ) -- where the token being read is
+        , ( writing, I32 ) -- where the next token written will go
+        , ( anyWritten, I32 ) -- whether a token has been written
+        , ( same, I32 ) -- whether the token being read has the keys of the last one written
+        , ( offset, I32 )
+        , ( soFar, F64 ) -- a reduced field of the last token written, for the operator
+        , ( newcomer, F64 ) -- and of the token being read
+        ]
     , code =
         [ Seq [ globalGet buffer.base, set writing, i32 0, set anyWritten ]
         , forRange reading
             (globalGet buffer.base)
             (globalGet buffer.top)
             (i32 tokenSize)
-            [ -- same: a token has been written, and every key is its key
-              Seq [ get anyWritten, set same ]
-            , Seq (List.map sameKey reduction.keys)
-            , ifElse [ get same ] (List.map merge reduction.fields) writeWhole
+            [ Seq [ get anyWritten, set same ]
+            , Seq (List.map (andSameKey tokenSize) reduction.keys)
+            , ifElse [ get same ] (List.map (merge tokenSize) reduction.fields) (writeWhole tokenSize)
             ]
         , Seq [ get writing, globalSet buffer.top ]
         ]
     }
+
+
+{-| `same` stays set only if this key of the token being read is the last
+written token's too.
+-}
+andSameKey : Int -> Int -> Code
+andSameKey tokenSize key =
+    Seq [ ifValue I32 [ get same ] [ ofLastWritten tokenSize key, ofTokenRead key, f64Eq ] [ i32 0 ], set same ]
+
+
+{-| A reduced field of the token being read, merged into the last token
+written by the field's operator.
+-}
+merge : Int -> ( Int, ScalarExpr ) -> Code
+merge tokenSize ( field, operator ) =
+    Seq
+        [ Seq [ ofLastWritten tokenSize field, set soFar, ofTokenRead field, set newcomer ]
+        , Seq [ get writing, i32 tokenSize, i32Sub, Expression.number operands operator, storeF64 (8 * field) ]
+        ]
+
+
+{-| An operator reads `#ra` and `#rb`: what there is so far, and the
+newcomer's. It reads nothing else.
+-}
+operands : Expression.Slots
+operands =
+    let
+        nowhere =
+            Expression.nowhere
+
+        operand name =
+            if name == "#ra" then
+                soFar
+
+            else
+                newcomer
+    in
+    { nowhere | local = operand }
+
+
+{-| The token being read, written after the last one written.
+-}
+writeWhole : Int -> List Code
+writeWhole tokenSize =
+    [ forRange offset
+        (i32 0)
+        (i32 tokenSize)
+        (i32 8)
+        [ get writing, get offset, i32Add, get reading, get offset, i32Add, loadI64 0, storeI64 0 ]
+    , Seq [ get writing, i32 tokenSize, i32Add, set writing, i32 1, set anyWritten ]
+    ]
+
+
+{-| A field of the last token written, and of the token being read.
+-}
+ofLastWritten : Int -> Int -> Code
+ofLastWritten tokenSize field =
+    Seq [ get writing, i32 tokenSize, i32Sub, loadF64 (8 * field) ]
+
+
+ofTokenRead : Int -> Code
+ofTokenRead field =
+    Seq [ get reading, loadF64 (8 * field) ]
+
+
+
+-- reduce's locals, which `reduce` declares and says the use of
+
+
+reading : Local
+reading =
+    ByName "reading"
+
+
+writing : Local
+writing =
+    ByName "writing"
+
+
+anyWritten : Local
+anyWritten =
+    ByName "any written"
+
+
+same : Local
+same =
+    ByName "same"
+
+
+soFar : Local
+soFar =
+    ByName "so far"
+
+
+newcomer : Local
+newcomer =
+    ByName "newcomer"

@@ -1,5 +1,5 @@
 module Umgeni.Wasm.Binary exposing
-    ( Module, Function, Type(..), Export(..), encode
+    ( Module, Function, Global, Type(..), Export(..), encode
     , Code(..), Local(..), bytes
     , get, set, tee, globalGet, globalSet, call
     , i32, i64, f64
@@ -39,7 +39,7 @@ module's own functions numbered from 1 in the order given.
 -}
 type alias Module =
     { functions : List Function
-    , globals : List ( Type, Code ) -- each a type and the constant it starts as; all can be assigned
+    , globals : List Global
     , pages : Int -- the memory to start with, in pages of 64 KiB
     , exports : List ( String, Export )
     }
@@ -50,6 +50,14 @@ type alias Function =
     , results : List Type
     , locals : List ( Local, Type ) -- the locals it declares: numbered first, in this order
     , code : List Code
+    }
+
+
+{-| A global is of a type and starts as a constant. All can be assigned.
+-}
+type alias Global =
+    { type_ : Type
+    , start : Code
     }
 
 
@@ -65,56 +73,58 @@ type Export
     | GlobalNumber Int
 
 
+{-| The module's bytes, section by section, each under the number the
+binary format knows it by.
+-}
 encode : Module -> List Int
-encode m =
+encode module_ =
     let
-        drain =
-            { params = [], results = [], locals = [], code = [] }
-
-        -- each different signature once, in the order first met
         signatures =
-            List.foldl
-                (\f seen ->
-                    if List.member (signature f) seen then
-                        seen
+            distinct (drain :: List.map signature module_.functions)
 
-                    else
-                        seen ++ [ signature f ]
-                )
-                []
-                (drain :: m.functions)
-
-        typeOf f =
-            Maybe.withDefault 0 (indexOf (signature f) signatures)
-
-        export ( name, what ) =
-            string name
-                ++ (case what of
-                        Memory ->
-                            [ 0x02, 0 ]
-
-                        FunctionNumber index ->
-                            0x00 :: unsigned index
-
-                        GlobalNumber index ->
-                            0x03 :: unsigned index
-                   )
+        typeOf wanted =
+            unsigned (Maybe.withDefault 0 (indexOf wanted signatures))
     in
     List.concat
         [ [ 0x00, 0x61, 0x73, 0x6D, 1, 0, 0, 0 ] -- "\0asm", version 1
-        , section 1 (vector (List.map (\( params, results ) -> 0x60 :: vector (List.map List.singleton params) ++ vector (List.map List.singleton results)) signatures))
-        , section 2 (vector [ string "env" ++ string "drain" ++ (0x00 :: unsigned (typeOf drain)) ])
-        , section 3 (vector (List.map (\f -> unsigned (typeOf f)) m.functions))
-        , section 5 (vector [ 0x00 :: unsigned m.pages ])
-        , section 6 (vector (List.map (\( type_, start ) -> typeByte type_ :: 1 :: bytesOf Dict.empty start [ 0x0B ]) m.globals))
-        , section 7 (vector (List.map export m.exports))
-        , section 10 (vector (List.map body m.functions))
+        , section 1 (vector (List.map functionType signatures)) -- types
+        , section 2 (vector [ string "env" ++ string "drain" ++ (0x00 :: typeOf drain) ]) -- imports
+        , section 3 (vector (List.map (\function -> typeOf (signature function)) module_.functions)) -- functions, by type
+        , section 5 (vector [ 0x00 :: unsigned module_.pages ]) -- memory
+        , section 6 (vector (List.map global module_.globals)) -- globals
+        , section 7 (vector (List.map export module_.exports)) -- exports
+        , section 10 (vector (List.map body module_.functions)) -- code
         ]
 
 
-signature : Function -> ( List Int, List Int )
-signature f =
-    ( List.map typeByte f.params, List.map typeByte f.results )
+{-| What a function takes and what it gives back. The module lists each
+different signature once, and a function says which is its own.
+-}
+type alias Signature =
+    { params : List Type
+    , results : List Type
+    }
+
+
+signature : Function -> Signature
+signature function =
+    { params = function.params, results = function.results }
+
+
+{-| The host's `drain` takes nothing and gives nothing back.
+-}
+drain : Signature
+drain =
+    { params = [], results = [] }
+
+
+functionType : Signature -> List Int
+functionType { params, results } =
+    let
+        types list =
+            vector (List.map (\type_ -> [ typeByte type_ ]) list)
+    in
+    0x60 :: types params ++ types results
 
 
 typeByte : Type -> Int
@@ -130,30 +140,54 @@ typeByte type_ =
             0x7C
 
 
+{-| A global's type, the byte that says it can be assigned, and the code
+that works out what it starts as.
+-}
+global : Global -> List Int
+global { type_, start } =
+    typeByte type_ :: 1 :: bytesOf Dict.empty start [ 0x0B ]
+
+
+export : ( String, Export ) -> List Int
+export ( name, what ) =
+    string name
+        ++ (case what of
+                Memory ->
+                    [ 0x02, 0 ]
+
+                FunctionNumber index ->
+                    0x00 :: unsigned index
+
+                GlobalNumber index ->
+                    0x03 :: unsigned index
+           )
+
+
 {-| A function's body: its locals' types, its code, and how long the two
 are. The locals it declares come first; any other local the code names is
 an f64, numbered as the code first uses it.
 -}
 body : Function -> List Int
-body f =
+body function =
     let
         declared =
-            List.map (\( local, _ ) -> nameOf local) f.locals
+            List.map (\( local, _ ) -> nameOf local) function.locals
+
+        named =
+            List.foldl firstUses { seen = Set.fromList declared, latestFirst = List.reverse declared } function.code
 
         names =
-            List.foldl firstUses ( Set.fromList declared, List.reverse declared ) f.code
-                |> Tuple.second
-                |> List.reverse
+            List.reverse named.latestFirst
 
         numbers =
-            Dict.fromList (List.indexedMap (\i name -> ( name, List.length f.params + i )) names)
+            Dict.fromList (List.indexedMap (\i name -> ( name, List.length function.params + i )) names)
 
         types =
-            List.map (\( _, type_ ) -> typeByte type_) f.locals
+            List.map (\( _, type_ ) -> typeByte type_) function.locals
                 ++ List.repeat (List.length names - List.length declared) (typeByte F64)
 
         written =
-            vector (List.map (\type_ -> [ 1, type_ ]) types) ++ List.foldr (bytesOf numbers) [ 0x0B ] f.code
+            vector (List.map (\type_ -> [ 1, type_ ]) types) ++ List.foldr (bytesOf numbers) [ 0x0B ] function.code
     in
     unsigned (List.length written) ++ written
 
@@ -168,39 +202,48 @@ nameOf local =
             ""
 
 
-{-| The names of the locals met so far, latest first, with any this code
-is first to use.
+{-| The locals a function's code has named: which they are, to tell one
+that is new, and the order they were first used in, latest first.
 -}
-firstUses : Code -> ( Set String, List String ) -> ( Set String, List String )
-firstUses code ( seen, names ) =
-    let
-        use local =
-            case local of
-                ByName name ->
-                    if Set.member name seen then
-                        ( seen, names )
+type alias Named =
+    { seen : Set String
+    , latestFirst : List String
+    }
 
-                    else
-                        ( Set.insert name seen, name :: names )
 
-                Arg _ ->
-                    ( seen, names )
-    in
+{-| The locals named so far, with any this code is first to use.
+-}
+firstUses : Code -> Named -> Named
+firstUses code named =
     case code of
         Bytes _ ->
-            ( seen, names )
+            named
 
         Get local ->
-            use local
+            use local named
 
         Set local ->
-            use local
+            use local named
 
         Tee local ->
-            use local
+            use local named
 
         Seq parts ->
-            List.foldl firstUses ( seen, names ) parts
+            List.foldl firstUses named parts
+
+
+use : Local -> Named -> Named
+use local named =
+    case local of
+        ByName name ->
+            if Set.member name named.seen then
+                named
+
+            else
+                { seen = Set.insert name named.seen, latestFirst = name :: named.latestFirst }
+
+        Arg _ ->
+            named
 
 
 {-| Code as bytes, in front of the bytes that follow it.
@@ -292,15 +335,15 @@ call function =
 
 
 i32 : Int -> Code
-i32 n =
-    Bytes (0x41 :: signed n)
+i32 value =
+    Bytes (0x41 :: signed value)
 
 
 {-| A 64-bit whole number, which may be as far from zero as -2^63.
 -}
 i64 : Int -> Code
-i64 n =
-    Bytes (0x42 :: signed n)
+i64 value =
+    Bytes (0x42 :: signed value)
 
 
 f64 : Float -> Code
@@ -489,11 +532,11 @@ i32DivU =
     Bytes [ 0x6E ]
 
 
-{-| What is on the stack times two to the n.
+{-| What is on the stack, moved so many bits up: times two to that many.
 -}
 shiftLeft : Int -> Code
-shiftLeft n =
-    Seq [ i32 n, Bytes [ 0x74 ] ]
+shiftLeft bits =
+    Seq [ i32 bits, Bytes [ 0x74 ] ]
 
 
 i64Eqz : Code
@@ -569,13 +612,13 @@ i64ReinterpretF64 =
 bits first; every byte but the last has its top bit set (LEB128).
 -}
 unsigned : Int -> List Int
-unsigned n =
+unsigned value =
     let
         low =
-            modBy 128 n
+            modBy 128 value
 
         rest =
-            floor (toFloat (n - low) / 128)
+            floor (toFloat (value - low) / 128)
     in
     if rest == 0 then
         [ low ]
@@ -589,13 +632,13 @@ is all the sign. The arithmetic is done on Floats, which hold whole numbers
 exactly well past 32 bits, and -2^63 too, being a power of two.
 -}
 signed : Int -> List Int
-signed n =
+signed value =
     let
         low =
-            modBy 128 n
+            modBy 128 value
 
         rest =
-            floor (toFloat (n - low) / 128)
+            floor (toFloat (value - low) / 128)
     in
     if (rest == 0 && low < 64) || (rest == -1 && low >= 64) then
         [ low ]
@@ -615,15 +658,20 @@ float64 value =
             , Bitwise.and 0xFF (Bitwise.shiftRightZfBy 16 word)
             , Bitwise.and 0xFF (Bitwise.shiftRightZfBy 24 word)
             ]
+
+        twoWords =
+            Bytes.Decode.map2 (\low high -> fourBytes low ++ fourBytes high)
+                (Bytes.Decode.unsignedInt32 LE)
+                (Bytes.Decode.unsignedInt32 LE)
     in
     Bytes.Encode.encode (Bytes.Encode.float64 LE value)
-        |> Bytes.Decode.decode (Bytes.Decode.map2 (\low high -> fourBytes low ++ fourBytes high) (Bytes.Decode.unsignedInt32 LE) (Bytes.Decode.unsignedInt32 LE))
+        |> Bytes.Decode.decode twoWords
         |> Maybe.withDefault []
 
 
 string : String -> List Int
-string s =
-    unsigned (String.length s) ++ List.map Char.toCode (String.toList s)
+string text =
+    unsigned (String.length text) ++ List.map Char.toCode (String.toList text)
 
 
 {-| How many things, then the things.
@@ -641,6 +689,21 @@ section id content =
 indexOf : a -> List a -> Maybe Int
 indexOf item items =
     List.indexedMap Tuple.pair items
-        |> List.filter (\( _, x ) -> x == item)
+        |> List.filter (\( _, candidate ) -> candidate == item)
         |> List.head
         |> Maybe.map Tuple.first
+
+
+{-| Each different item once, in the order first met.
+-}
+distinct : List a -> List a
+distinct items =
+    let
+        unlessSeen item seen =
+            if List.member item seen then
+                seen
+
+            else
+                seen ++ [ item ]
+    in
+    List.foldl unlessSeen [] items

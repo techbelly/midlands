@@ -176,7 +176,7 @@ run asked =
 
         Lower { nile, equations } how wanted ->
             Umgeni.Compile.library how equations nile
-                |> Result.map (\library -> Lowered (List.map (\w -> Umgeni.Gpu.Lower.lower w.options library.ir w.process) wanted))
+                |> Result.map (\library -> Lowered (List.map (lower library) wanted))
 
         Textures { nile, equations } how wanted ->
             Umgeni.Compile.library how equations nile
@@ -216,6 +216,11 @@ interpret library streams wanted =
 
         ( ByTheEquations, Nothing ) ->
             Err "a run by streams.mooi needs its text: send it as mooi.streams"
+
+
+lower : Umgeni.Compile.Library -> Lowering -> Result String Umgeni.Gpu.Lower.Plan
+lower library wanted =
+    Umgeni.Gpu.Lower.lower wanted.options library.ir wanted.process
 
 
 -- DECODE
@@ -261,11 +266,21 @@ request =
             )
 
 
-{-| "sources", the Nile, and "mooi", the equations.
+{-| "sources", the Nile, and "mooi", the equations that say what Nile
+means, each file of them as text.
 -}
 texts : D.Decoder Texts
 texts =
-    D.map2 Texts sources (D.field "mooi" meaning)
+    D.map2 Texts
+        sources
+        (D.field "mooi"
+            (D.map4 Umgeni.Elaborate.Sources
+                (D.field "values" D.string)
+                (D.field "nile" D.string)
+                (D.field "sugar" D.string)
+                (D.field "pipelines" D.string)
+            )
+        )
 
 
 running : D.Decoder Running
@@ -410,17 +425,6 @@ call =
     D.map2 Mooi.Trial.Call (D.index 0 D.string) (D.index 1 (D.list Mooi.Json.decoder))
 
 
-{-| The equations that say what Nile means, as text.
--}
-meaning : D.Decoder Umgeni.Elaborate.Sources
-meaning =
-    D.map4 Umgeni.Elaborate.Sources
-        (D.field "values" D.string)
-        (D.field "nile" D.string)
-        (D.field "sugar" D.string)
-        (D.field "pipelines" D.string)
-
-
 -- ENCODE
 
 
@@ -431,7 +435,7 @@ encode said =
             E.list cameTo calls
 
         Parsed modules ->
-            E.list (\m -> Mooi.Json.encode (Nile.Encode.module_ m)) modules
+            E.list syntaxTree modules
 
         Elaborated { ir, unsupported, templates } ->
             E.object
@@ -449,7 +453,7 @@ encode said =
                 , ( "ir", Umgeni.Ir.Wire.module_ ir )
                 , ( "unsupported", E.list refusal unsupported )
                 , ( "templates", E.list E.string templates )
-                , ( "modules", E.list (\m -> Mooi.Json.encode (Nile.Encode.module_ m)) modules )
+                , ( "modules", E.list syntaxTree modules )
                 ]
 
         Lowered plans ->
@@ -462,24 +466,32 @@ encode said =
             E.list interpreted runs
 
         KernelsFound kernels ->
-            E.list
-                (\k ->
-                    E.object
-                        [ ( "name", E.string k.name )
-                        , ( "paramWidth", E.int k.paramWidth )
-                        , ( "inputWidth", E.int k.inputWidth )
-                        , ( "outputWidth", E.int k.outputWidth )
-                        ]
-                )
-                kernels
+            E.list kernelFound kernels
+
+
+{-| A syntax tree as the plain data the equations read.
+-}
+syntaxTree : Nile.Ast.Module -> E.Value
+syntaxTree tree =
+    Mooi.Json.encode (Nile.Encode.module_ tree)
+
+
+kernelFound : Umgeni.Concrete.KernelInfo -> E.Value
+kernelFound kernel =
+    E.object
+        [ ( "name", E.string kernel.name )
+        , ( "paramWidth", E.int kernel.paramWidth )
+        , ( "inputWidth", E.int kernel.inputWidth )
+        , ( "outputWidth", E.int kernel.outputWidth )
+        ]
 
 
 {-| The stream a kernel made, and the most tokens that waited at once; or
 why it made none.
 -}
 interpreted : Result String Umgeni.Concrete.Ran -> E.Value
-interpreted r =
-    case r of
+interpreted outcome =
+    case outcome of
         Ok ran ->
             E.object [ ( "output", E.list (E.list E.float) ran.output ), ( "waiting", E.int ran.mostWaiting ) ]
 
@@ -490,8 +502,8 @@ interpreted r =
 {-| What was made, or why it was refused.
 -}
 orRefused : (a -> List ( String, E.Value )) -> Result String a -> E.Value
-orRefused fields r =
-    case r of
+orRefused fields outcome =
+    case outcome of
         Ok made ->
             E.object (fields made)
 
@@ -502,8 +514,8 @@ orRefused fields r =
 {-| A texture's WGSL, or why the process is not a texture.
 -}
 texture : Result String String -> E.Value
-texture r =
-    case r of
+texture outcome =
+    case outcome of
         Ok wgsl ->
             E.object [ ( "ok", E.bool True ), ( "wgsl", E.string wgsl ) ]
 
@@ -521,25 +533,25 @@ refusal { name, reason } =
 {-| What one call came to: its value, or why it has none.
 -}
 cameTo : Result Error (Value Int) -> E.Value
-cameTo r =
-    case r of
-        Ok v ->
-            E.object [ ( "value", Mooi.Json.encode v ) ]
+cameTo outcome =
+    case outcome of
+        Ok value ->
+            E.object [ ( "value", Mooi.Json.encode value ) ]
 
-        Err (Refused msg) ->
-            E.object [ ( "refused", E.string msg ) ]
+        Err (Refused why) ->
+            E.object [ ( "refused", E.string why ) ]
 
-        Err (Broken msg) ->
-            E.object [ ( "broken", E.string msg ) ]
+        Err (Broken why) ->
+            E.object [ ( "broken", E.string why ) ]
 
 
 {-| The answer, or why there is none, as the host is told it.
 -}
 result : Result String E.Value -> E.Value
-result r =
-    case r of
-        Ok v ->
-            E.object [ ( "ok", v ) ]
+result outcome =
+    case outcome of
+        Ok answered ->
+            E.object [ ( "ok", answered ) ]
 
-        Err e ->
-            E.object [ ( "error", E.string e ) ]
+        Err why ->
+            E.object [ ( "error", E.string why ) ]
