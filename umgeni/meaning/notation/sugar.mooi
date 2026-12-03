@@ -1,0 +1,124 @@
+-- Scans and windows are sugar. These equations rewrite them into plain
+-- Nile (state, primed updates, ifs), and give back the kernel with what
+-- the sugar declared, since a parallel back end works from the
+-- declaration and not from the rewriting.
+
+-- The Nile these equations build, as they write it: on the left a piece of
+-- Nile, on the right the node of the syntax tree that it is.
+
+⟦ n ⟧                 = num{value: n}
+⟦ x ⟧                 = var{name: x}
+⟦ a op b ⟧            = binOp{op: op, left: a, right: b}
+⟦ e . f ⟧             = field{object: e, field: f}
+⟦ x = e ⟧             = decl{name: x, type: null, value: e}
+⟦ x : T = e ⟧         = decl{name: x, type: T, value: e}
+⟦ p = e ⟧             = patAssign{pattern: p, value: e}
+⟦ x' = e ⟧            = assign{name: x, value: e}
+⟦ if c yes else no ⟧  = if{cond: c, then: yes, else: no}
+
+desugar def fieldsOf
+  | any (\arm -> arm.cons != null) def.forAlls = windows def
+  | otherwise                                  = scanIn def (find (\arm -> arm.scan != null) def.forAlls) fieldsOf
+scanIn def null fieldsOf = {kernel: def, declared: {}}
+scanIn def arm fieldsOf  = scan def arm fieldsOf
+
+-- A running sum (or product) within runs of one key.
+--
+--   ∀ pattern with H = ⊕[e] by @key
+--
+-- becomes three state variables, s#H = identity, k#H = 0 and on#H = 0, and
+--
+--   ∀ pattern
+--       H = { s#H if on#H ∧ key = k#H, identity }
+--       …the body…
+--       s#H' = H ⊕ e
+--       k#H' = key
+--       on#H' = 1
+scan def arm fieldsOf =
+  let declared = arm.scan,
+      identity = must (identityOf declared.op) (fmt "'%[…]' has no known identity; scan operators must (so far) be one of + ×" [declared.op]),
+      sum      = "s#" ++ declared.name,
+      lastKey  = "k#" ++ declared.name,
+      started  = "on#" ++ declared.name,
+      keyed    = keyOf def arm.pattern declared.key fieldsOf,
+      sameRun  = bin "∧" (v started) (bin "=" keyed.key (v lastKey)),
+      body     = [decl declared.name cond{cases: [{value: v sum, cond: sameRun}], otherwise: lit identity}]
+                 ++ arm.body
+                 ++ [update sum (bin declared.op (v declared.name) declared.expr), update lastKey keyed.key, update started (lit 1)]
+  in {kernel: {...def, prologue: def.prologue ++ [decl sum (lit identity), decl lastKey (lit 0), decl started (lit 0)],
+               forAlls: map (\other -> if other == arm then {...other, pattern: keyed.pattern, scan: null, body: body} else other) def.forAlls},
+      declared: {scan: {key: declared.key, op: declared.op, identity: identity}}}
+
+identityOf "+" = 0
+identityOf "×" = 1
+identityOf _   = null
+
+-- A window of two: each token with the one after it.
+--
+--   ∀ p ∷ q [by @key]      …pair…
+--   ∀ p ∷ ∅                …end…
+--
+-- becomes two state variables, prev# = 0 (of the input's type) and
+-- on# = 0, and
+--
+--   ∀ in#
+--       if on#
+--           if in#.key = prev#.key      p = prev#, q = in#, …pair…
+--           else                        p = prev#, …end…
+--       prev#' = in#
+--       on#' = 1
+--   and at the flush:   if on#          p = prev#, …end…
+windows def
+  | any (\arm -> arm.cons == null) def.forAlls = fail (fmt "'%' mixes plain and windowed ∀ arms" [def.name])
+  | otherwise =
+      windowsOf def (find (\arm -> arm.cons != null && arm.cons != "end") def.forAlls) (find (\arm -> arm.cons == "end") def.forAlls)
+windowsOf def pair end
+  | pair == null || length def.forAlls > (if end == null then 1 else 2) =
+      failIn def "windowed kernels take one 'p ∷ q' arm and at most one 'p ∷ ∅' arm"
+  | any (\arm -> arm.scan != null) def.forAlls = failIn def "with-clauses on windowed arms are not yet supported"
+  | def.type.kind != "streamType"             = failIn def "windows need an explicit stream type"
+  | otherwise =
+      let input   = v "in#",
+          prev    = v "prev#",
+          forPair = bindPat pair.pattern prev ++ bindPat pair.cons input ++ pair.body,
+          atEnd   = if end == null then [] else bindPat end.pattern prev ++ end.body,
+          step    = if pair.consKey == null then forPair
+                    else [when (bin "=" (fieldOf input pair.consKey) (fieldOf prev pair.consKey)) forPair atEnd]
+      in {kernel: {...def, prologue: def.prologue ++ [typedDecl "prev#" (lit 0) def.type.input, decl "on#" (lit 0)],
+                   forAlls: [forAll{pattern: varPat{name: "in#"}, cons: null, consKey: null, scan: null,
+                                    body: [when (v "on#") step null, update "prev#" input, update "on#" (lit 1)]}],
+                   flush: (if end == null then [] else [when (v "on#") atEnd null]) ++ def.flush},
+          declared: {window: {key: pair.consKey}}}
+
+-- The token's key field, under the ∀'s pattern: a field of the name that
+-- binds the whole token, or what a tuple pattern binds in that place (a
+-- wildcard there is given a name).
+keyOf def pattern@varPat{name} key fieldsOf = {pattern: pattern, key: fieldOf (v name) key}
+keyOf def pattern key fieldsOf
+  | def.type.kind != "streamType" = failIn def "a keyed scan needs an explicit stream type"
+  | pattern.kind != "tuplePat"    = failIn def (fmt "cannot find '@%' under a wildcard pattern" [key])
+  | otherwise                     = keyAt def pattern key (indexOf key (fieldsOf def.type.input))
+keyAt def pattern key place
+  | place == null || place >= length pattern.elements = failIn def (fmt "'@%' is not a top-level field of the input" [key])
+  | otherwise                                         = keyIs def pattern key place (at pattern.elements place)
+keyIs def pattern key place varPat{name} = {pattern: pattern, key: v name}
+keyIs def pattern key place tuplePat{}   = failIn def (fmt "scan key '@%' must be a Real field" [key])
+keyIs def pattern key place _            =
+  {pattern: {...pattern, elements: mapi (\element i -> if i == place then varPat{name: "key#" ++ key} else element) pattern.elements},
+   key: v ("key#" ++ key)}
+
+-- Plain Nile, built.
+v x               = ⟦ x ⟧
+lit n             = ⟦ n ⟧
+bin op a b        = ⟦ a op b ⟧
+fieldOf e f       = ⟦ e . f ⟧
+decl x e          = ⟦ x = e ⟧
+typedDecl x e T   = ⟦ x : T = e ⟧
+update x e        = ⟦ x' = e ⟧
+when c yes no     = ⟦ if c yes else no ⟧
+bindPat varPat{name: x} e  = [⟦ x = e ⟧]
+bindPat p@tuplePat{} e     = [⟦ p = e ⟧]
+bindPat p e                = []
+
+-- A refusal that names the kernel.
+failIn def message = fail (fmt "'%': %" [def.name, message])
