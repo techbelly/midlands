@@ -57,7 +57,7 @@ How it works: a line `⟦ … ⟧ = node` at the margin declares a notation. The
 names the node binds are places; everything else between the brackets is
 literal. After that `⟦ … ⟧` can stand wherever the node could, in a pattern
 or in an expression. It is spelled out before the equations are read, so the
-evaluator knows nothing about it. `mooi/src/Mooi/Notation.elm`, about 290
+evaluator knows nothing about it. `mooi/src/Mooi/Notation.elm`, about 350
 lines.
 
 The line `expr : Expression → Environment → Value` is for the reader. mooi

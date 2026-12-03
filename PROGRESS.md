@@ -42,7 +42,7 @@ that way:
 
     expr ⟦ a op b ⟧ ρ = apply op [expr a ρ, expr b ρ]
 
-Built as an addition to mooi (`mooi/src/Mooi/Notation.elm`, 290 lines;
+Built as an addition to mooi (`mooi/src/Mooi/Notation.elm`, 350 lines;
 nothing that was mooi before reads differently). Two files are written in
 it, beside the originals and not in place of them:
 
