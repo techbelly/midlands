@@ -153,3 +153,29 @@ is mostly yours.
   because the generated code must not change. Not started.
 - **How wide is a line?** About fifty lines in the area run from 111 to 126
   columns. Is 120 fine, or do you want 100?
+
+## 8. The back of the compiler
+
+The critic put the back area at a low 7 after two iterations: nearly
+converged, one more short iteration would even it out (Gpu/Texture,
+Pass/Share and Gpu/Wire have not had the attention Wasm and Gpu/Stage
+did). Its questions for you:
+
+- **Should the IR's `Stmt` be `Statement`?** Then `stmt`, the one name in
+  the back end that is not a whole word, can go. It touches most modules.
+  I lean yes, as one mechanical commit.
+- **Letters in the calculus.** `a b da db x v d` in `Pass/Derivative.elm`
+  match the formulas in its comments; `ka kb kc` in `Pass/Share.elm` do
+  not match anything. I would keep the first and spell out the second.
+- **Should the JavaScript writer refuse what the WGSL writer refuses?**
+  For an expression that is meant to read only parameters, WGSL returns an
+  error if it reads state or input; JavaScript now writes nothing there,
+  which would be a syntax error in the output. Elaboration never makes such
+  IR, so this is about what a mistake in the compiler looks like. I lean
+  to refusing in both.
+- **One module of hand-written WebAssembly, or two?**
+  `Wasm/InPlace.elm` holds a sort and a reduction that share nothing but
+  twenty named locals. Splitting it into `Wasm/Sort.elm` and
+  `Wasm/Reduce.elm` changes no bytes. I lean to splitting. (Question 4
+  above, whether the bytes may change, is what would let the sort itself
+  read plainly.)

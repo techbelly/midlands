@@ -432,7 +432,7 @@ runOfKernels : Options -> List FusedStage -> String
 runOfKernels options stages =
     let
         written =
-            Lists.mapWithPosition (\position stage -> wholeStage options (stageAt options position stage)) stages
+            Lists.mapWithPosition (\position stage -> writtenStage options (stageAt options position stage)) stages
     in
     lines
         (List.concat
@@ -512,8 +512,8 @@ tokenLocal stageNumber index =
 {-| The stage, and what the run's `end()` must do for it, in order: the
 prologue if no token came, what is still waiting, the flush.
 -}
-wholeStage : Options -> RunStage -> { lines : List String, atEnd : List String }
-wholeStage options stage =
+writtenStage : Options -> RunStage -> { lines : List String, atEnd : List String }
+writtenStage options stage =
     { lines = List.concat [ state options stage, prologue options stage, body options stage, flush options stage ]
     , atEnd =
         List.concat

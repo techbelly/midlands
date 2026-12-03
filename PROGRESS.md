@@ -16,12 +16,14 @@ Pass 1, iteration 2, interrupted twice by the account's usage limit
 - **middle**: second iteration merged, scored 7. Parked: the critic judged
   it nearly converged, with one short list of plumbing left and the rest
   questions for Ben (DECISIONS.md, 7).
-- **front** and **back**: each worker was stopped part-way with its edits
-  uncommitted in its worktree (`.claude/worktrees/agent-a50b06a66052be452`
-  for front, `agent-a43267cb73898f8b7` for back), and has been asked to get
-  to a building state, check and commit what it has. If either is found
-  unfinished, its worktree holds the work: build it, run the checks, and
-  either commit it or throw it away.
+- **back**: second iteration merged, scored a low 7. Parked: the critic
+  judged it nearly converged; one more short iteration would even it out
+  and not lift it (DECISIONS.md, 8).
+- **front**: the worker was stopped part-way with its edits uncommitted in
+  its worktree (`.claude/worktrees/agent-a50b06a66052be452`) and has been
+  asked to get to a building state, check and commit what it has. If it is
+  found unfinished, the worktree holds the work: build it, run the checks,
+  and either commit it or throw it away.
 - **figures**: parked at 7 for Ben (DECISIONS.md, 3).
 - **notation**: parked at 6 for Ben (DECISIONS.md, 1).
 
@@ -31,7 +33,7 @@ Pass 1, iteration 2, interrupted twice by the account's usage limit
 |---|---|---|---|
 | front | 5 | 6 | Better: every baseline finding gone. Not 7 because the Nile parser's rule bodies and `Nile/Encode.elm` are untouched (`process` is a 182-column lambda over nested tuples), and mooi's `match` is 45 lines. Not converged. |
 | middle | 4 | 7 | After iteration 2, narrowly a 7: "every item that held it at 6 is gone", and Dual, Run, Ir/Read, Shape and most of Concrete read at the level of `Pass/Fuse.elm`. Not 8 because of `Concrete.byStreams`, a stream and its parameters fetched as a pair in five places, and argument names such as `which`. **Nearly converged; the rest is mostly Ben's taste.** |
-| back | 5 | 6 | Better: no pyramid and no function with six positional parameters. Uneven: Js, Share, Compile and Main near 7; Wasm, InPlace, Derivative and CLike not (`admit` four deep, tuples in Wasm, single-letter names). Not converged. |
+| back | 5 | 7 | After iteration 2, a low 7: Wasm, Wasm/Binary, Pass/Derivative, CLike and Gpu/Stage "would now sit beside `Fuse.elm` unremarked". Not 8 because Gpu/Texture, Pass/Share, Gpu/Wire and Wasm/InPlace are still at 6 (InPlace has 20 module-level locals for two unrelated functions). **Nearly converged.** |
 | figures | 6 | 7 | Better, thinly a 7: one button, one picture, one pixel; a record of work per machine; named slopes. **Converged: needs Ben's taste call** on `Derivative.beziers`. |
 | notation | 3 | 6 | Third cut, between the anchors: in `nile.mooi` "the reader no longer holds two vocabularies"; the `expr` and `exec` blocks alone would be 7. Not 7 because `pipelines.mooi` was half converted, the legend was a list and not a grammar, and the right-hand sides are now the harder half. A fourth cut takes up what was mechanical. **What is left needs Ben** (DECISIONS.md, 1). |
 
@@ -49,7 +51,7 @@ Measured (`python3 tools/shape.py`):
 | middle | baseline | 190 | 116 (`assembleFamily`) | 12 | 16 | 4 |
 | | now | 337 | 30 (`stage`, in Ir/Read) | 0 | 8 | 0 |
 | back | baseline | 296 | 93 (`sort`) | 14 | 11 | 10 |
-| | now | 382 | 54 (`reduce`) | 4 | 8 | 5 |
+| | now | 432 | 38 (`kernel`) | 0 | 7 | 5 |
 | figures | baseline | 112 | 36 (`request`) | 0 | 10 | 4 |
 | | now | 140 | 32 (`view`) | 0 | 8 | 3 |
 
@@ -128,6 +130,14 @@ the margin is allowed and passed over, for the reader.
 - Middle, iteration 2: 6→7. The whole suite (649 tests in 37 files) and the
   typecheck pass with it merged. The critic read `Dual.elm`, `Run.elm` and
   `Ir/Read.elm` line by line and found no change in behaviour.
+- Back, iteration 2: 6→7. The whole suite and the typecheck pass with it
+  merged; the worker hashed 180 further outputs (nine libraries under
+  twenty sets of options) and found them the same before and after. The
+  compiler is now 15,328 lines of Elm.
+- From the back critic, done by me: the WebAssembly writer says again why
+  a tail feed's token is always in locals; `wholeStage` in the JavaScript
+  writer is `writtenStage`, as "whole" already means a whole-stream stage
+  there.
 - Seen across areas, not done: `Pass/Derivative.elm` (back) writes the rules
   for dual numbers a second time, over expressions, where `Dual.elm`
   (middle) writes them over numbers behind a `Base` that only numbers use.

@@ -1054,7 +1054,8 @@ feed slot values =
 
 {-| A tail feed. The new token is worked out whole, since its numbers read
 the old one's; then it is put in the old one's locals, and the body goes
-round again.
+round again. A tail feed is only ever in a body that loops (Pass.Tail marks
+none anywhere else), so the token is always in locals here.
 -}
 tailFeed : Surroundings -> List Code -> Code
 tailFeed surroundings values =
