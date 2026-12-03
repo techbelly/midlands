@@ -10,10 +10,19 @@ candidates, then stop and report.
 
 ## Now
 
-Pass 1, iteration 2. Workers on front, middle and back, each from the
-critic's list of what still holds its score down. Figures is parked: the
-critic judged it converged at 7, with two questions for Ben (DECISIONS.md,
-3). Notation waits for the front worker to finish with mooi's parser.
+Pass 1, iteration 2, interrupted twice by the account's usage limit
+(about 08:00 and again before 16:00 on 2026-12-03) and resumed each time.
+
+- **middle**: the worker finished; its commit is merged on `elm-whole`.
+  A critic is scoring it.
+- **front** and **back**: each worker was stopped part-way with its edits
+  uncommitted in its worktree (`.claude/worktrees/agent-a50b06a66052be452`
+  for front, `agent-a43267cb73898f8b7` for back), and has been asked to get
+  to a building state, check and commit what it has. If either is found
+  unfinished, its worktree holds the work: build it, run the checks, and
+  either commit it or throw it away.
+- **figures**: parked at 7 for Ben (DECISIONS.md, 3).
+- **notation**: parked at 6 for Ben (DECISIONS.md, 1).
 
 ## Scores
 
