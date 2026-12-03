@@ -2,7 +2,7 @@ module Page.Meaning exposing (main)
 
 {-| A sum, and four readings of it.
 
-The equations (mooi/examples/arithmetic.mooi) are on the page as text, and
+The equations (mooi/examples/notation/arithmetic.mooi) are on the page as text, and
 can be changed there. The sum typed beside them is made a tree, and the
 tree is read each of the four ways the equations offer: `value`, `program`,
 `slope` and `simpler`.

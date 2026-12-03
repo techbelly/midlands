@@ -2,6 +2,13 @@
 -- Nile (state, primed updates, ifs), and give back the kernel with what
 -- the sugar declared, since a parallel back end works from the
 -- declaration and not from the rewriting.
+--
+-- The plain Nile they build is written as Nile, between ⟦ and ⟧, by the
+-- few functions at the foot. The letters and the ways of writing are set
+-- out in syntax.mooi, which is read before this file. What comes in is a
+-- kernel with its sugar still on it, which syntax.mooi does not show: a ∀
+-- there has a `scan` (its with-clause) and a `cons` (the q of p ∷ q), and
+-- is looked into field by field.
 
 desugar def fieldsOf
   | any (\arm -> arm.cons != null) def.forAlls = windows def
@@ -95,17 +102,24 @@ keyIs def pattern key place _            =
    key: v ("key#" ++ key)}
 
 -- Plain Nile, built.
-v name                   = var{name: name}
-lit value                = num{value: value}
-bin op left right        = binOp{op: op, left: left, right: right}
-fieldOf object name      = field{object: object, field: name}
-decl name value          = decl{name: name, type: null, value: value}
-typedDecl name value type = decl{name: name, type: type, value: value}
-update name value        = assign{name: name, value: value}
-when cond yes no         = if{cond: cond, then: yes, else: no}
-bindPat varPat{name} value         = [decl name value]
-bindPat pattern@tuplePat{} value   = [patAssign{pattern: pattern, value: value}]
-bindPat pattern value              = []
+v x             = ⟦ x ⟧
+lit n           = ⟦ n ⟧
+bin op a b      = ⟦ a op b ⟧
+fieldOf e f     = ⟦ e . f ⟧
+decl x e        = ⟦ x = e ⟧
+typedDecl x e T = ⟦ x : T = e ⟧
+update x e      = ⟦ x' = e ⟧
+
+when : Expression → Statements → Statements → Statement
+  c yes null = ⟦ if c yes ⟧
+  c yes no   = ⟦ if c yes else no ⟧
+
+-- A ∀'s pattern, bound to a value: a name is declared, a tuple is taken
+-- apart, and a wildcard binds nothing.
+bindPat : Pattern → Expression → Statements
+  varPat{name: x} e = [⟦ x = e ⟧]
+  p@tuplePat{} e    = [⟦ p = e ⟧]
+  _ e               = []
 
 -- A refusal that names the kernel.
 failIn def message = fail (fmt "'%': %" [def.name, message])

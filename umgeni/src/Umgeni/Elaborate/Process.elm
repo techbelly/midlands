@@ -60,14 +60,16 @@ load sources declared =
             (\semantics ->
                 Result.map2
                     (\sugar pipelines -> { declared = declared, semantics = semantics, sugar = sugar, pipelines = pipelines })
-                    (loadSugar sources.sugar)
+                    (loadSugar sources)
                     (Mooi.load (String.join "\n" [ sources.syntax, sources.values, sources.pipelines ]) (Host.forPipelines declared semantics))
             )
 
 
-loadSugar : String -> Result String (Mooi.Program Staging)
-loadSugar sugar =
-    Mooi.load sugar Mooi.Prelude.prelude
+{-| sugar.mooi builds plain Nile, and writes it as syntax.mooi says.
+-}
+loadSugar : { sources | syntax : String, sugar : String } -> Result String (Mooi.Program Staging)
+loadSugar sources =
+    Mooi.load (sources.syntax ++ "\n" ++ sources.sugar) Mooi.Prelude.prelude
 
 
 ask : Mooi.Program Staging -> String -> List V -> Result Error V

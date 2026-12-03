@@ -10,15 +10,15 @@
 <!-- top -->
 <article>
 <h1>One meaning, four readings</h1>
-<p class="lede">The first four equations here say what a sum of products means. They leave out what a number is and what adding does. Whoever fills that in decides what comes out.</p>
+<p class="lede">The four equations under <code>eval</code> say what a sum of products means. They leave out what a number is and what adding does. Whoever fills that in decides what comes out.</p>
 
-<div class="figure" data-figure="Meaning" data-texts="mooi/arithmetic.mooi"></div>
+<div class="figure" data-figure="Meaning" data-texts="mooi/notation/arithmetic.mooi"></div>
 
 <h2>What to notice</h2>
 <ul>
 <li>The equations are the program. Change one, say the rule for <code>mul</code> under <code>slopes</code>, and the answers change as you type.</li>
 <li><code>eval</code> is written once. An interpreter, a compiler, a derivative and a simplifier are each a handful of lines beside it, and none of them walks the tree again.</li>
-<li>The language the equations are in is Mooi. It has equations, patterns shaped like the tree they match, and little else.</li>
+<li>The language the equations are in is mooi. A file first says how the language it is about is written, and from then on writes pieces of it between <code>⟦</code> and <code>⟧</code>. Beyond that it has equations and little else.</li>
 </ul>
 
 <h2>Why it matters here</h2>

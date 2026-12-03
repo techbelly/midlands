@@ -366,7 +366,7 @@ contexts sources wanted modules =
     Declared.declare declarations
         |> Result.andThen
             (\declared ->
-                Process.loadSugar sources.sugar
+                Process.loadSugar sources
                     |> Result.andThen (kernelsWanted wanted declarations declared)
             )
 
