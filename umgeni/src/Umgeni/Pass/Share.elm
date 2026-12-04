@@ -254,12 +254,21 @@ rewrite counts statement naming =
                     name cond naming
 
                 ( newThen, afterThen ) =
-                    nameStatements counts then_ { atIf | pending = [], scopes = Dict.empty :: atIf.scopes }
+                    branch counts then_ atIf
 
                 ( newElse, afterElse ) =
-                    nameStatements counts else_ { afterThen | scopes = Dict.empty :: atIf.scopes }
+                    branch counts else_ afterThen
             in
-            ( If newCond newThen newElse, { afterElse | pending = atIf.pending, scopes = atIf.scopes } )
+            ( If newCond newThen newElse, afterElse )
+
+
+{-| One branch of an `if`. A branch is a block of its own: the `let`s it
+needs go inside it, and the names it gives end where it ends.
+-}
+branch : Counts -> List Statement -> Naming -> ( List Statement, Naming )
+branch counts statements naming =
+    nameStatements counts statements { naming | pending = [], scopes = Dict.empty :: naming.scopes }
+        |> Tuple.mapSecond (\atItsEnd -> { atItsEnd | pending = naming.pending, scopes = naming.scopes })
 
 
 {-| An expression with what repeats in it named. The `let`s it needs are
