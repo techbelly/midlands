@@ -209,7 +209,7 @@ figure.plate img { display: block; width: 100%; height: auto; border-radius: 6px
 .picture-sheets { position: absolute; inset: 0; transform-style: preserve-3d; }
 .picture-sheet { position: absolute; inset: 0; pointer-events: none; }
 .picture-sheet.apart { outline: 1px solid color-mix(in srgb, var(--soft) 22%, transparent); }
-.picture-sheet.apart.chosen { outline-color: var(--accent); }
+.picture-sheet.apart.chosen { outline-color: var(--accent); background: rgb(128 128 128 / 0.22); }
 .picture-gezira { position: absolute; inset: 0; transition: opacity 0.15s; }
 .picture-browser { transition: opacity 0.15s; }
 .picture-sheet.dimmed .picture-gezira, .picture-sheet.dimmed .picture-browser { opacity: 0.3; }
