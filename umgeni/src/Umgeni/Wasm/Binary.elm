@@ -496,11 +496,11 @@ loopWhile done turn =
     Seq [ block, loop, Seq done, brIf 1, Seq turn, br 0, end, end ]
 
 
-{-| for (i = from; i < to; i += step) turn
+{-| for (local = from; local < to; local += step) turn
 -}
-forRange : Local -> Code -> Code -> Code -> List Code -> Code
-forRange i from to step turn =
-    Seq [ from, set i, loopWhile [ get i, to, i32GeU ] (turn ++ [ get i, step, i32Add, set i ]) ]
+forRange : { local : Local, from : Code, to : Code, step : Code } -> List Code -> Code
+forRange { local, from, to, step } turn =
+    Seq [ from, set local, loopWhile [ get local, to, i32GeU ] (turn ++ [ get local, step, i32Add, set local ]) ]
 
 
 block : Code

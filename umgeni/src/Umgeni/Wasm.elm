@@ -856,10 +856,7 @@ firstEntry places =
 -}
 stream : { from : Code, to : Code, stride : Int, width : Int, into : Int } -> Code
 stream { from, to, stride, width, into } =
-    forRange cursor
-        from
-        to
-        (i32 stride)
+    forRange { local = cursor, from = from, to = to, step = i32 stride }
         (List.map (\i -> Seq [ get cursor, loadF64 (8 * i) ]) (List.range 0 (width - 1)) ++ [ call into ])
 
 

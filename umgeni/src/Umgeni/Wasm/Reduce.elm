@@ -52,10 +52,7 @@ reduce reduction buffer =
         ]
     , code =
         [ Seq [ globalGet buffer.base, set writing, i32 0, set anyWritten ]
-        , forRange reading
-            (globalGet buffer.base)
-            (globalGet buffer.top)
-            (i32 tokenSize)
+        , forRange { local = reading, from = globalGet buffer.base, to = globalGet buffer.top, step = i32 tokenSize }
             [ Seq [ get anyWritten, set same ]
             , Seq (List.map (andSameKey tokenSize) reduction.keys)
             , ifElse [ get same ] (List.map (merge tokenSize) reduction.fields) (writeWhole tokenSize)
@@ -107,10 +104,7 @@ operands =
 -}
 writeWhole : Int -> List Code
 writeWhole tokenSize =
-    [ forRange offset
-        (i32 0)
-        (i32 tokenSize)
-        (i32 8)
+    [ forRange { local = offset, from = i32 0, to = i32 tokenSize, step = i32 8 }
         [ get writing, get offset, i32Add, get reading, get offset, i32Add, loadI64 0, storeI64 0 ]
     , Seq [ get writing, i32 tokenSize, i32Add, set writing, i32 1, set anyWritten ]
     ]

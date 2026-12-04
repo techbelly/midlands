@@ -32,10 +32,7 @@ reverse =
     , code =
         [ Seq [ get base, set low, get top, get tokenBytes, i32Sub, set high ]
         , loopWhile [ get low, get high, i32GeU ]
-            [ forRange offset
-                (i32 0)
-                (get tokenBytes)
-                (i32 8)
+            [ forRange { local = offset, from = i32 0, to = get tokenBytes, step = i32 8 }
                 [ Seq [ get low, get offset, i32Add, loadI64 0, set held ]
                 , Seq [ get low, get offset, i32Add, get high, get offset, i32Add, loadI64 0, storeI64 0 ]
                 , Seq [ get high, get offset, i32Add, get held, storeI64 0 ]

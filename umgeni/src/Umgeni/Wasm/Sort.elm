@@ -59,7 +59,7 @@ sort { heap, ensure } =
         , roomAboveHeap heap ensure
         , keysThatOrder
         , Seq [ get copy, get base, get top, get base, i32Sub, memoryCopy ]
-        , forRange shift (i32 0) (i32 64) (i32 8) passByOneByte
+        , forRange { local = shift, from = i32 0, to = i32 64, step = i32 8 } passByOneByte
         , tokensIntoOrder
         ]
     }
@@ -170,10 +170,7 @@ countsToPlaces : Code
 countsToPlaces =
     Seq
         [ Seq [ i32 0, set smaller ]
-        , forRange value
-            (i32 0)
-            (i32 256)
-            (i32 1)
+        , forRange { local = value, from = i32 0, to = i32 256, step = i32 1 }
             [ Seq [ i32At counts [ get value ], tee itsCount, loadI32 0 ]
             , Seq [ get itsCount, get smaller, storeI32 0 ]
             , Seq [ get smaller, i32Add, set smaller ]
@@ -207,7 +204,7 @@ tokensIntoOrder =
 
 eachToken : List Code -> Code
 eachToken =
-    forRange index (i32 0) (get count) (i32 1)
+    forRange { local = index, from = i32 0, to = get count, step = i32 1 }
 
 
 {-| Of the i64 on the stack, the byte this pass goes by.
