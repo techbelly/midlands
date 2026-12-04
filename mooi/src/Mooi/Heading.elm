@@ -11,7 +11,9 @@ And if the text sets out the ways of writing an Expression (under
 in that place fits whatever is written that way.
 
 A kind the text sets out no ways of writing for is not checked: it is for
-the reader.
+the reader. But a kind that is nearly the name of one the text does set
+out, `Expresion`, is taken for that name mistyped and refused, since
+otherwise the mistake would only mean that nothing was checked.
 
 -}
 
@@ -44,7 +46,7 @@ broken : List Notation -> Dict String (List Clause) -> Heading -> Maybe String
 broken notations clauses heading =
     case Dict.get heading.name clauses of
         Just ofTheName ->
-            firstOf [ miscounted heading ofTheName, uncovered notations heading ofTheName ]
+            firstOf [ miscounted heading ofTheName, mistyped notations heading, uncovered notations heading ofTheName ]
 
         Nothing ->
             Nothing
@@ -80,6 +82,76 @@ miscounted heading clauses =
                 ++ ", and its clauses take "
                 ++ String.fromInt taken
             )
+
+
+
+-- A KIND MISTYPED
+
+
+{-| A kind of the heading's that the text sets out nothing for, and that
+is a letter or two away from one it does. Only long names are held to
+this (State and Stage are both good names), and a plural is let be
+(`Statements` beside `Statement`).
+-}
+mistyped : List Notation -> Heading -> Maybe String
+mistyped notations heading =
+    let
+        setOut =
+            List.map .kind notations
+
+        near kind known =
+            (String.length known >= 7)
+                && (kind /= known ++ "s")
+                && (distance (String.toList kind) (String.toList known) <= 2)
+
+        meant kind =
+            if List.member kind setOut then
+                Nothing
+
+            else
+                List.filter (near kind) setOut
+                    |> List.head
+                    |> Maybe.map
+                        (\known ->
+                            "mooi: the heading of '"
+                                ++ heading.name
+                                ++ "' says "
+                                ++ kind
+                                ++ ", and the kind set out here is "
+                                ++ known
+                        )
+    in
+    firstOf (List.map meant heading.kinds)
+
+
+{-| How many letters must be put in, taken out or changed to make one word
+of another.
+-}
+distance : List Char -> List Char -> Int
+distance from to =
+    let
+        -- one row of the table for each letter of `from`: how far each start of `to` is from the letters so far
+        row letter above =
+            List.map3 (cheapest letter) to above (List.drop 1 above)
+                |> List.foldl (\choose soFar -> soFar ++ [ choose (lastOr 0 soFar) ]) [ lastOr 0 (List.take 1 above) + 1 ]
+
+        cheapest letter other diagonal up left =
+            min (min (up + 1) (left + 1))
+                (diagonal
+                    + (if letter == other then
+                        0
+
+                       else
+                        1
+                      )
+                )
+    in
+    List.foldl row (List.range 0 (List.length to)) from |> lastOr 0
+
+
+lastOr : a -> List a -> a
+lastOr otherwise items =
+    List.head (List.reverse items) |> Maybe.withDefault otherwise
 
 
 

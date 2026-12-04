@@ -95,7 +95,9 @@ are refused. A kind is otherwise for the reader, unless the file sets out
 the ways of writing it (below, under "The language on the page"). Then
 there must be an equation for each of those ways, or one that fits
 anything, and mooi says which is missing: "'eval' has no equation for
-⟦ a * b ⟧".
+⟦ a * b ⟧". A kind spelled a letter or two away from one the file sets out
+(`Expresion`) is taken for a slip and refused, so that a slip cannot
+quietly switch the check off.
 
 A heading may have parameters, written before the colon:
 
