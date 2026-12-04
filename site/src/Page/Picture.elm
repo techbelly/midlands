@@ -454,13 +454,13 @@ view model =
             Html.p [ HA.class "error" ] [ Html.text why ]
 
         ( Ok scene, Nothing ) ->
-            Html.figure [ HA.class "waiting" ] [ frame scene 0 [] [], Html.figcaption [] [ Html.text "Compiling gezira…" ] ]
+            Html.figure [ HA.class "picture-figure waiting" ] [ frame scene 0 [] [], Html.figcaption [] [ Html.text "Compiling gezira…" ] ]
 
         ( Ok _, Just (Err why) ) ->
             Html.p [ HA.class "error" ] [ Html.text why ]
 
         ( Ok scene, Just (Ok compiled) ) ->
-            Html.figure []
+            Html.figure [ HA.class "picture-figure" ]
                 [ definitions scene
                 , frame scene model.apart (join model) (List.indexedMap (sheet model scene compiled) model.layers)
                 , Html.figcaption [] [ Html.text (summary model) ]
@@ -532,8 +532,9 @@ sheet model scene compiled index layer =
         count =
             List.length model.layers
 
+        -- how far this sheet is lifted, in hundredths of the figure's width
         lift =
-            model.apart * 400 * (toFloat index / toFloat (max 1 (count - 1)) - 0.5)
+            model.apart * 43 * (toFloat index / toFloat (max 1 (count - 1)) - 0.5)
 
         dimmed =
             model.looking /= Nothing && model.chosen /= Just index
@@ -545,7 +546,7 @@ sheet model scene compiled index layer =
     , Html.div
         [ HA.class "picture-sheet"
         , HA.classList [ ( "chosen", model.chosen == Just index ), ( "dimmed", dimmed ), ( "apart", model.apart > 0 ) ]
-        , HA.style "transform" ("translateZ(" ++ String.fromFloat lift ++ "px)")
+        , HA.style "transform" ("translateZ(" ++ String.fromFloat lift ++ "cqw)")
         ]
         [ Html.div
             [ HA.class "picture-gezira", HA.style "clip-path" ("inset(0 " ++ percent (1 - model.gezira) ++ " 0 0)") ]

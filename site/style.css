@@ -203,7 +203,8 @@ figure.plate img { display: block; width: 100%; height: auto; border-radius: 6px
    Serif 4 cut down to plain Latin (tools/picture-font.py,
    fonts/OFL-SourceSerif.txt). */
 @font-face { font-family: "Picture Serif"; src: url(fonts/picture-serif.ttf) format("truetype"); font-display: block; }
-.picture { position: relative; width: 100%; perspective: 2600px; }
+.picture-figure { container-type: inline-size; }
+.picture { position: relative; width: 100%; perspective: 280cqw; }
 .waiting .picture { background: var(--panel); }
 .picture-sheets { position: absolute; inset: 0; transform-style: preserve-3d; }
 .picture-sheet { position: absolute; inset: 0; pointer-events: none; }
