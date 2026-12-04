@@ -1,4 +1,4 @@
-port module Page.Machines exposing (main)
+module Page.Machines exposing (main)
 
 {-| One rasterizer, on four machines.
 
@@ -19,6 +19,7 @@ import Dict exposing (Dict)
 import Figure.Choice as Choice
 import Figure.Curve as Curve exposing (Curve, Handle)
 import Figure.Drag as Drag exposing (Drag)
+import Figure.Host exposing (fromHost, toHost)
 import Figure.Library exposing (Flags)
 import Figure.Number exposing (decimal)
 import Figure.Source
@@ -38,12 +39,6 @@ import Umgeni.Wasm
 
 
 -- ENTRY POINT
-
-
-port toHost : E.Value -> Cmd msg
-
-
-port fromHost : (D.Value -> msg) -> Sub msg
 
 
 main : Program Flags Model Msg
