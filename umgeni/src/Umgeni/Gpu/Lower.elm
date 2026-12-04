@@ -422,7 +422,8 @@ type alias Threads =
     , how : String -- in words, for the shader's first line
     , width : Int -- how wide the tokens the first kernel takes are
     , majorKey : Maybe Int -- the slot the grid's major key comes in by, where there is a grid
-    , reads : List Binding -- the buffers the tokens come from
+    , uploaded : List Binding -- the tokens the host uploaded, where the threads read them
+    , grids : List Binding -- the grid's buffers, where the threads read those
     , claim : List String -- which token or segment is this thread's; if none, it has nothing to do
     , run : List String -- each of its tokens to the first kernel
     }
@@ -440,7 +441,8 @@ overTokens width =
     , how = "one thread per token"
     , width = width
     , majorKey = Nothing
-    , reads = [ Binding "INBUF" ForInput Read "array<f32>" ]
+    , uploaded = [ Binding "INBUF" ForInput Read "array<f32>" ]
+    , grids = []
     , claim =
         [ "  let i = gid.x;"
         , "  if (i >= META.n) { return; }"
@@ -475,7 +477,8 @@ overSegments grid =
     , how = "one thread per segment of the grid"
     , width = grid.width
     , majorKey = majorKey
-    , reads = List.map (\field -> Binding field.buffer ForGrid Read "array<i32>") grid.fields
+    , uploaded = []
+    , grids = List.map (\field -> Binding field.buffer ForGrid Read "array<i32>") grid.fields
     , claim =
         [ "  let seg = gid.x + META.segBase;"
         , "  if (seg >= META.segEnd) { return; }"
@@ -511,9 +514,9 @@ pass settings paramWidth kernels threads =
         bindings stages =
             List.concat
                 [ [ meta ]
-                , when (threads.over == Tokens) threads.reads
+                , threads.uploaded
                 , when (paramWidth > 0) [ Binding "P" ForParams Read "array<f32>" ]
-                , when (threads.over == Segments) threads.reads
+                , threads.grids
                 , when stages.overflows [ Binding "OVERFLOW" ForOverflow ReadWrite "atomic<u32>" ]
                 , settings.sink.bindings
                 ]
