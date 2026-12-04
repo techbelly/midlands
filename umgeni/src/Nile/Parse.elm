@@ -708,12 +708,20 @@ oneLineStatements =
 
 outStatement : Rule Statement
 outStatement =
-    succeed Out |> keep (some (succeed identity |> skip (symbol ">>") |> keep expr)) |> skip eol
+    map Out (sent ">>")
 
 
 inStatement : Rule Statement
 inStatement =
-    succeed In |> keep (some (succeed identity |> skip (symbol "<<") |> keep expr)) |> skip eol
+    map In (sent "<<")
+
+
+{-| A line of one or more expressions, each with the sign before it:
+`>> a >> b`.
+-}
+sent : String -> Rule (List Expr)
+sent sign =
+    some (succeed identity |> skip (symbol sign) |> keep expr) |> skip eol
 
 
 forwarding : Rule Statement
@@ -1160,19 +1168,16 @@ others, and closes as the later declaration says.
 -}
 withOutfix : Outfix -> List Outfix -> List Outfix
 withOutfix declared outfixes =
-    if List.any (\outfix -> outfix.open == declared.open) outfixes then
-        List.map
-            (\outfix ->
-                if outfix.open == declared.open then
-                    declared
+    case outfixes of
+        [] ->
+            [ declared ]
 
-                else
-                    outfix
-            )
-            outfixes
+        first :: others ->
+            if first.open == declared.open then
+                declared :: others
 
-    else
-        outfixes ++ [ declared ]
+            else
+                first :: withOutfix declared others
 
 
 
