@@ -623,24 +623,35 @@ other's check, and no way to run Nile.
 byStreams : String -> Library -> String -> Token -> List Token -> Result String (List Token)
 byStreams equations library name params input =
     let
-        tokens =
+        program =
+            Mooi.load equations (Dict.insert "start" (fn1 (startAsValue library)) Mooi.Prelude.prelude)
+
+        root =
+            library.numbers.read params
+                |> Result.map (\scalars -> Data.record [ ( "name", Str name ), ( "args", List (List.map Mooi.plain scalars) ) ])
+
+        stream =
             Results.traverse (\token -> Result.map tokenValue (library.numbers.read token)) input
-
-        root scalars =
-            Data.record [ ( "name", Str name ), ( "args", List (List.map Mooi.plain scalars) ) ]
-
-        begin program scalars stream =
-            (startAsValue library (root scalars)
-                |> Mooi.andThen (\machine -> Mooi.callNamed program "process" [ machine, List stream ])
-            )
-                { host = Machines Dict.empty, once = Dict.empty }
     in
-    Result.map3 begin
-        (Mooi.load equations (Dict.insert "start" (fn1 (startAsValue library)) Mooi.Prelude.prelude))
-        (library.numbers.read params)
-        tokens
-        |> Result.andThen (Result.mapError (complaint name))
-        |> Result.andThen (\( made, _ ) -> streamMade library made)
+    Result.map3 (processAsked library) program root stream
+        |> Result.andThen (\asked -> Result.mapError (complaint name) (fromNoneStarted asked))
+        |> Result.andThen (streamMade library)
+
+
+{-| streams.mooi's `process`, asked what it makes of a stream: the root
+stage is started, and `process` is given the running kernel and the stream.
+-}
+processAsked : Library -> Mooi.Program Machines -> Value Machines -> List (Value Machines) -> M Machines (Value Machines)
+processAsked library program root stream =
+    startAsValue library root
+        |> Mooi.andThen (\machine -> Mooi.callNamed program "process" [ machine, List stream ])
+
+
+{-| Run something with no kernel started yet, for its answer alone.
+-}
+fromNoneStarted : M Machines a -> Result Mooi.Error a
+fromNoneStarted action =
+    Result.map Tuple.first (action { host = Machines Dict.empty, once = Dict.empty })
 
 
 streamMade : Library -> Value Machines -> Result String (List Token)
