@@ -258,6 +258,13 @@ update msg model =
             ( model, Cmd.none )
 
 
+{-| The item so many along a list, counting from 0.
+-}
+nth : Int -> List a -> Maybe a
+nth index items =
+    List.head (List.drop index items)
+
+
 at : Int -> (a -> a) -> List a -> List a
 at index change items =
     List.indexedMap
@@ -307,7 +314,7 @@ paintAll model =
 
 paintOne : Int -> Model -> ( Model, Cmd Msg )
 paintOne index model =
-    case ( model.compiled, List.head (List.drop index model.layers) ) of
+    case ( model.compiled, nth index model.layers ) of
         ( Just (Ok compiled), Just layer ) ->
             case ( layer.shape.outline, layer.font ) of
                 ( Text words, Nothing ) ->
@@ -353,9 +360,9 @@ key round index =
 
 askForStream : Model -> Int -> Int -> Cmd Msg
 askForStream model painting stages =
-    case ( model.compiled, model.chosen |> Maybe.andThen (\index -> List.head (List.drop index model.layers)) ) of
+    case ( model.compiled, model.chosen |> Maybe.andThen (\index -> nth index model.layers) ) of
         ( Just (Ok compiled), Just layer ) ->
-            case List.head (List.drop painting (paintings compiled layer)) of
+            case nth painting (paintings compiled layer) of
                 Just one ->
                     if stages >= List.length (one.each ++ one.then_) then
                         -- the last stream is the pixels, which the picture shows already
@@ -813,7 +820,7 @@ were at each step. A step can be chosen, to see its tokens on the picture.
 -}
 chosenLayer : Model -> Scene -> Compiled -> Html Msg
 chosenLayer model scene compiled =
-    case model.chosen |> Maybe.andThen (\index -> List.head (List.drop index model.layers)) of
+    case model.chosen |> Maybe.andThen (\index -> nth index model.layers) of
         Nothing ->
             Html.p [ HA.class "picture-said small" ] [ Html.text "Point at a part of the picture to see how it was painted." ]
 
@@ -851,7 +858,7 @@ way looking index ( painting, counts ) =
             painting.each ++ painting.then_
 
         amount position =
-            List.head (List.drop position counts)
+            nth position counts
 
         count position =
             amount position |> Maybe.map grouped |> Maybe.withDefault "…"
@@ -893,8 +900,8 @@ way looking index ( painting, counts ) =
 -}
 stageLookedAt : Compiled -> Layer -> Looking -> Maybe Stage
 stageLookedAt compiled layer looking =
-    List.head (List.drop looking.painting (paintings compiled layer))
-        |> Maybe.andThen (\painting -> List.head (List.drop (looking.stages - 1) (painting.each ++ painting.then_)))
+    nth looking.painting (paintings compiled layer)
+        |> Maybe.andThen (\painting -> nth (looking.stages - 1) (painting.each ++ painting.then_))
 
 
 {-| What a stage is, in Nile: its definition as gezira, roda or this page
