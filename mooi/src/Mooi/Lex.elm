@@ -54,8 +54,8 @@ show token =
         NodeOpen written ->
             "'" ++ written ++ "{'"
 
-        Number n ->
-            String.fromFloat n
+        Number value ->
+            String.fromFloat value
 
         Text written ->
             "\"" ++ written ++ "\""
@@ -248,18 +248,18 @@ kindsTaken written =
 piece.
 -}
 kindRead : Char -> { depth : Int, before : List String, piece : String } -> { depth : Int, before : List String, piece : String }
-kindRead c read =
-    if c == '→' && read.depth == 0 then
+kindRead char read =
+    if char == '→' && read.depth == 0 then
         { read | before = read.piece :: read.before, piece = "" }
 
-    else if c == '(' then
+    else if char == '(' then
         { read | depth = read.depth + 1, piece = read.piece ++ "(" }
 
-    else if c == ')' then
+    else if char == ')' then
         { read | depth = read.depth - 1, piece = read.piece ++ ")" }
 
     else
-        { read | piece = read.piece ++ String.fromChar c }
+        { read | piece = read.piece ++ String.fromChar char }
 
 
 {-| `here : Scope)` is the parameter `here`.
@@ -309,7 +309,7 @@ unspaced : List Char -> List Char
 unspaced chars =
     case chars of
         '-' :: '-' :: comment ->
-            unspaced (Tuple.second (span (\c -> c /= '\n') comment))
+            unspaced (Tuple.second (span (\char -> char /= '\n') comment))
 
         first :: rest ->
             if isSpace first then
@@ -373,7 +373,7 @@ text afterOpening =
 -}
 upTo : Char -> List Char -> Maybe ( String, List Char )
 upTo closing chars =
-    case span (\c -> c /= closing) chars of
+    case span (\char -> char /= closing) chars of
         ( inside, _ :: after ) ->
             Just ( String.fromList inside, after )
 
@@ -391,8 +391,8 @@ number chars =
             fractionAt afterWhole
     in
     case String.toFloat (String.fromList (whole ++ fraction)) of
-        Just n ->
-            Ok ( Number n, after )
+        Just value ->
+            Ok ( Number value, after )
 
         Nothing ->
             Err "mooi: a number is not one"
@@ -461,26 +461,26 @@ symbol candidates chars =
 
 
 isSpace : Char -> Bool
-isSpace c =
-    c == ' ' || c == '\t' || c == '\n' || c == '\u{000D}'
+isSpace char =
+    char == ' ' || char == '\t' || char == '\n' || char == '\u{000D}'
 
 
 {-| A letter of any alphabet. `Char.isAlpha` knows only A to Z; beyond
 those, a letter is taken to be what has an upper and a lower case.
 -}
 isLetter : Char -> Bool
-isLetter c =
-    Char.isAlpha c || (Char.toCode c > 127 && Char.toUpper c /= Char.toLower c)
+isLetter char =
+    Char.isAlpha char || (Char.toCode char > 127 && Char.toUpper char /= Char.toLower char)
 
 
 nameStart : Char -> Bool
-nameStart c =
-    isLetter c || c == '_'
+nameStart char =
+    isLetter char || char == '_'
 
 
 nameChar : Char -> Bool
-nameChar c =
-    isLetter c || Char.isDigit c || c == '_' || c == '\''
+nameChar char =
+    isLetter char || Char.isDigit char || char == '_' || char == '\''
 
 
 {-| The items at the front of a list that are to be kept, and the rest.
@@ -493,9 +493,9 @@ span keep list =
 spanHelp : (a -> Bool) -> List a -> List a -> ( List a, List a )
 spanHelp keep list taken =
     case list of
-        x :: rest ->
-            if keep x then
-                spanHelp keep rest (x :: taken)
+        first :: rest ->
+            if keep first then
+                spanHelp keep rest (first :: taken)
 
             else
                 ( List.reverse taken, list )
