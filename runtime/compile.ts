@@ -1,5 +1,5 @@
 // A Nile library compiled, as a host uses it. The compiler is the Elm
-// program in elm/ (umgeni/src/Umgeni/Compile.elm says what it does, stage by
+// program in umgeni/ (umgeni/src/Umgeni/Compile.elm says what it does, stage by
 // stage); this asks it for the generated JavaScript and makes of that the
 // library's processes, on the runtime in cpu/.
 //

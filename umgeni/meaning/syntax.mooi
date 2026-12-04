@@ -11,6 +11,17 @@
 -- those letters, and beside each the node of the syntax tree that it is.
 -- Between the brackets a letter is a place for a piece, and every other
 -- mark is itself.
+--
+-- Some kinds have letters and no grammar here, because the equations take
+-- them apart by their fields and never write them. What the parser makes
+-- of each (umgeni/src/Nile/Encode.elm is where):
+--
+--   Case        {value, cond}: one `a if c` of a choice
+--   Pattern     varPat{name}, tuplePat{elements} or wildcardPat{}
+--   Parameter   {names, type}: names declared together, `a, b : Real`
+--   Reduction   {name, op}: a field of ReduceBy and the operator it folds by
+--   Key, Name, Process, Operator
+--               a text: the name as written
 
 n                         ∈ Number
 x, f, K                   ∈ Name
