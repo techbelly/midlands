@@ -1,4 +1,4 @@
-module Figure.Curve exposing (Curve, Handle(..), Msg, Span, Tint(..), area, beziers, bySign, covered, covers, grid, handles, outline, picture, pixel, shape, side, span, start, update)
+module Figure.Curve exposing (Curve, Handle(..), Msg, Span, Tint(..), area, beziers, bySign, covered, covers, grid, handles, name, outline, picture, pixel, point, put, shape, side, span, start, update)
 
 {-| The shape several pages draw: a quadratic Bézier and the straight line
 back to its start, on a small grid of pixels, with its three points to
@@ -82,6 +82,8 @@ update msg ( curve, drag ) =
     )
 
 
+{-| One of a curve's three points.
+-}
 point : Handle -> Curve -> Point
 point which curve =
     case which of
@@ -95,6 +97,8 @@ point which curve =
             curve.c
 
 
+{-| The curve with one of its points put somewhere else.
+-}
 put : Handle -> Point -> Curve -> Curve
 put which p curve =
     case which of
@@ -106,6 +110,21 @@ put which p curve =
 
         C ->
             { curve | c = p }
+
+
+{-| What a point is called.
+-}
+name : Handle -> String
+name which =
+    case which of
+        A ->
+            "A"
+
+        B ->
+            "B"
+
+        C ->
+            "C"
 
 
 {-| The area between the curve and the line back, as the curve's formula
@@ -221,14 +240,14 @@ shape attributes curve =
 -}
 handles : Curve -> Svg Msg
 handles curve =
-    Svg.g [] [ handle A "A" curve.a, handle B "B" curve.b, handle C "C" curve.c ]
+    Svg.g [] [ handle A curve.a, handle B curve.b, handle C curve.c ]
 
 
-handle : Handle -> String -> Point -> Svg Msg
-handle which name p =
+handle : Handle -> Point -> Svg Msg
+handle which p =
     Svg.g (SA.class "handle" :: Drag.handle which)
         [ Svg.circle [ SA.cx (String.fromFloat p.x), SA.cy (String.fromFloat p.y), SA.r "0.45" ] []
-        , Svg.text_ [ SA.x (String.fromFloat (p.x + 0.7)), SA.y (String.fromFloat (p.y - 0.5)) ] [ Svg.text name ]
+        , Svg.text_ [ SA.x (String.fromFloat (p.x + 0.7)), SA.y (String.fromFloat (p.y - 0.5)) ] [ Svg.text (name which) ]
         ]
 
 

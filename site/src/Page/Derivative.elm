@@ -248,17 +248,17 @@ step library descent model =
                         descent.stride
 
                 downhill =
-                    each negate (slopeOfUnlikeness mine wanted)
+                    map negate (slopeOfUnlikeness mine wanted)
 
                 length =
-                    sqrt (addedUp (each (\g -> g * g) downhill))
+                    sqrt (sum (map (\g -> g * g) downhill))
             in
             if stride < 0.004 || length == 0 then
                 { model | finding = Nothing }
 
             else
                 { model
-                    | curve = moved (each (\g -> stride * g / length) downhill) model.curve
+                    | curve = moved (map (\g -> stride * g / length) downhill) model.curve
                     , finding = Just { stride = stride, unlike = unlike }
                 }
 
@@ -288,9 +288,9 @@ slopeOfUnlikeness mine wanted =
                 difference =
                     p.coverage - Maybe.withDefault 0 (Maybe.map .coverage (Dict.get at wanted))
             in
-            both (\sum slope -> sum + 2 * difference * slope) sums p.slopes
+            map2 (\total slope -> total + 2 * difference * slope) sums p.slopes
         )
-        flat
+        zero
         mine
 
 
@@ -300,7 +300,7 @@ moved : Slopes -> Curve -> Curve
 moved by curve =
     let
         to =
-            both (+) curve by
+            map2 (+) curve by
     in
     { a = within to.a, b = within to.b, c = within to.c }
 
@@ -351,15 +351,7 @@ along : Direction -> Slopes -> Float
 along direction slopes =
     let
         atPoint =
-            case direction.point of
-                A ->
-                    slopes.a
-
-                B ->
-                    slopes.b
-
-                C ->
-                    slopes.c
+            Curve.point direction.point slopes
     in
     case direction.axis of
         Across ->
@@ -382,24 +374,16 @@ oneAlong direction =
                 Down ->
                     Point 0 1
     in
-    case direction.point of
-        A ->
-            { flat | a = one }
-
-        B ->
-            { flat | b = one }
-
-        C ->
-            { flat | c = one }
+    Curve.put direction.point one zero
 
 
-flat : Slopes
-flat =
+zero : Slopes
+zero =
     { a = Point 0 0, b = Point 0 0, c = Point 0 0 }
 
 
-each : (Float -> Float) -> Slopes -> Slopes
-each change slopes =
+map : (Float -> Float) -> Slopes -> Slopes
+map change slopes =
     let
         point p =
             Point (change p.x) (change p.y)
@@ -407,8 +391,8 @@ each change slopes =
     { a = point slopes.a, b = point slopes.b, c = point slopes.c }
 
 
-both : (Float -> Float -> Float) -> Slopes -> Slopes -> Slopes
-both join one other =
+map2 : (Float -> Float -> Float) -> Slopes -> Slopes -> Slopes
+map2 join one other =
     let
         point p q =
             Point (join p.x q.x) (join p.y q.y)
@@ -416,8 +400,8 @@ both join one other =
     { a = point one.a other.a, b = point one.b other.b, c = point one.c other.c }
 
 
-addedUp : Slopes -> Float
-addedUp slopes =
+sum : Slopes -> Float
+sum slopes =
     slopes.a.x + slopes.a.y + slopes.b.x + slopes.b.y + slopes.c.x + slopes.c.y
 
 
@@ -470,17 +454,6 @@ choices model =
 label : Direction -> String
 label direction =
     let
-        point =
-            case direction.point of
-                A ->
-                    "A"
-
-                B ->
-                    "B"
-
-                C ->
-                    "C"
-
         arrow =
             case direction.axis of
                 Across ->
@@ -489,7 +462,7 @@ label direction =
                 Down ->
                     "↓"
     in
-    point ++ " " ++ arrow
+    Curve.name direction.point ++ " " ++ arrow
 
 
 said : Model -> Picture -> List (Html Msg)
