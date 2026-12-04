@@ -66,9 +66,14 @@ describe.skipIf(!hasElm)('the picture page', () => {
     expect(library.unsupported).toEqual([]);
   });
 
+  // Every shape's painted pixels, each shape's paintings in their order:
+  // worked out once, for the tests that want them.
+  let painted: number[][][] | undefined;
+  const pieces = () => (painted ??= plan.layers.map((layer) => layer.asked.paints.flatMap((paint) => flow(library.api, paint).tokens as number[][])));
+
   it('paints every shape, inside the picture', () => {
-    const painted = plan.layers.map((layer) => {
-      const pixels = layer.asked.paints.flatMap((paint) => flow(library.api, paint).tokens as number[][]);
+    const painted = plan.layers.map((layer, at) => {
+      const pixels = pieces()[at];
       for (const [alpha, , , , x, y, coverage] of pixels) {
         if (!(x >= 0 && x < plan.width && y >= 0 && y < plan.height)) throw new Error(`${layer.name}: a pixel at ${x}, ${y}`);
         // (a gradient that fades to nothing ends a rounding error either side of 0)
@@ -77,6 +82,40 @@ describe.skipIf(!hasElm)('the picture page', () => {
       return `${layer.name}: ${layer.asked.paints.length} painting${layer.asked.paints.length === 1 ? '' : 's'}, ${pixels.length} pixels`;
     });
     expect(painted).toMatchSnapshot();
+  });
+
+  // MixPixels (roda/over.nl) against the mixing written out: every piece
+  // laid over what its pixel holds, in the order the pieces come.
+  const loop = (painted: number[][]): Map<string, number[]> => {
+    const held = new Map<string, number[]>();
+    for (const [a, r, g, b, x, y, c] of painted) {
+      const under = held.get(`${x},${y}`) ?? [0, 0, 0, 0];
+      const keep = 1 - a * c;
+      held.set(`${x},${y}`, [a * c + under[0] * keep, r * c + under[1] * keep, g * c + under[2] * keep, b * c + under[3] * keep]);
+    }
+    return held;
+  };
+  const mixed = (painted: number[][]): number[][] => library.api.MixPixels().run(library.api.Covered().run(painted));
+  const same = (pixels: number[][], held: Map<string, number[]>, what: string) => {
+    const said = pixels.filter(([, , alpha]) => alpha !== 0);
+    expect(said.length, what).toBe([...held.values()].filter(([alpha]) => alpha !== 0).length);
+    for (const [x, y, ...colour] of said) {
+      const want = held.get(`${x},${y}`)!;
+      colour.forEach((value, i) => { if (!Object.is(value, want[i])) throw new Error(`${what}: at ${x}, ${y} the loop has ${want} and Nile ${colour}`); });
+    }
+  };
+
+  it('mixes each shape\'s pixels in Nile as a loop would, to the last bit', () => {
+    plan.layers.forEach((layer, at) => same(mixed(pieces()[at]), loop(pieces()[at]), layer.name));
+  });
+
+  it('mixes the whole picture in Nile, shape over shape, as a loop would', () => {
+    const all = pieces().flat();
+    const pixels = mixed(all);
+    same(pixels, loop(all), 'the whole picture');
+    // The sky is painted first and covers the picture, so every pixel is said, once.
+    expect(pixels.length).toBe(plan.width * plan.height);
+    expect(pixels.every(([, , alpha]) => Math.abs(alpha - 1) < 1e-9)).toBe(true);
   });
 
   it('says what it will not draw, and why', async () => {
