@@ -198,9 +198,13 @@ figure.plate img { display: block; width: 100%; height: auto; border-radius: 6px
 
 /* The picture page. A picture is sheets the size of the frame, one on
    another: on each, a layer of gezira's pixels in its box, and the
-   browser's drawing of the same shape. */
-@font-face { font-family: "Picture Serif"; src: url(fonts/SourceSerif4.ttf) format("truetype"); font-display: block; }
+   browser's drawing of the same shape. The browser sets the picture's
+   text from the file the page reads the letters' outlines from: Source
+   Serif 4 cut down to plain Latin (tools/picture-font.py,
+   fonts/OFL-SourceSerif.txt). */
+@font-face { font-family: "Picture Serif"; src: url(fonts/picture-serif.ttf) format("truetype"); font-display: block; }
 .picture { position: relative; width: 100%; perspective: 2600px; }
+.waiting .picture { background: var(--panel); }
 .picture-sheets { position: absolute; inset: 0; transform-style: preserve-3d; }
 .picture-sheet { position: absolute; inset: 0; pointer-events: none; }
 .picture-sheet.apart { outline: 1px solid color-mix(in srgb, var(--soft) 22%, transparent); }
@@ -235,6 +239,9 @@ nile-layer canvas { display: block; width: 100%; height: 100%; }
 .way button:disabled { cursor: default; color: inherit; }
 .way button[aria-pressed="true"] small { color: var(--paper); }
 .way .arrow { align-self: center; }
+.way .starts { display: grid; gap: 0.3rem; }
+.way .amount { display: block; height: 3px; min-width: 2px; border-radius: 2px; background: var(--accent); opacity: 0.8; }
+.way button { min-width: 9rem; }
 
 /* On a narrow page the sum and its readings come before the equations. */
 @media (max-width: 46rem) {

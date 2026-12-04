@@ -110,5 +110,7 @@ midlands is MIT licensed ([LICENSE](LICENSE)). It builds on:
   1.1) and [Twemoji](https://github.com/twitter/twemoji) by way of
   [Twemoji Mozilla](https://github.com/mozilla/twemoji-colr) (graphics
   CC-BY 4.0), used by the notebook's text page; the site's picture page
-  reads Source Serif too. Both licences are in
+  reads a cut of Source Serif too. Both licences are in
   [notebook/fonts/](notebook/fonts/).
+- [JuliaMono](https://github.com/cormullion/juliamono) by cormullion (SIL
+  OFL 1.1), cut down for the site's code ([site/fonts/](site/fonts/)).

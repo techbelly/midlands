@@ -181,7 +181,7 @@ the browser the same file for the same text.
 -}
 fontFile : String
 fontFile =
-    "fonts/SourceSerif4.ttf"
+    "fonts/picture-serif.ttf"
 
 
 {-| No more of a stream's tokens than this are drawn.
@@ -449,7 +449,7 @@ view model =
             Html.p [ HA.class "error" ] [ Html.text why ]
 
         ( Ok scene, Nothing ) ->
-            Html.figure [] [ frame scene 0 [] [], Html.figcaption [] [ Html.text "Compiling gezira…" ] ]
+            Html.figure [ HA.class "waiting" ] [ frame scene 0 [] [], Html.figcaption [] [ Html.text "Compiling gezira…" ] ]
 
         ( Ok _, Just (Err why) ) ->
             Html.p [ HA.class "error" ] [ Html.text why ]
@@ -552,7 +552,7 @@ sheet model scene compiled index layer =
           else
             Html.text ""
         , Svg.svg [ whole, SA.class "picture-feel" ]
-            [ drawnByBrowser [ HE.onMouseEnter (Chose index), HE.onClick (Chose index) ] layer.shape.written ]
+            [ drawnByBrowser [ HE.onMouseEnter (Chose index), HE.onClick (Chose index) ] (easierToPointAt layer.shape.written) ]
         , case model.looking of
             Just looking ->
                 if model.chosen == Just index then
@@ -603,6 +603,27 @@ drawnByBrowser also node =
 
         Xml.Text text ->
             Svg.text text
+
+
+{-| A thin line is hard to point at. The unseen drawing that feels the
+pointer has its lines no thinner than nine of the drawing's units.
+-}
+easierToPointAt : Xml.Node -> Xml.Node
+easierToPointAt node =
+    let
+        thickened ( said, value ) =
+            if said == "stroke-width" then
+                ( said, String.fromFloat (max 9 (String.toFloat value |> Maybe.withDefault 1)) )
+
+            else
+                ( said, value )
+    in
+    case node of
+        Xml.Element name attributes inside ->
+            Xml.Element name (List.map thickened attributes) inside
+
+        Xml.Text _ ->
+            node
 
 
 {-| A stream's tokens drawn over the picture, as what they are: cubics and
@@ -710,26 +731,46 @@ summary model =
         ms =
             List.sum (List.map .ms done)
 
+        whenDone =
+            String.join " "
+                [ String.fromInt (List.length done)
+                , "shapes,"
+                , grouped pixelsPainted
+                , "pixels painted, in"
+                , grouped (round ms)
+                , "ms, by"
+                , grouped nile
+                , "lines of Nile, compiled on this page."
+                ]
+
         -- gezira's and roda's, and the textures this page wrote for the gradients
         nile =
             (model.flags.nile ++ List.filterMap (Maybe.andThen Result.toMaybe >> Maybe.map .textures) [ model.compiled ])
                 |> List.map (\source -> List.length (String.lines source))
                 |> List.sum
     in
-    if List.length done < List.length model.layers then
-        "Painting: " ++ String.fromInt (List.length done) ++ " of " ++ String.fromInt (List.length model.layers) ++ " shapes."
+    case List.filterMap failed model.layers of
+        why :: _ ->
+            why
 
-    else
-        String.join " "
-            [ String.fromInt (List.length done)
-            , "shapes,"
-            , grouped pixelsPainted
-            , "pixels painted, in"
-            , grouped (round ms)
-            , "ms, by"
-            , grouped nile
-            , "lines of Nile, compiled on this page."
-            ]
+        [] ->
+            if List.length done < List.length model.layers then
+                "Painting: " ++ String.fromInt (List.length done) ++ " of " ++ String.fromInt (List.length model.layers) ++ " shapes."
+
+            else
+                whenDone
+
+
+{-| What went wrong with a layer, if something did.
+-}
+failed : Layer -> Maybe String
+failed layer =
+    case layer.painted of
+        Just (Err why) ->
+            Just ("The page could not paint " ++ layer.shape.name ++ ": " ++ why)
+
+        _ ->
+            Nothing
 
 
 last : List a -> Maybe a
@@ -798,8 +839,19 @@ way looking index ( painting, counts ) =
         stages =
             painting.each ++ painting.then_
 
+        amount position =
+            List.head (List.drop position counts)
+
         count position =
-            List.head (List.drop position counts) |> Maybe.map grouped |> Maybe.withDefault "…"
+            amount position |> Maybe.map grouped |> Maybe.withDefault "…"
+
+        -- how much there is, as a bar: each ten times as many tokens is as much more bar
+        bar position =
+            Html.span
+                [ HA.class "amount"
+                , HA.style "width" (percent (logBase 10 (toFloat (max 1 (Maybe.withDefault 1 (amount position)))) / 7))
+                ]
+                []
 
         step position stage =
             [ Html.span [ HA.class "arrow" ] [ Html.text "→" ]
@@ -814,12 +866,15 @@ way looking index ( painting, counts ) =
                 , HE.onClick (Looked index (position + 1))
                 , HA.disabled (not (List.member stage.gives [ "cubics", "Béziers", "edge samples", "spans" ]))
                 ]
-                [ Html.text stage.written, Html.small [] [ Html.text (count (position + 1) ++ " " ++ stage.gives) ] ]
+                [ Html.text stage.written
+                , Html.small [] [ Html.text (count (position + 1) ++ " " ++ stage.gives) ]
+                , bar (position + 1)
+                ]
             ]
     in
     Html.div [ HA.class "pipeline way" ]
         (Html.span [ HA.class "what" ] [ Html.text painting.what ]
-            :: Html.span [ HA.class "starts" ] [ Html.text (count 0 ++ " " ++ painting.starts) ]
+            :: Html.span [ HA.class "starts" ] [ Html.text (count 0 ++ " " ++ painting.starts), bar 0 ]
             :: List.concat (List.indexedMap step stages)
         )
 

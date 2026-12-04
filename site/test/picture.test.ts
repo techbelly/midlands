@@ -28,7 +28,7 @@ function planFor(svg: string): Promise<Plan> {
   execFileSync('elm', ['make', '../site/test/PictureCheck.elm', `--output=${built}`], { cwd: fileURLToPath(new URL('umgeni/', root)), stdio: 'pipe' });
   const scope: { Elm?: any } = {};
   new Function(readFileSync(built, 'utf8')).call(scope);
-  const font = parseTrueType(readFileSync(new URL('notebook/fonts/SourceSerif4.ttf', root)));
+  const font = parseTrueType(readFileSync(new URL('site/fonts/picture-serif.ttf', root)));
   const fonts = [...svg.matchAll(/<text\b[^>]*>([^<]*)</g)].map(([, written]) => {
     const text = written.trim();
     return { text, ascent: font.ascent, glyphs: [...text].map((letter) => { const { advance, beziers } = font.glyphFor(letter); return { advance, beziers }; }) };

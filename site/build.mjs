@@ -63,14 +63,12 @@ cpSync(at('roda'), `${dist}roda`, { recursive: true });
 cpSync(at('umgeni/meaning'), `${dist}meaning`, { recursive: true, filter: (path) => !/\.ts$/.test(path) });
 cpSync(at('mooi/examples'), `${dist}mooi`, { recursive: true });
 
-// What the picture page draws and draws with: the picture, the page's own
-// Nile beside the notebook's reading of SVG paths, and the font its
-// letters' outlines are read from.
+// What the picture page draws and draws with: the picture, and the page's
+// own Nile beside the notebook's reading of SVG paths. (The font its
+// letters' outlines are read from is among the site's fonts, above.)
 cpSync(at('site/picture.svg'), `${dist}picture.svg`);
 cpSync(at('site/nile'), `${dist}nile`, { recursive: true });
 cpSync(at('notebook/nl/svg.nl'), `${dist}nile/svg.nl`);
-cpSync(at('notebook/fonts/SourceSerif4.ttf'), `${dist}fonts/SourceSerif4.ttf`);
-cpSync(at('notebook/fonts/OFL.txt'), `${dist}fonts/SourceSerif4-OFL.txt`);
 
 // The notebook: the older, longer pages (notebook/), built by their own script
 // and put beside these.

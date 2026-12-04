@@ -23,7 +23,9 @@ npm run site:serve    # from the root: build into site/dist and serve it
   in [src/Figure/Host.elm](src/Figure/Host.elm).
 - [style.css](style.css) is the one stylesheet. Code is set in [fonts/](fonts/)'s
   font, which is JuliaMono cut down to the characters the site shows
-  (`tools/site-font.py`): most monospace fonts have no `⟦` or `⟧`. `tiger.png` is drawn by
+  (`tools/site-font.py`): most monospace fonts have no `⟦` or `⟧`. The
+  picture page's text is Source Serif 4 cut down to plain Latin
+  (`tools/picture-font.py`). `tiger.png` is drawn by
   `npx tsx tools/tiger-png.ts`.
 
 The picture page is the largest. Its picture is [picture.svg](picture.svg),
