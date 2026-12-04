@@ -90,6 +90,18 @@ expect token complaint tokens =
         Err complaint
 
 
+{-| The rule once for each time the token comes next. The token is passed
+over, and the rule reads what follows it.
+-}
+afterEach : Token -> Rule a -> Rule (List a)
+afterEach token rule tokens =
+    if List.head tokens == Just token then
+        (succeed (::) |> keep rule |> keep (afterEach token rule)) (List.drop 1 tokens)
+
+    else
+        Ok ( [], tokens )
+
+
 
 -- WORDS
 
@@ -199,13 +211,8 @@ clauses name pats tokens =
 
 
 guardedClauses : List Pat -> Rule (List Clause)
-guardedClauses pats tokens =
-    case tokens of
-        (Sym "|") :: rest ->
-            (succeed (::) |> keep (guardedClause pats) |> keep (guardedClauses pats)) rest
-
-        _ ->
-            Ok ( [], tokens )
+guardedClauses pats =
+    afterEach (Sym "|") (guardedClause pats)
 
 
 guardedClause : List Pat -> Rule Clause
@@ -362,18 +369,17 @@ listOf item closing tokens =
         Ok ( [], List.drop 1 tokens )
 
     else
-        (succeed (::) |> keep item |> keep (listAfterItem item closing)) tokens
+        (succeed (::) |> keep item |> keep (afterEach (Sym ",") item) |> skip (listEnd closing)) tokens
 
 
-listAfterItem : Rule a -> String -> Rule (List a)
-listAfterItem item closing tokens =
+{-| The symbol that closes a list, after its last item.
+-}
+listEnd : String -> Rule ()
+listEnd closing tokens =
     case tokens of
         (Sym sign) :: rest ->
-            if sign == "," then
-                (succeed (::) |> keep item |> keep (listAfterItem item closing)) rest
-
-            else if sign == closing then
-                Ok ( [], rest )
+            if sign == closing then
+                Ok ( (), rest )
 
             else
                 Err ("mooi: '" ++ closing ++ "' or ',' should be here, not '" ++ sign ++ "'")
@@ -424,16 +430,8 @@ letIn =
 
 
 bindings : Rule (List Binding)
-bindings tokens =
-    case binding tokens of
-        Ok ( first, (Sym ",") :: rest ) ->
-            map ((::) first) bindings rest
-
-        Ok ( only, rest ) ->
-            Ok ( [ only ], rest )
-
-        Err why ->
-            Err why
+bindings =
+    succeed (::) |> keep binding |> keep (afterEach (Sym ",") binding)
 
 
 binding : Rule Binding
