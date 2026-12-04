@@ -168,6 +168,13 @@ describe('named parameters', () => {
     expect(run({ M: [[2, 0], [0, 3], [10, 20]] })).toEqual(run(M)); // nested arrays flatten
   });
 
+  it('takes none by name, for a process that has none', () => {
+    const rasterizer = compileLibrary([gezira('types.nl'), gezira('rasterize.nl')]).api;
+    const curve = [[1, 1, 5, 9, 9, 1]];
+    expect(rasterizer.Rasterize({}).run(curve)).toEqual(rasterizer.Rasterize().run(curve));
+    expect(() => rasterizer.Rasterize({ M: 1 })).toThrow("unknown 'M'");
+  });
+
   it('names what is wrong', () => {
     expect(() => run({})).toThrow("missing 'M': TransformBeziers takes M (6)");
     expect(() => run({ M, N: 1 })).toThrow("unknown 'N'");

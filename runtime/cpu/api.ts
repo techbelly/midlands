@@ -19,11 +19,12 @@ export type Factory = (P?: Params) => Op;
 
 // Let each factory in a registry take its parameters by name too, checked
 // against the process's signature: every name present, no others, each the
-// right size. Flat arrays pass straight through.
+// right size. Flat arrays pass straight through. (A process with no
+// parameters is wrapped as well: named none, `{}`, it is given none.)
 export function nameParams(R: Record<string, Factory>, signatures: Record<string, ParamSig[]>): void {
   for (const [process, sig] of Object.entries(signatures)) {
     const factory = R[process];
-    if (!factory || sig.length === 0) continue;
+    if (!factory) continue;
     R[process] = (P?: Params) =>
       factory(P === undefined || Array.isArray(P) ? (P as number[] | undefined) : flattenNamed(`${process} takes`, sig, P));
   }

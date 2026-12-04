@@ -235,12 +235,14 @@ kept name parts written =
 
 
 {-| Whether a fused pipeline can be one WebAssembly module: each of its
-runs can be, and so can the tokens it is given.
+runs can be, and so can the tokens it is given. A pipeline with no kernel
+in it, only sorts and the like, does not say how wide its tokens are, and
+stays in JavaScript.
 -}
 wholeInWasm : Fused -> Bool
 wholeInWasm fused =
     List.all Wasm.inWasm fused.runs
-        && Maybe.withDefault True (Maybe.map Wasm.crosses (Ir.inputWidthOf fused))
+        && Maybe.withDefault False (Maybe.map Wasm.crosses (Ir.inputWidthOf fused))
 
 
 {-| A fused pipeline all of which WebAssembly takes: one module, which
