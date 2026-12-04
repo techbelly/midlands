@@ -1,4 +1,4 @@
-module Picture.Painting exposing (Glyph, Painting, Stage, View, encode, gradientsInNile, of_, textureInNile)
+module Picture.Painting exposing (Glyph, Painting, Stage, View, encode, gradientsInNile, of_, reads, textureInNile)
 
 {-| How each shape of a picture is painted: the stream it starts as, and
 the Nile processes that stream goes through, by name, to come out as
@@ -55,6 +55,30 @@ type alias Glyph =
     { advance : Float
     , beziers : List (List Float)
     }
+
+
+{-| The Nile definitions a reader would want beside a stage, by name: its
+own, and where that is only a join of others, theirs.
+-}
+reads : Stage -> List String
+reads stage =
+    case stage.process of
+        "ShapeCubics" ->
+            [ "ShapeCubics", "PathCubics" ]
+
+        "SpansInRows" ->
+            [ "CombineEdgeSamples" ]
+
+        "PaintSpans" ->
+            [ "PaintSpans", "ExpandSpans", "ColorPoints" ]
+
+        process ->
+            if stage.gives == "pixels" then
+                -- a texture this page wrote: PaintSky is ApplyTexture (Sky (V))
+                [ String.dropLeft 5 process, "ApplyTexture", "ExpandSpans" ]
+
+            else
+                [ process ]
 
 
 encode : Painting -> E.Value

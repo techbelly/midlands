@@ -357,16 +357,21 @@ askForStream model painting stages =
         ( Just (Ok compiled), Just layer ) ->
             case List.head (List.drop painting (paintings compiled layer)) of
                 Just one ->
-                    toHost
-                        (E.object
-                            [ ( "ask", E.string "stream" )
-                            , ( "id", E.string (String.join " " [ "stream", String.fromInt painting, String.fromInt stages ]) )
-                            , ( "source", E.string compiled.source )
-                            , ( "paint", Painting.encode one )
-                            , ( "stages", E.int stages )
-                            , ( "limit", E.int mostTokensDrawn )
-                            ]
-                        )
+                    if stages >= List.length (one.each ++ one.then_) then
+                        -- the last stream is the pixels, which the picture shows already
+                        Cmd.none
+
+                    else
+                        toHost
+                            (E.object
+                                [ ( "ask", E.string "stream" )
+                                , ( "id", E.string (String.join " " [ "stream", String.fromInt painting, String.fromInt stages ]) )
+                                , ( "source", E.string compiled.source )
+                                , ( "paint", Painting.encode one )
+                                , ( "stages", E.int stages )
+                                , ( "limit", E.int mostTokensDrawn )
+                                ]
+                            )
 
                 Nothing ->
                     Cmd.none
@@ -634,8 +639,7 @@ stream : Compiled -> Layer -> Looking -> Html Msg
 stream compiled layer looking =
     let
         stage =
-            List.head (List.drop looking.painting (paintings compiled layer))
-                |> Maybe.andThen (\painting -> List.head (List.drop (looking.stages - 1) (painting.each ++ painting.then_)))
+            stageLookedAt compiled layer looking
 
         scale =
             case Maybe.map .process stage of
@@ -829,7 +833,13 @@ chosenLayer model scene compiled =
             Html.div [ HA.class "picture-said" ]
                 (Html.p [] [ Html.b [] [ Html.text layer.shape.name ] ]
                     :: ways
-                    ++ List.filterMap (textureOf scene) (List.filterMap identity [ layer.shape.fill, Maybe.map .paint layer.shape.stroke ])
+                    ++ (case model.looking |> Maybe.andThen (stageLookedAt compiled layer) of
+                            Just stage ->
+                                [ inNile model compiled stage ]
+
+                            Nothing ->
+                                List.filterMap (textureOf scene) (List.filterMap identity [ layer.shape.fill, Maybe.map .paint layer.shape.stroke ])
+                       )
                 )
 
 
@@ -864,7 +874,6 @@ way looking index ( painting, counts ) =
                         "false"
                     )
                 , HE.onClick (Looked index (position + 1))
-                , HA.disabled (not (List.member stage.gives [ "cubics", "Béziers", "edge samples", "spans" ]))
                 ]
                 [ Html.text stage.written
                 , Html.small [] [ Html.text (count (position + 1) ++ " " ++ stage.gives) ]
@@ -877,6 +886,29 @@ way looking index ( painting, counts ) =
             :: Html.span [ HA.class "starts" ] [ Html.text (count 0 ++ " " ++ painting.starts), bar 0 ]
             :: List.concat (List.indexedMap step stages)
         )
+
+
+{-| The stage whose stream is being looked at.
+-}
+stageLookedAt : Compiled -> Layer -> Looking -> Maybe Stage
+stageLookedAt compiled layer looking =
+    List.head (List.drop looking.painting (paintings compiled layer))
+        |> Maybe.andThen (\painting -> List.head (List.drop (looking.stages - 1) (painting.each ++ painting.then_)))
+
+
+{-| What a stage is, in Nile: its definition as gezira, roda or this page
+wrote it.
+-}
+inNile : Model -> Compiled -> Stage -> Html Msg
+inNile model compiled stage =
+    let
+        sources =
+            model.flags.nile ++ [ compiled.textures ]
+
+        defined name =
+            List.head (List.filterMap (Figure.Source.definition name) sources)
+    in
+    Figure.Source.view (String.join "\n\n" (List.filterMap defined (Painting.reads stage)))
 
 
 {-| The Nile this page wrote for a gradient, if that is what a paint is.

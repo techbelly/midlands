@@ -1,4 +1,4 @@
-module Figure.Source exposing (between, plain, view)
+module Figure.Source exposing (between, definition, plain, view)
 
 {-| Source text, set to be read: Nile or mooi beside the picture it draws.
 A line that is a comment is marked as one, and so is a line that starts a
@@ -49,6 +49,57 @@ between from to source =
 
         [] ->
             ""
+
+
+{-| What a Nile source says of a name: the line that starts with it, the
+indented lines under that, and the comment just above. Nothing, if the
+source does not define the name.
+-}
+definition : String -> String -> Maybe String
+definition name source =
+    let
+        starts text =
+            String.startsWith (name ++ " ") text
+
+        isComment text =
+            String.startsWith "--" text
+
+        belongs text =
+            text == "" || String.startsWith " " text
+
+        ( before, from ) =
+            splitWhere starts (String.lines source)
+
+        commentAbove =
+            List.reverse (takeWhile isComment (List.reverse before))
+    in
+    case from of
+        first :: rest ->
+            Just (String.trimRight (String.join "\n" (commentAbove ++ first :: takeWhile belongs rest)))
+
+        [] ->
+            Nothing
+
+
+{-| The items before the first that is found, and those from it on.
+-}
+splitWhere : (a -> Bool) -> List a -> ( List a, List a )
+splitWhere found items =
+    case items of
+        [] ->
+            ( [], [] )
+
+        first :: rest ->
+            if found first then
+                ( [], items )
+
+            else
+                Tuple.mapFirst ((::) first) (splitWhere found rest)
+
+
+takeWhile : (a -> Bool) -> List a -> List a
+takeWhile keep items =
+    takeUntil (not << keep) items
 
 
 dropUntil : (a -> Bool) -> List a -> List a
