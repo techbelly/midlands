@@ -43,13 +43,13 @@ gives a program as text and one that gives a simpler tree. It is live, and
 can be changed, on [the site's meaning page](https://techbelly.github.io/midlands/meaning.html).
 
 This is what mooi is for. [What Nile means](../umgeni/meaning/nile.mooi) is
-about two hundred lines of such equations, with a reader left open. Given numbers
+about 250 lines of such equations, with a reader left open. Given numbers
 they are an interpreter. Given symbols, what they leave behind is the
 compiler's intermediate code, so the same equations are the compiler's front
 end and the thing it is tested against.
 
 A second small example, [examples/stack.mooi](examples/stack.mooi), compiles
-the same trees to a machine with a stack, tidies the instructions and runs
+such trees, of numbers alone, to a machine with a stack, tidies the instructions and runs
 them. It shows lists, and patterns that look several items into one.
 
 ## The language
@@ -175,12 +175,22 @@ Then, under `Sum ::=`, the ways of writing a `Sum` with those letters, and
 the node each one is. Between the brackets a declared letter is a place
 for a piece, and everything else is itself.
 
+A bracket is short for one node. What is between the brackets is fitted,
+word for word, to the ways of writing the file has set out, and it must fit
+one of them whole. mooi never parses the language: `⟦ a + b * c ⟧` fits
+nothing above, and one bracket does not go inside another. Spaces and line
+breaks between the brackets do not count, so a long way of writing can be
+laid out over several lines. A starred letter stands for the list of what
+is written in its place, however the pieces are divided there; it cannot be
+written out as its items.
+
 After that `⟦ … ⟧` can stand wherever its node could, as a pattern or as an
 expression. Any letter of the right kind may fill a place, a letter with a
 number after it (`a1`, `a2`) is that letter again, and a number may stand
 where a `Number` goes, so `⟦ 0 ⟧` fits a zero. Which way of writing is meant
 is told by the kinds: `⟦ n ⟧` and `⟦ x ⟧` differ because `n` is a letter for
-a Number and `x` is not a letter at all.
+a Number and `x`, in this file, is not a letter at all. (Nile's own syntax
+does declare an `x`, for a name.)
 
 [examples/notation/arithmetic.mooi](examples/notation/arithmetic.mooi) is
 the first example again, written like this.
@@ -191,6 +201,7 @@ Nile's own syntax set out in [syntax.mooi](../umgeni/meaning/syntax.mooi).
 
 Numbers, texts, `true` and `false`, lists, records, functions, and one
 missing value, written `null` (or `()` where it stands for "no argument").
+The missing value counts as false where a condition is wanted.
 A node is a record with a field `kind`; `add{…}` builds one and the pattern
 `add{…}` fits one. Texts have no escapes.
 
@@ -219,8 +230,7 @@ there is a `;`.
 ## Using it
 
 From Elm, where it is implemented, a program is loaded with what its host
-gives it, and a definition is looked up and called. Running it wants the
-host's state to start from, and gives the answer with the state after:
+gives it, and a definition is asked for by name:
 
 ```elm
 value : Result String (Mooi.Value ())
@@ -228,22 +238,34 @@ value =
     Mooi.load source Mooi.Prelude.prelude
         |> Result.andThen
             (\program ->
-                (Mooi.global program "value" |> Mooi.andThen (\f -> Mooi.call f [ tree, Mooi.Num 5 ]))
-                    { host = (), once = Dict.empty }
-                    |> Result.map Tuple.first
+                Mooi.ask program "value" [ tree, Mooi.Num 5 ]
                     |> Result.mapError Debug.toString
             )
 ```
 
-([site/src/Page/Meaning.elm](../site/src/Page/Meaning.elm) does exactly this
-for the site's page.) From Node, through the compiler's front door
-([umgeni/umgeni.mjs](../umgeni/umgeni.mjs)):
+([site/src/Page/Meaning.elm](../site/src/Page/Meaning.elm) does this for the
+site's page. A host with state of its own, as the compiler has, uses
+`Mooi.callNamed`, which carries the state along.) mooi has no `elm.json` of
+its own: it is a source directory of the compiler's project,
+[umgeni/elm.json](../umgeni/elm.json), so `elm make` is run from `umgeni/`.
+
+From Node, through the compiler's front door
+([umgeni/umgeni.mjs](../umgeni/umgeni.mjs)). Saved as `try.mjs` at the root
+and run with `node try.mjs`:
 
 ```js
-ask({ task: 'mooi', source, calls: [['value', [tree, 5]]] })   // → [{ value: 28 }]
+import { readFileSync } from 'node:fs';
+import { ask } from './umgeni/umgeni.mjs';
+
+const source = readFileSync('mooi/examples/arithmetic.mooi', 'utf8');
+const x = { kind: 'x' };
+const tree = { kind: 'add', left: { kind: 'mul', left: x, right: x }, right: { kind: 'num', value: 3 } };
+console.log(ask({ task: 'mooi', source, calls: [['value', [tree, 5]]] }));   // → [ { value: 28 } ]
 ```
 
-A tree is plain data: `{ kind: 'add', left: …, right: … }`.
+A tree is plain data. Each call is answered with `{ value }`, or with
+`{ refused }` if the program said `fail`, or `{ broken }` if no equation
+fitted.
 
 ## The implementation
 
@@ -255,7 +277,9 @@ About 3,400 lines of Elm in [src/](src/) (`npm run sizes`):
 - [Mooi/Parse.elm](src/Mooi/Parse.elm) reads the tokens. [Mooi/Syntax.elm](src/Mooi/Syntax.elm) is what it reads them into.
 - [Mooi.elm](src/Mooi.elm) is the values and the evaluator: fitting patterns, trying equations in order, applying functions. Since a host's function may do something, evaluation carries the host's state along.
 - [Mooi/Prelude.elm](src/Mooi/Prelude.elm) is the functions every program has.
+- [Mooi/Data.elm](src/Mooi/Data.elm) makes plain data and takes it apart, for a host written in Elm.
 - [Mooi/Json.elm](src/Mooi/Json.elm) turns values to and from JSON.
+- [Mooi/Trial.elm](src/Mooi/Trial.elm) is a program and calls of its definitions, each answered: what the `mooi` task above runs.
 
 [test/](test/) holds a program that uses the whole language, with what each
 call of it comes to, and runs the examples. [grammar.ohm](grammar.ohm) is the

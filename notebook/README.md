@@ -69,7 +69,7 @@ by itself; `npm run demo:build` just builds.
   anything saying what they are. Two sliders let go of what holds the
   letters, and the page shows what then becomes of them.
 
-The pages other than samples are fragments in [pages/](pages/): a title, a
+The pages are fragments in [pages/](pages/): a title, a
 one-line lede, the renderer switcher, the demo, how to use it, its static
 stats, any extra pipeline panels, and the long description, each in a
 `<section slot="…">`. [tools/shell.mjs](tools/shell.mjs) assembles them in

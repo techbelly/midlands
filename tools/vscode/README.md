@@ -2,7 +2,7 @@
 
 `nile-mooi/` is a VS Code extension: syntax highlighting for Nile (`.nl` and
 the `.nl-lib` manifests) and mooi (`.mooi`), with `--` as the comment
-leader and indentation folding for both. It is two TextMate grammars and
+leader and indentation folding for both. It is three TextMate grammars and
 nothing else; there is no language server.
 
 To use it from this checkout, link it into your extensions folder and

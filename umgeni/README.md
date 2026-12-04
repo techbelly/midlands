@@ -4,8 +4,7 @@ A compiler for Nile, written in [Elm](https://elm-lang.org). From Nile
 source it writes JavaScript, WebAssembly, and WGSL passes for a GPU.
 
 What Nile *means* is not in the Elm. It is in [meaning/](meaning/), as about
-six hundred lines of equations in [mooi](../mooi/), and the compiler reads
-them. The equations leave open what a number is and what it is to emit one.
+780 lines of equations in [mooi](../mooi/), and the compiler reads them. The equations leave open what a number is and what it is to emit one.
 Read with symbols, what they leave behind is the compiler's intermediate
 code. Read with numbers, they are an interpreter, and the compiler is tested
 against it. ([The site's meaning page](https://techbelly.github.io/midlands/meaning.html)
@@ -44,16 +43,17 @@ screen, and the place to start reading. Then, in order:
   is written out in [nile.ohm](nile.ohm). A program's own operators have to
   be known before its expressions can be read, so their definitions' first
   lines are found first.
-- [Ast](src/Nile/Ast.elm) is the tree. [Encode](src/Nile/Encode.elm) and
-  [Decode](src/Nile/Decode.elm) turn it to and from the plain data the
-  equations read.
+- [Ast](src/Nile/Ast.elm) is the tree. [Encode](src/Nile/Encode.elm) turns
+  it into the plain data the equations read, and
+  [Decode](src/Nile/Decode.elm) reads a type back from them.
 
 **What Nile means** ([meaning/](meaning/), in mooi)
 
 - [syntax.mooi](meaning/syntax.mooi): Nile's syntax on a page, as the
   equations write it. A piece of Nile between `⟦` and `⟧` stands for a node
-  of the syntax tree, and this file says which. It is read before
-  `nile.mooi` and `pipelines.mooi`.
+  of the syntax tree, and this file says which. It is read before the three
+  files that write Nile this way: `nile.mooi`, `sugar.mooi` and
+  `pipelines.mooi`.
 - [values.mooi](meaning/values.mooi): a value is a tree with scalars at its
   leaves, so `+` on two Points is `+` on each coordinate.
 - [nile.mooi](meaning/nile.mooi): a kernel, its state, what one token does,
@@ -122,8 +122,13 @@ the order they run:
   [Wasm/Reduce](src/Umgeni/Wasm/Reduce.elm).
 - [Gpu/Lower](src/Umgeni/Gpu/Lower.elm) turns a pipeline into compute
   passes, if the Nile says its sums may be done in any order, and refuses it
-  with the reason if not. [Gpu/Texture](src/Umgeni/Gpu/Texture.elm) writes a
-  process from a point to a colour as a WGSL function.
+  with the reason if not. [Gpu/Stage](src/Umgeni/Gpu/Stage.elm) writes a
+  pass's kernels as WGSL functions, with [Gpu/Wgsl](src/Umgeni/Gpu/Wgsl.elm)
+  for the statements; [Gpu/Sink](src/Umgeni/Gpu/Sink.elm) is where a
+  pipeline's last `>>` goes, which the host chooses; and
+  [Gpu/Wire](src/Umgeni/Gpu/Wire.elm) is a plan as JSON for the runtime.
+  [Gpu/Texture](src/Umgeni/Gpu/Texture.elm) writes a process from a point
+  to a colour as a WGSL function.
 
 **Running without compiling**
 
@@ -152,13 +157,27 @@ things: a request in, an answer out, both plain data.
 | `parse`, `elaborate` | sources (and equations) | the syntax trees; the IR before any pass |
 | `mooi` | a mooi program and calls of its definitions | what each call comes to |
 
-[umgeni.mjs](umgeni.mjs) is how Node asks (`ask(request)`), and
+A request names its task and carries the rest by field. The equations go
+as five texts, one for each file in [meaning/](meaning/):
+
+```js
+import { readFileSync } from 'node:fs';
+import { ask } from './umgeni/umgeni.mjs';   // from the root
+
+const text = (path) => readFileSync(path, 'utf8');
+const mooi = Object.fromEntries(['syntax', 'values', 'nile', 'sugar', 'pipelines'].map((name) => [name, text(`umgeni/meaning/${name}.mooi`)]));
+const sources = ['gezira/types.nl', 'gezira/rasterize.nl'].map(text);
+ask({ task: 'compile', sources, mooi, options: {} }).source;   // the JavaScript
+```
+
+[src/Main.elm](src/Main.elm) decodes each request, and is where the other
+tasks' fields are set out. [umgeni.mjs](umgeni.mjs) is how Node asks (`ask(request)`), and
 [../runtime/compile.ts](../runtime/compile.ts) makes of the answer a library
 a host can call. A page written in Elm calls the modules directly, as the
 [site's figures](../site/src/Page/) do.
 
 ```sh
-elm make src/Main.elm --output=build/umgeni.js    # by hand; `ask` does this on first use
+cd umgeni && elm make src/Main.elm --output=build/umgeni.js    # by hand; `ask` does this on first use
 ```
 
 ## How it is tested
@@ -169,9 +188,11 @@ elm make src/Main.elm --output=build/umgeni.js    # by hand; `ask` does this on 
   compiled, give the tokens recorded from Amelang's compiler and 2012 C
   runtime (`stroke-oracle`, `paint-oracle`; to record again,
   `sh umgeni/tools/oracle/build.sh`, which fetches nile and gezira at pinned
-  commits, then `npx tsx umgeni/tools/oracle/gen-*-fixtures.ts`). An earlier
+  commits, then `npx tsx umgeni/tools/oracle/gen-stroke-fixtures.ts` and
+  `npx tsx umgeni/tools/oracle/gen-paint-fixtures.ts`). An earlier
   compiler's answers on a file of kernels are held to as well
-  (`differential`).
+  (`differential`); that compiler is not in this repository, so its
+  recording cannot be made again from here.
 - **Interpreter against compiler.** Every kernel of every library, on random
   streams, agrees to the last bit (`semantics`); so do the interpreter on
   dual numbers and the derivative pass (`derivative-pass`), and JavaScript
@@ -196,8 +217,6 @@ elm make src/Main.elm --output=build/umgeni.js    # by hand; `ask` does this on 
   `DupCat` and `DupZip`, to JavaScript.
 - `Substitute` is still the hardest reading here, with the WebAssembly
   writer and its hand-written sort next.
-- The Elm is formatted by hand in elm-format's style, and has not been
-  through elm-format itself.
 
 *Umgeni* is the river that runs through the KwaZulu-Natal Midlands to
 Durban.

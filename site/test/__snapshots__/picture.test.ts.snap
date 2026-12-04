@@ -1,0 +1,27 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`the picture page > paints every shape, inside the picture 1`] = `
+[
+  "the sky: 1 painting, 900000 pixels",
+  "the first stars: 1 painting, 180 pixels",
+  "the moon: 1 painting, 1018 pixels",
+  "the sun's glow: 1 painting, 283724 pixels",
+  "the sun: 1 painting, 4644 pixels",
+  "the clouds: 1 painting, 11403 pixels",
+  "the birds: 1 painting, 612 pixels",
+  "the farthest hills: 1 painting, 362562 pixels",
+  "the far hills: 1 painting, 311089 pixels",
+  "the middle hills: 1 painting, 249012 pixels",
+  "the valley floor: 1 painting, 199975 pixels",
+  "the river: 1 painting, 10688 pixels",
+  "the near bank: 1 painting, 51692 pixels",
+  "the far bank: 1 painting, 40322 pixels",
+  "the thorn tree's trunk: 1 painting, 2059 pixels",
+  "the thorn tree's crown: 1 painting, 7474 pixels",
+  "the small tree's trunk: 1 painting, 639 pixels",
+  "the small tree's crown: 1 painting, 2598 pixels",
+  "the reeds: 1 painting, 2352 pixels",
+  "the name: 1 painting, 11978 pixels",
+  "the parts: 1 painting, 2573 pixels",
+]
+`;

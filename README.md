@@ -65,7 +65,7 @@ You need Node 24 or later and [Elm](https://elm-lang.org) 0.19.1
 
 ```sh
 npm ci
-npm test              # every suite
+npm test              # every suite: about two minutes, some 650 tests
 npm run site:serve    # build the site into site/dist and serve it
 ```
 
@@ -91,7 +91,8 @@ check:lowering` and its neighbours in `package.json`.
 - The compiler refuses what it cannot do, by name and with a reason, and
   the GPU lowering refuses most pipelines: it takes those that declare
   their sums unordered.
-- A mistake in Nile is reported by line, not yet by column.
+- A mistake in Nile is reported by line, not yet by column, and where
+  several sources are compiled together it does not say which one.
 - The runtime and the notebook's pages are TypeScript; everything else that
   is not Nile or mooi is Elm.
 
@@ -108,5 +109,6 @@ midlands is MIT licensed ([LICENSE](LICENSE)). It builds on:
 - [Source Serif 4](https://github.com/adobe-fonts/source-serif) (SIL OFL
   1.1) and [Twemoji](https://github.com/twitter/twemoji) by way of
   [Twemoji Mozilla](https://github.com/mozilla/twemoji-colr) (graphics
-  CC-BY 4.0), used by the notebook's text page. Both licences are in
+  CC-BY 4.0), used by the notebook's text page; the site's picture page
+  reads Source Serif too. Both licences are in
   [notebook/fonts/](notebook/fonts/).

@@ -38,6 +38,7 @@ import * as rt from '../runtime/cpu/runtime.js';
 import { requestDevice } from '../runtime/gpu/device.js';
 import { createCoverageReadback } from '../runtime/gpu/readback.js';
 import { parseTrueType } from '../notebook/src/text/ttf.js';
+import { flow } from './flow.js';
 
 // A library for each source seen: made once, since making one compiles
 // its WebAssembly.
@@ -69,25 +70,6 @@ async function gpu({ plan, params, input }) {
   const started = performance.now();
   const coverage = await readbacks.get(key).render(new Float32Array(input.flat()), input.length);
   return { coverage: Array.from(coverage), ms: performance.now() - started };
-}
-
-// A paint's stream, stage by stage, as far as asked. Its parts go through
-// the `each` stages one by one (a stroke's subpaths: the stroker caps a
-// path where its stream ends) and are joined for the `then` stages.
-function flow(nile, { parts, each, then }, stages = each.length + then.length) {
-  const through = (tokens, stage) => nile[stage.process](stage.params).run(tokens);
-  const counts = [parts.reduce((sum, part) => sum + part.length, 0)];
-  let streams = parts;
-  for (const stage of each.slice(0, stages)) {
-    streams = streams.map((tokens) => through(tokens, stage));
-    counts.push(streams.reduce((sum, tokens) => sum + tokens.length, 0));
-  }
-  let tokens = streams.flat();
-  for (const stage of then.slice(0, Math.max(0, stages - each.length))) {
-    tokens = through(tokens, stage);
-    counts.push(tokens.length);
-  }
-  return { tokens, counts };
 }
 
 // The layers painted, each under its key: an image, and where it goes.
