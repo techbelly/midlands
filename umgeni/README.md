@@ -4,11 +4,12 @@ A compiler for Nile, written in [Elm](https://elm-lang.org). From Nile
 source it writes JavaScript, WebAssembly, and WGSL passes for a GPU.
 
 What Nile *means* is not in the Elm. It is in [meaning/](meaning/), as about
-800 lines of equations in [mooi](../mooi/), and the compiler reads them. The equations leave open what a number is and what it is to emit one.
-Read with symbols, what they leave behind is the compiler's intermediate
-code. Read with numbers, they are an interpreter, and the compiler is tested
-against it. ([The site's meaning page](https://techbelly.github.io/midlands/meaning.html)
-shows the idea on four equations.)
+800 lines of equations in [mooi](../mooi/), and the compiler reads them. The
+equations leave open what a number is and what it is to emit one. Read with
+symbols, what they leave behind is the compiler's intermediate code. Read with
+numbers, they are an interpreter, and the compiler is tested against it. ([The
+site's meaning page](https://techbelly.github.io/midlands/meaning.html) shows
+the idea on four equations.)
 
 This is Nile with a few extensions: a running sum, a window of two
 neighbours, and grouping are *declared* in the source instead of written
