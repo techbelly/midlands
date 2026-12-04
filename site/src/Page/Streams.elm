@@ -213,36 +213,53 @@ order stream =
 -}
 tokens : Kind -> List Token -> Html msg
 tokens kind stream =
-    let
-        shown =
-            14
-
-        fields =
-            case kind of
-                Beziers ->
-                    [ "A.x", "A.y", "B.x", "B.y", "C.x", "C.y" ]
-
-                EdgeSamples ->
-                    [ "x", "y", "a", "h" ]
-
-                Spans ->
-                    [ "x", "y", "c", "l" ]
-    in
     Html.div [ HA.class "stream" ]
-        [ Html.table []
-            (Html.tr [] (List.map (\name -> Html.th [] [ Html.text name ]) fields)
-                :: List.map (\token -> Html.tr [] (List.map (\n -> Html.td [] [ Html.text (decimal 2 n) ]) token)) (List.take shown stream)
-            )
-        , Html.p []
-            [ Html.text
-                (String.fromInt (List.length stream)
-                    ++ " tokens"
-                    ++ (if List.length stream > shown then
-                            "; the first " ++ String.fromInt shown ++ " are shown."
-
-                        else
-                            "."
-                       )
-                )
-            ]
+        [ Html.table [] (heading (fields kind) :: List.map row (List.take shown stream))
+        , Html.p [] [ Html.text (howMany stream) ]
         ]
+
+
+{-| How many of a stream's tokens are shown as numbers.
+-}
+shown : Int
+shown =
+    14
+
+
+{-| What a token's numbers are called, in order.
+-}
+fields : Kind -> List String
+fields kind =
+    case kind of
+        Beziers ->
+            [ "A.x", "A.y", "B.x", "B.y", "C.x", "C.y" ]
+
+        EdgeSamples ->
+            [ "x", "y", "a", "h" ]
+
+        Spans ->
+            [ "x", "y", "c", "l" ]
+
+
+heading : List String -> Html msg
+heading names =
+    Html.tr [] (List.map (\name -> Html.th [] [ Html.text name ]) names)
+
+
+row : Token -> Html msg
+row token =
+    Html.tr [] (List.map (\number -> Html.td [] [ Html.text (decimal 2 number) ]) token)
+
+
+{-| How many tokens a stream has, and how many of them are shown.
+-}
+howMany : List Token -> String
+howMany stream =
+    String.fromInt (List.length stream)
+        ++ " tokens"
+        ++ (if List.length stream > shown then
+                "; the first " ++ String.fromInt shown ++ " are shown."
+
+            else
+                "."
+           )
