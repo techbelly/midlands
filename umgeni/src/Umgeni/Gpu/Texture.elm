@@ -23,6 +23,7 @@ paints them on the CPU.
 -}
 
 import Dict exposing (Dict)
+import Umgeni.CLike.Statements exposing (Slots)
 import Umgeni.Gpu.Wgsl as Wgsl
 import Umgeni.Ir as Ir exposing (FusedStage, Kernel, Module, Process(..), Run(..), ScalarExpr, Stage(..), Statement(..))
 import Umgeni.Lists exposing (lines)
@@ -76,10 +77,10 @@ paint name painting =
 
 
 paramWidth : Process -> Int
-paramWidth p =
-    case p of
-        KernelProcess k ->
-            k.paramWidth
+paramWidth aProcess =
+    case aProcess of
+        KernelProcess aKernel ->
+            aKernel.paramWidth
 
         PipelineProcess pipeline ->
             pipeline.paramWidth
@@ -110,10 +111,10 @@ type alias Step =
 
 
 process : Dict String Process -> Process -> List String -> Step
-process processes p params =
-    case p of
-        KernelProcess k ->
-            kernel k params
+process processes aProcess params =
+    case aProcess of
+        KernelProcess aKernel ->
+            kernel aKernel params
 
         PipelineProcess pipeline ->
             stages processes params pipeline.stages
@@ -123,13 +124,13 @@ process processes p params =
 
 
 run : Dict String Process -> List String -> Run -> Step
-run processes params r =
-    case r of
+run processes params aRun =
+    case aRun of
         Kernels list ->
             inTurn (List.map (fusedStage params) list)
 
-        Whole s ->
-            stage processes params s
+        Whole aStage ->
+            stage processes params aStage
 
 
 fusedStage : List String -> FusedStage -> Step
@@ -144,12 +145,12 @@ stages processes params list =
 
 
 stage : Dict String Process -> List String -> Stage -> Step
-stage processes params s painting =
+stage processes params aStage painting =
     let
         wholeStream kind =
             Err ("'" ++ kind ++ "' is a whole-stream stage")
     in
-    case s of
+    case aStage of
         Identity ->
             Ok painting
 
@@ -198,46 +199,84 @@ sideBySide first second painting =
 are names already in `paint`; what it emits gets names of its own.
 -}
 kernel : Kernel -> List String -> Step
-kernel k params painting =
-    if not (isMap k) then
-        Err ("'" ++ k.name ++ "' is not a map kernel (one output per input, no carried state)")
+kernel aKernel params painting =
+    if not (isMap aKernel) then
+        Err ("'" ++ aKernel.name ++ "' is not a map kernel (one output per input, no carried state)")
 
-    else if List.length painting.values /= k.inputWidth then
-        Err ("'" ++ k.name ++ "' expects " ++ String.fromInt k.inputWidth ++ " inputs, given " ++ String.fromInt (List.length painting.values))
+    else if List.length painting.values /= aKernel.inputWidth then
+        Err ("'" ++ aKernel.name ++ "' expects " ++ String.fromInt aKernel.inputWidth ++ " inputs, given " ++ String.fromInt (List.length painting.values))
 
     else
-        let
-            own name =
-                "s" ++ String.fromInt painting.kernels ++ "_" ++ name
+        Ok (withKernel aKernel params painting)
 
-            numbered name i =
-                own (name ++ String.fromInt i)
 
-            out indent i value =
-                indent ++ "let " ++ numbered "out" i ++ " = " ++ value ++ ";"
+{-| The painting with a map kernel added to the row. The new lines are the
+kernel's state, its name and its body, and the values are the names its
+`>>` binds.
 
-            slots =
-                { param = Wgsl.nth params
-                , state = numbered "state"
-                , input = Wgsl.nth painting.values
-                , local = \name -> own (Wgsl.local name)
-                , emit = \indent values -> String.join "\n" (List.indexedMap (out indent) values)
-                , feed = \_ _ -> ""
-                , tailFeed = \_ _ -> ""
-                }
-        in
-        Ok
-            { kernels = painting.kernels + 1
-            , lines =
-                List.concat
-                    [ painting.lines
-                    , List.indexedMap (\i initial -> "  let " ++ slots.state i ++ " = " ++ Wgsl.expression slots initial ++ ";") k.stateInit
-                    , [ "  // " ++ k.name
-                      , Wgsl.statements slots "  " k.body
-                      ]
-                    ]
-            , values = List.map (numbered "out") (List.range 0 (k.outputWidth - 1))
-            }
+      let s3_state0 = ((1.0 - 1.0) / 1.0);
+      // ColorSpan
+      …the body, ending
+      let s3_out0 = …;
+
+-}
+withKernel : Kernel -> List String -> Painting -> Painting
+withKernel aKernel params painting =
+    let
+        number =
+            painting.kernels
+
+        slots =
+            kernelSlots number params painting.values
+
+        stateLet i initial =
+            "  let " ++ slots.state i ++ " = " ++ Wgsl.expression slots initial ++ ";"
+    in
+    { kernels = number + 1
+    , lines =
+        List.concat
+            [ painting.lines
+            , List.indexedMap stateLet aKernel.stateInit
+            , [ "  // " ++ aKernel.name
+              , Wgsl.statements slots "  " aKernel.body
+              ]
+            ]
+    , values = List.map (emitted number) (List.range 0 (aKernel.outputWidth - 1))
+    }
+
+
+{-| How the slots of the kernel of that number are spelled in `paint`. Its
+parameters and its token are read by the names they have there. Its state,
+its locals and what it emits carry its number. A map kernel feeds nothing.
+-}
+kernelSlots : Int -> List String -> List String -> Slots
+kernelSlots number params token =
+    let
+        emittedLet indent i value =
+            indent ++ "let " ++ emitted number i ++ " = " ++ value ++ ";"
+    in
+    { param = Wgsl.nth params
+    , state = \i -> own number ("state" ++ String.fromInt i)
+    , input = Wgsl.nth token
+    , local = \name -> own number (Wgsl.local name)
+    , emit = \indent values -> String.join "\n" (List.indexedMap (emittedLet indent) values)
+    , feed = \_ _ -> ""
+    , tailFeed = \_ _ -> ""
+    }
+
+
+{-| A name that belongs to the kernel of that number: `s3_vx`.
+-}
+own : Int -> String -> String
+own number name =
+    "s" ++ String.fromInt number ++ "_" ++ name
+
+
+{-| The name of what a kernel emits in a slot: `s3_out0`.
+-}
+emitted : Int -> Int -> String
+emitted number slot =
+    own number ("out" ++ String.fromInt slot)
 
 
 {-| A kernel that gives one token for each it takes, by itself: nothing
@@ -245,7 +284,7 @@ before the first token or after the last, nothing fed back, nothing kept,
 and exactly one `>>`, which is the last thing it does.
 -}
 isMap : Kernel -> Bool
-isMap k =
+isMap aKernel =
     let
         isEmit statement =
             case statement of
@@ -272,10 +311,10 @@ isMap k =
                 _ ->
                     False
     in
-    case List.reverse k.body of
+    case List.reverse aKernel.body of
         last :: before ->
-            List.isEmpty k.prologue
-                && List.isEmpty k.flush
+            List.isEmpty aKernel.prologue
+                && List.isEmpty aKernel.flush
                 && isEmit last
                 && not (List.any (\statement -> isEmit statement || keepsOrFeeds statement) (Ir.allStatements before))
 
