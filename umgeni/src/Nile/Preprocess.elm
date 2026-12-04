@@ -69,6 +69,9 @@ type alias Logical =
     }
 
 
+{-| A line of the source without its comment or the spaces at its end, and
+its number.
+-}
 type alias Physical =
     { number : Int
     , text : String
@@ -88,47 +91,61 @@ type alias Joining =
 logicalLines : String -> Result String (List Logical)
 logicalLines source =
     String.split "\n" source
-        |> List.indexedMap (\index text -> { number = index + 1, text = text })
+        |> List.indexedMap (\index text -> { number = index + 1, text = trimRight (uncommented text) })
         |> foldOrStop join { current = Nothing, depth = 0, done = [] }
         |> Result.andThen joined
 
 
+{-| The lines read so far, once one more physical line is read. A blank
+line between logical lines is passed over.
+-}
 join : Physical -> Joining -> Result String Joining
 join physical joining =
     let
-        raw =
-            trimRight (uncommented physical.text)
-
-        text =
-            trimLeft raw
+        depth =
+            joining.depth + opened physical.text
     in
-    if raw == "" && joining.current == Nothing then
+    if physical.text == "" && joining.current == Nothing then
         Ok joining
 
-    else if String.any isMark raw then
+    else if String.any isMark physical.text then
         Err (atLine physical.number "source contains reserved control characters")
 
+    else if depth < 0 then
+        Err (atLine physical.number "unbalanced brackets")
+
     else
-        let
-            current =
-                case joining.current of
-                    Nothing ->
-                        { indent = String.length raw - String.length text, text = text, line = physical.number }
+        Ok (withLine (extended physical joining.current) depth joining)
 
-                    Just unfinished ->
-                        { unfinished | text = unfinished.text ++ " " ++ text }
 
-            depth =
-                joining.depth + opened text
-        in
-        if depth < 0 then
-            Err (atLine physical.number "unbalanced brackets")
+{-| The line being joined, with a physical line on its end. If none is
+being joined the physical line starts one, indented as it is.
+-}
+extended : Physical -> Maybe Logical -> Logical
+extended physical current =
+    let
+        text =
+            trimLeft physical.text
+    in
+    case current of
+        Nothing ->
+            { indent = String.length physical.text - String.length text, text = text, line = physical.number }
 
-        else if depth > 0 || String.endsWith "→" current.text then
-            Ok { joining | current = Just current, depth = depth }
+        Just unfinished ->
+            { unfinished | text = unfinished.text ++ " " ++ text }
 
-        else
-            Ok { current = Nothing, depth = depth, done = current :: joining.done }
+
+{-| The lines read so far, given the line being joined as it is now and how
+many brackets are open in it. That line is whole unless a bracket is open
+or it ends with →.
+-}
+withLine : Logical -> Int -> Joining -> Joining
+withLine line depth joining =
+    if depth > 0 || String.endsWith "→" line.text then
+        { joining | current = Just line, depth = depth }
+
+    else
+        { current = Nothing, depth = depth, done = line :: joining.done }
 
 
 joined : Joining -> Result String (List Logical)
