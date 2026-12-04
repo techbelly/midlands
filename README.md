@@ -55,7 +55,8 @@ IR: kernels of scalar statements, pipelines of kernels
 ```
 
 The same equations read with numbers are an interpreter
-(`Umgeni/Concrete.elm`), which is what the compiler is tested against.
+(`umgeni/src/Umgeni/Concrete.elm`), which is what the compiler is tested
+against. (The three back ends are under `umgeni/src/` too.)
 [umgeni/README.md](umgeni/README.md) goes through it module by module.
 
 ## Running it

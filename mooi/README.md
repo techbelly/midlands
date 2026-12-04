@@ -108,7 +108,8 @@ scaled (by : Number) : Sum → Number
 ```
 
 `by` is the first argument of `scaled`, and every equation under the
-heading can use it without saying it.
+heading can use it without saying it. An arrow in a heading may be typed
+`->`.
 
 ### Patterns
 
@@ -146,7 +147,9 @@ There is no space between a node's name and its `{`.
 
 Loosest first, the operators bind in the order `;`, `|>`, `??`, `||`, `&&`,
 the comparisons, `++`, `+ -`, `* /`, with a function's application tighter
-than all of them. A comparison does not chain.
+than all of them. A comparison does not chain. A `let … in` and a `\x ->`
+reach as far as they can, past a `;` to the end of the expression they are
+in.
 
 ### The language on the page
 
@@ -213,7 +216,7 @@ A host gives a program more functions, by name. The ones every program has:
 
 | | |
 |---|---|
-| `map filter find all any foldl foldr` | over a list, with a function first |
+| `map filter find all any foldl foldr` | over a list, with a function first. `foldl f start [a, b]` is `f (f start a) b`, and `foldr f start [a, b]` is `f a (f b start)` |
 | `mapi eachi` | the same, the function given each item and its place |
 | `each` | a function done to every item, for what it does |
 | `zip zipWith concat concatMap reverse` | |

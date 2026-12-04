@@ -18,6 +18,7 @@ export const hasElm = spawnSync('elm', ['--version']).status === 0;
 // and says so here, so that no two of them write the file at once.
 export function build() {
   if (process.env.UMGENI_BUILT) return;
+  if (!hasElm) throw new Error('the compiler is written in Elm, and `elm` is not installed (Elm 0.19.1: npm install --global elm)');
   execFileSync('elm', ['make', 'src/Main.elm', '--optimize', '--output=build/umgeni.js'], { cwd: here, stdio: 'pipe' });
   process.env.UMGENI_BUILT = '1';
 }

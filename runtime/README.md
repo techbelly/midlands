@@ -14,14 +14,18 @@ the notebook's pages.
   that need a whole stream: sorts, groups, reductions, reverse, and the two
   that duplicate. [memo.ts](cpu/memo.ts) keeps work between runs.
   [wasm-instance.ts](cpu/wasm-instance.ts) drives a WebAssembly module.
-  [api.ts](cpu/api.ts) is the library as a host sees it.
+  [api.ts](cpu/api.ts) is the library as a host sees it, and
+  [runtime.ts](cpu/runtime.ts) is all of these under one name.
 - [gpu/](gpu/): running a plan the compiler lowered. [plan.ts](gpu/plan.ts)
   is a plan's shape; [execute.ts](gpu/execute.ts) makes its buffers and
   dispatches its passes; [present.ts](gpu/present.ts) draws many paths to a
   canvas in one submission; [readback.ts](gpu/readback.ts) reads a result
-  back.
+  back; [device.ts](gpu/device.ts) asks the browser for a GPU.
 - [ir.ts](ir.ts): the compiler's intermediate code as a host is given it, as
   types.
+- [equations/](equations/): the equations that say what Nile means, as
+  texts for `compile.ts` to hand the compiler, in Node and in a bundle for
+  a browser.
 
 ## Using a compiled library
 
