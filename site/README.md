@@ -28,12 +28,12 @@ npm run site:serve    # from the root: build into site/dist and serve it
   (`tools/picture-font.py`). `tiger.png` is drawn by
   `npx tsx tools/tiger-png.ts`.
 
-The picture page is the largest. Its picture is [picture.svg](picture.svg),
-which [src/Picture/](src/Picture/) reads into shapes and plans the painting
-of; [nile/picture.nl](nile/picture.nl) is the little Nile of its own it
-adds to gezira and roda; and [flow.js](flow.js) takes a shape's stream
-through the Nile processes the plan names. [test/](test/) runs that plan
-for the whole picture without a browser. The page reads a small part of
+The picture page is the largest. [src/Picture/](src/Picture/) reads
+[picture.svg](picture.svg) into shapes and says how each is painted.
+[nile/picture.nl](nile/picture.nl) is the page's own Nile, three short
+definitions. [flow.js](flow.js) takes a shape's stream through the Nile
+processes it is to go through. [test/](test/) does that for the whole
+picture without a browser. The page reads a small part of
 SVG, which `src/Picture/Scene.elm` sets out; a picture that keeps to it
 can take this one's place.
 

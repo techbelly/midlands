@@ -11,8 +11,8 @@ or a gradient in the drawing's own units; nothing is grouped or transformed.
 -}
 
 import Dict exposing (Dict)
-import Figure.Xml as Xml
 import Picture.Path as Path exposing (Command)
+import Picture.Xml as Xml
 
 
 type alias Scene =
@@ -137,14 +137,69 @@ scene root =
                 )
                 (each gradient definitions)
                 (each shape drawn)
+                |> Result.andThen paintsDefined
 
         _ ->
             Err "the drawing does not say its size (a viewBox of four numbers)"
 
 
 each : (a -> Result String b) -> List a -> Result String (List b)
-each read_ items =
-    List.foldr (\item rest -> Result.map2 (::) (read_ item) rest) (Ok []) items
+each readOne items =
+    List.foldr (\item rest -> Result.map2 (::) (readOne item) rest) (Ok []) items
+
+
+{-| A shape painted with a gradient the file does not define is a mistake
+in the file.
+-}
+paintsDefined : Scene -> Result String Scene
+paintsDefined picture =
+    let
+        graded with =
+            case with of
+                Graded name ->
+                    Just name
+
+                Flat _ ->
+                    Nothing
+
+        undefinedIn drawn =
+            List.filterMap identity [ drawn.fill, Maybe.map .paint drawn.stroke ]
+                |> List.filterMap graded
+                |> List.filter (\name -> not (Dict.member name picture.gradients))
+                |> List.map (\name -> drawn.name ++ " is painted with a gradient the file does not have, '" ++ name ++ "'")
+    in
+    case List.concatMap undefinedIn picture.shapes of
+        why :: _ ->
+            Err why
+
+        [] ->
+            Ok picture
+
+
+{-| The attributes this page reads as numbers must be plain numbers: not
+`26px`, not `50%`.
+-}
+plainNumbers : Xml.Node -> Result String ()
+plainNumbers node =
+    let
+        notANumber name =
+            case Xml.attribute name node of
+                Just written ->
+                    if String.toFloat written == Nothing then
+                        Just ("this page reads plain numbers, not " ++ name ++ "=\"" ++ written ++ "\"")
+
+                    else
+                        Nothing
+
+                Nothing ->
+                    Nothing
+    in
+    case List.filterMap notANumber [ "x", "y", "cx", "cy", "r", "rx", "ry", "x1", "y1", "x2", "y2", "width", "height", "font-size", "stroke-width", "fill-opacity", "stroke-opacity", "offset", "stop-opacity" ] of
+        why :: _ ->
+            Err why
+
+        [] ->
+            Ok ()
 
 
 
@@ -153,11 +208,36 @@ each read_ items =
 
 shape : ( String, Xml.Node ) -> Result String Shape
 shape ( kind, node ) =
-    Result.map3
-        (\drawn fill stroke -> { name = titleOf kind node, outline = drawn, fill = fill, stroke = stroke, written = node })
-        (outline kind node)
-        (paint "fill" (Just "#000000") node)
-        (edge node)
+    plainNumbers node
+        |> Result.andThen
+            (\_ ->
+                Result.map3
+                    (\drawn fill stroke -> { name = titleOf kind node, outline = drawn, fill = fill, stroke = stroke, written = node })
+                    (outline kind node)
+                    (paint "fill" (Just "#000000") node)
+                    (edge node)
+            )
+        |> Result.andThen strokeable
+
+
+{-| A line along an edge is drawn a stretch at a time, so each stretch of
+its path must say where it starts. Text has no line round it here.
+-}
+strokeable : Shape -> Result String Shape
+strokeable drawn =
+    case ( drawn.outline, drawn.stroke ) of
+        ( Text _, Just _ ) ->
+            Err (drawn.name ++ ": this page does not draw a line round text")
+
+        ( Path commands, Just _ ) ->
+            if Path.startsWhereToldTo commands then
+                Ok drawn
+
+            else
+                Err (drawn.name ++ ": a path with a line along it must start each of its stretches with M")
+
+        _ ->
+            Ok drawn
 
 
 {-| What an element's `<title>` says it is, if it has one.
@@ -232,8 +312,9 @@ edge node =
         |> Result.map (Maybe.map (\with -> { paint = with, width = width, join = join, cap = cap }))
 
 
-{-| What a shape's inside or its edge is painted with: `fill` or `stroke`,
-with `fill-opacity` or `stroke-opacity` if the file gives one.
+{-| What a shape's inside or its edge is painted with: `fill` or `stroke`.
+A colour is as strong as `fill-opacity` or `stroke-opacity` says, if the
+file gives one; a gradient's stops say how strong it is themselves.
 -}
 paint : String -> Maybe String -> Xml.Node -> Result String (Maybe Paint)
 paint part unsaid node =
@@ -267,15 +348,19 @@ color alpha written =
         part high low =
             toFloat (16 * hex high + hex low) / 255
     in
-    case ( String.startsWith "#" written, digits ) of
-        ( True, [ r1, r2, g1, g2, b1, b2 ] ) ->
-            Ok { alpha = alpha, red = part r1 r2, green = part g1 g2, blue = part b1 b2 }
+    if not (List.all Char.isHexDigit digits) then
+        Err ("this page reads colours written #rrggbb, not " ++ written)
 
-        ( True, [ r, g, b ] ) ->
-            Ok { alpha = alpha, red = part r r, green = part g g, blue = part b b }
+    else
+        case ( String.startsWith "#" written, digits ) of
+            ( True, [ r1, r2, g1, g2, b1, b2 ] ) ->
+                Ok { alpha = alpha, red = part r1 r2, green = part g1 g2, blue = part b1 b2 }
 
-        _ ->
-            Err ("this page reads colours written #rrggbb, not " ++ written)
+            ( True, [ r, g, b ] ) ->
+                Ok { alpha = alpha, red = part r r, green = part g g, blue = part b b }
+
+            _ ->
+                Err ("this page reads colours written #rrggbb, not " ++ written)
 
 
 hex : Char -> Int
@@ -306,14 +391,22 @@ gradient ( kind, node ) =
 
         called =
             Xml.attribute "id" node |> Maybe.withDefault ""
+
+        stops =
+            List.filter (\( inside, _ ) -> inside == "stop") (Xml.elements node)
     in
-    if Xml.attribute "gradientUnits" node /= Just "userSpaceOnUse" then
+    if String.filter Char.isAlphaNum called == "" then
+        Err "a gradient needs a name (an id) with a letter or a digit in it"
+
+    else if Xml.attribute "gradientUnits" node /= Just "userSpaceOnUse" then
         Err ("the gradient '" ++ called ++ "' must be in the drawing's own units (gradientUnits=\"userSpaceOnUse\")")
 
+    else if List.isEmpty stops then
+        Err ("the gradient '" ++ called ++ "' has no stops")
+
     else
-        Result.map2 (\along stops -> ( called, { reach = along, stops = stops } ))
-            reach
-            (each stop (List.filter (\( inside, _ ) -> inside == "stop") (Xml.elements node)))
+        plainNumbers node
+            |> Result.andThen (\_ -> Result.map2 (\along colours -> ( called, { reach = along, stops = colours } )) reach (each stop stops))
 
 
 stop : ( String, Xml.Node ) -> Result String ( Float, Color )
@@ -322,5 +415,6 @@ stop ( _, node ) =
         number name unsaid =
             Xml.attribute name node |> Maybe.andThen String.toFloat |> Maybe.withDefault unsaid
     in
-    color (number "stop-opacity" 1) (Xml.attribute "stop-color" node |> Maybe.withDefault "#000000")
+    plainNumbers node
+        |> Result.andThen (\_ -> color (number "stop-opacity" 1) (Xml.attribute "stop-color" node |> Maybe.withDefault "#000000"))
         |> Result.map (Tuple.pair (number "offset" 0))

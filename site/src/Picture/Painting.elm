@@ -1,50 +1,90 @@
-module Picture.Painting exposing (Glyph, Painting, Stage, View, encode, gradientsInNile, of_, reads, textureInNile)
+module Picture.Painting exposing (Ends(..), Extent, Font, Glyph, Painting, Stage(..), Token, Tokens(..), encode, gives, noFont, noun, paintings, reads, stages, written)
 
 {-| How each shape of a picture is painted: the stream it starts as, and
-the Nile processes that stream goes through, by name, to come out as
-pixels with their colours.
-
-A gradient has no process of its own to go through until the page writes
-one. `gradientsInNile` is that: a texture in Nile for each gradient the
-file has, to be compiled with gezira.
-
+the stages that stream goes through to come out as pixels with their
+colours. Every stage is a Nile process, gezira's or roda's or one of the
+few this page adds, and is run by name.
 -}
 
-import Dict
-import Figure.Number exposing (decimal)
 import Json.Encode as E
 import Picture.Path as Path
-import Picture.Scene exposing (Cap(..), Color, Gradient, Join(..), Outline(..), Paint(..), Reach(..), Scene, Shape, Stroke, Words)
+import Picture.Scene exposing (Cap(..), Color, Join(..), Outline(..), Paint(..), Shape, Stroke, Words)
+import Picture.Texture as Texture
 
 
-{-| The picture's size in pixels, and how many pixels one of the drawing's
-units is.
+{-| The picture in pixels, and how many pixels one of the drawing's units is.
 -}
-type alias View =
+type alias Extent =
     { width : Int
     , height : Int
-    , scale : Float
+    , perUnit : Float
     }
 
 
-{-| One painting of a shape: its inside, or the line along its edge.
-The stream's parts each go through the `each` stages by themselves, and
-then all together through the `then` stages.
+type alias Token =
+    List Float
+
+
+{-| One painting of a shape: its inside, the line along its edge, or its
+letters. The stream starts in parts, each of which goes through the `each`
+stages by itself, and then they go through the `together` stages as one.
+(Only a line has stages of its own for each part: gezira's stroker caps a
+line where its stream ends, so each stretch of the line is a stream.)
 -}
 type alias Painting =
-    { what : String -- "its inside", "its edge"
-    , starts : String -- what the stream's tokens are to begin with
-    , parts : List (List (List Float))
+    { what : String
+    , starts : Tokens
+    , parts : List (List Token)
     , each : List Stage
-    , then_ : List Stage
+    , together : List Stage
     }
 
 
-type alias Stage =
-    { process : String -- the Nile process, by name
-    , params : E.Value
-    , written : String -- as Nile would write the stage in a pipeline
-    , gives : String -- what its tokens are
+{-| A painting's stages in the order its stream meets them.
+-}
+stages : Painting -> List Stage
+stages painting =
+    painting.each ++ painting.together
+
+
+type Stage
+    = ShapeCubics Ends
+    | TransformCubics
+    | FlattenCubics
+    | StrokeBezierPath { width : Float, join : Float, cap : Float }
+    | TransformBeziers
+    | ClipBeziers
+    | DecomposeBeziers
+    | SpansInRows
+    | PaintSpans Color
+    | ApplyTexture String -- the texture this page wrote for the gradient of this name
+
+
+{-| Whether a path's stretches are closed before they become cubics: they
+are for a shape's inside, and are left as drawn for a line.
+-}
+type Ends
+    = Closed
+    | AsDrawn
+
+
+{-| What a stream's tokens are.
+-}
+type Tokens
+    = PathCommands
+    | Cubics
+    | Beziers
+    | EdgeSamples
+    | Spans
+    | Pixels
+
+
+{-| A font's letters for a line of text: how far down the baseline is from
+the top of the line, in ems, and each letter's outline.
+-}
+type alias Font =
+    { ascent : Float
+    , glyphs : List Glyph
     }
 
 
@@ -53,74 +93,43 @@ from the top of the line, and how far the pen moves on.
 -}
 type alias Glyph =
     { advance : Float
-    , beziers : List (List Float)
+    , beziers : List Token
     }
 
 
-{-| The Nile definitions a reader would want beside a stage, by name: its
-own, and where that is only a join of others, theirs.
+{-| What text is painted with until its font has been read: nothing.
 -}
-reads : Stage -> List String
-reads stage =
-    case stage.process of
-        "ShapeCubics" ->
-            [ "ShapeCubics", "PathCubics" ]
-
-        "SpansInRows" ->
-            [ "CombineEdgeSamples" ]
-
-        "PaintSpans" ->
-            [ "PaintSpans", "ExpandSpans", "ColorPoints" ]
-
-        process ->
-            if stage.gives == "pixels" then
-                -- a texture this page wrote: PaintSky is ApplyTexture (Sky (V))
-                [ String.dropLeft 5 process, "ApplyTexture", "ExpandSpans" ]
-
-            else
-                [ process ]
-
-
-encode : Painting -> E.Value
-encode painting =
-    let
-        stage one =
-            E.object [ ( "process", E.string one.process ), ( "params", one.params ) ]
-    in
-    E.object
-        [ ( "parts", E.list (E.list (E.list E.float)) painting.parts )
-        , ( "each", E.list stage painting.each )
-        , ( "then", E.list stage painting.then_ )
-        ]
+noFont : Font
+noFont =
+    { ascent = 0, glyphs = [] }
 
 
 
 -- A SHAPE'S PAINTINGS
 
 
-{-| A shape's inside is painted first and its edge over it. Text needs its
-letters' outlines, which the page has to ask for.
+{-| A shape's inside is painted first and its edge over it.
 -}
-of_ : View -> { ascent : Float, glyphs : List Glyph } -> Shape -> List Painting
-of_ view font shape =
+paintings : Extent -> Font -> Shape -> List Painting
+paintings extent font shape =
     case shape.outline of
         Path commands ->
             List.filterMap identity
-                [ Maybe.map (inside view commands) shape.fill
-                , Maybe.map (edge view commands) shape.stroke
+                [ Maybe.map (inside commands) shape.fill
+                , Maybe.map (edge extent commands) shape.stroke
                 ]
 
         Text words ->
-            List.filterMap identity [ Maybe.map (letters view font words) shape.fill ]
+            List.filterMap identity [ Maybe.map (letters font words) shape.fill ]
 
 
-inside : View -> List Path.Command -> Paint -> Painting
-inside view commands paint =
+inside : List Path.Command -> Paint -> Painting
+inside commands paint =
     { what = "its inside"
-    , starts = "path commands"
+    , starts = PathCommands
     , parts = [ List.map Path.token commands ]
     , each = []
-    , then_ = [ cubics 1, transformCubics view, flattenCubics ] ++ filled view paint
+    , together = [ ShapeCubics Closed, TransformCubics, FlattenCubics ] ++ filled paint
     }
 
 
@@ -128,12 +137,9 @@ inside view commands paint =
 stroker takes a join as a mitre's limit, or less than 0 for round, and a
 cap as how far past the end to go in half widths, or less than 0 for round.
 -}
-edge : View -> List Path.Command -> Stroke -> Painting
-edge view commands stroke =
+edge : Extent -> List Path.Command -> Stroke -> Painting
+edge extent commands stroke =
     let
-        width =
-            stroke.width * view.scale
-
         join =
             case stroke.join of
                 RoundJoin ->
@@ -154,50 +160,45 @@ edge view commands stroke =
                     1
     in
     { what = "its edge"
-    , starts = "path commands"
-    , parts = List.map (List.map Path.token) (Path.subpaths commands)
+    , starts = PathCommands
+    , parts = List.map (List.map Path.token) (Path.stretches commands)
     , each =
-        [ cubics 0
-        , transformCubics view
-        , flattenCubics
-        , { process = "StrokeBezierPath"
-          , params = E.object [ ( "w", E.float width ), ( "l", E.float join ), ( "c", E.float cap ) ]
-          , written = "StrokeBezierPath (" ++ decimal 1 width ++ ", " ++ decimal 0 join ++ ", " ++ decimal 0 cap ++ ")"
-          , gives = "Béziers"
-          }
+        [ ShapeCubics AsDrawn
+        , TransformCubics
+        , FlattenCubics
+        , StrokeBezierPath { width = stroke.width * extent.perUnit, join = join, cap = cap }
         ]
-    , then_ = filled view stroke.paint
+    , together = filled stroke.paint
     }
 
 
 {-| Text is its letters' outlines, each put at its place on the line. A
-font's outlines are quadratic Béziers, which is what gezira draws, so they
-need no flattening.
+font's outlines are quadratic Béziers, which are what gezira draws, so
+there is nothing to flatten.
 -}
-letters : View -> { ascent : Float, glyphs : List Glyph } -> Words -> Paint -> Painting
-letters view font words paint =
+letters : Font -> Words -> Paint -> Painting
+letters font words paint =
     let
         placed glyph ( pen, sofar ) =
             ( pen + glyph.advance, sofar ++ List.map (at pen) glyph.beziers )
 
+        -- a Bézier's numbers are x and y by turns
         at pen bezier =
             List.indexedMap
-                (\i ordinate ->
-                    if modBy 2 i == 0 then
-                        words.at.x + words.size * (pen + ordinate)
+                (\place em ->
+                    if modBy 2 place == 0 then
+                        words.at.x + words.size * (pen + em)
 
                     else
-                        words.at.y + words.size * (ordinate - font.ascent)
+                        words.at.y + words.size * (em - font.ascent)
                 )
                 bezier
     in
     { what = "its letters"
-    , starts = "Béziers"
+    , starts = Beziers
     , parts = [ Tuple.second (List.foldl placed ( 0, [] ) font.glyphs) ]
     , each = []
-    , then_ =
-        { process = "TransformBeziers", params = E.object [ ( "M", matrix view ) ], written = "TransformBeziers (V)", gives = "Béziers" }
-            :: filled view paint
+    , together = TransformBeziers :: filled paint
     }
 
 
@@ -205,189 +206,204 @@ letters view font words paint =
 pixel, sorted into rows and added up along each row, and each pixel
 coloured. The middle two are gezira's Rasterize, in two steps.
 -}
-filled : View -> Paint -> List Stage
-filled view paint =
-    [ { process = "ClipBeziers"
-      , params = E.object [ ( "min", E.list E.float [ 0, 0 ] ), ( "max", E.list E.float [ toFloat view.width, toFloat view.height ] ) ]
-      , written = "ClipBeziers (min, max)"
-      , gives = "Béziers"
-      }
-    , { process = "DecomposeBeziers", params = E.list E.float [], written = "DecomposeBeziers", gives = "edge samples" }
-    , { process = "SpansInRows", params = E.list E.float [], written = "SortBy (@x) → SortBy (@y) → CombineEdgeSamples", gives = "spans" }
-    , coloured view paint
+filled : Paint -> List Stage
+filled paint =
+    [ ClipBeziers
+    , DecomposeBeziers
+    , SpansInRows
+    , case paint of
+        Flat color ->
+            PaintSpans color
+
+        Graded name ->
+            ApplyTexture name
     ]
 
 
-coloured : View -> Paint -> Stage
-coloured view paint =
-    case paint of
-        Flat color ->
-            { process = "PaintSpans"
-            , params = E.object [ ( "C", E.list E.float [ color.alpha, color.red, color.green, color.blue ] ) ]
-            , written = "PaintSpans (" ++ colorInNile color ++ ")"
-            , gives = "pixels"
-            }
 
-        Graded name ->
-            { process = "Paint" ++ processName name
-            , params = E.object [ ( "V", matrix view ) ]
-            , written = "ApplyTexture (" ++ processName name ++ " (V))"
-            , gives = "pixels"
-            }
+-- A STAGE, EACH WAY IT IS WANTED
 
 
-cubics : Float -> Stage
-cubics closeAll =
-    { process = "ShapeCubics"
-    , params = E.object [ ( "closeAll", E.float closeAll ) ]
-    , written = "ShapeCubics (" ++ decimal 0 closeAll ++ ")"
-    , gives = "cubics"
-    }
-
-
-transformCubics : View -> Stage
-transformCubics view =
-    { process = "TransformCubics", params = E.object [ ( "M", matrix view ) ], written = "TransformCubics (V)", gives = "cubics" }
-
-
-flattenCubics : Stage
-flattenCubics =
-    { process = "FlattenCubics", params = E.list E.float [], written = "FlattenCubics", gives = "Béziers" }
-
-
-{-| The view as gezira's Matrix: the drawing's units to pixels.
+{-| A stage as Nile would write it in a pipeline. V is the view: the map
+from the drawing's units to pixels.
 -}
-matrix : View -> E.Value
-matrix view =
-    E.list E.float [ view.scale, 0, 0, view.scale, 0, 0 ]
+written : Stage -> String
+written stage =
+    case stage of
+        ShapeCubics Closed ->
+            "ShapeCubics (1)"
+
+        ShapeCubics AsDrawn ->
+            "ShapeCubics (0)"
+
+        TransformCubics ->
+            "TransformCubics (V)"
+
+        FlattenCubics ->
+            "FlattenCubics"
+
+        StrokeBezierPath line ->
+            "StrokeBezierPath (" ++ String.join ", " (List.map Texture.real [ line.width, line.join, line.cap ]) ++ ")"
+
+        TransformBeziers ->
+            "TransformBeziers (V)"
+
+        ClipBeziers ->
+            "ClipBeziers (min, max)"
+
+        DecomposeBeziers ->
+            "DecomposeBeziers"
+
+        SpansInRows ->
+            "SortBy (@x) → SortBy (@y) → CombineEdgeSamples"
+
+        PaintSpans color ->
+            "PaintSpans (" ++ Texture.color color ++ ")"
+
+        ApplyTexture name ->
+            "ApplyTexture (" ++ Texture.named name ++ " (V))"
 
 
-
--- GRADIENTS, WRITTEN IN NILE
-
-
-{-| A texture for each of the file's gradients, and the pipeline that
-paints spans with it.
+{-| What comes out of a stage.
 -}
-gradientsInNile : Scene -> String
-gradientsInNile scene =
-    Dict.toList scene.gradients
-        |> List.map (\( name, gradient ) -> textureInNile name gradient ++ "\n\n" ++ paintInNile name)
-        |> String.join "\n\n"
+gives : Stage -> Tokens
+gives stage =
+    case stage of
+        ShapeCubics _ ->
+            Cubics
+
+        TransformCubics ->
+            Cubics
+
+        FlattenCubics ->
+            Beziers
+
+        StrokeBezierPath _ ->
+            Beziers
+
+        TransformBeziers ->
+            Beziers
+
+        ClipBeziers ->
+            Beziers
+
+        DecomposeBeziers ->
+            EdgeSamples
+
+        SpansInRows ->
+            Spans
+
+        PaintSpans _ ->
+            Pixels
+
+        ApplyTexture _ ->
+            Pixels
 
 
-{-| A gradient as gezira has them: how far along a pixel is, from 0 to 1,
-and then the colour at that far along, each stretch between two stops a
-ColorSpan. The pixel is taken back to the drawing's units first (⁻¹ V),
-since that is where the file says the gradient lies.
+noun : Tokens -> String
+noun tokens =
+    case tokens of
+        PathCommands ->
+            "path commands"
+
+        Cubics ->
+            "cubics"
+
+        Beziers ->
+            "Béziers"
+
+        EdgeSamples ->
+            "edge samples"
+
+        Spans ->
+            "spans"
+
+        Pixels ->
+            "pixels"
+
+
+{-| The Nile definitions a reader would want beside a stage, by name: its
+own, and where that is only other processes joined, theirs.
 -}
-textureInNile : String -> Gradient -> String
-textureInNile name gradient =
+reads : Stage -> List String
+reads stage =
+    case stage of
+        ShapeCubics _ ->
+            [ "ShapeCubics", "PathCubics" ]
+
+        TransformCubics ->
+            [ "TransformCubics" ]
+
+        FlattenCubics ->
+            [ "FlattenCubics" ]
+
+        StrokeBezierPath _ ->
+            [ "StrokeBezierPath" ]
+
+        TransformBeziers ->
+            [ "TransformBeziers" ]
+
+        ClipBeziers ->
+            [ "ClipBeziers" ]
+
+        DecomposeBeziers ->
+            [ "DecomposeBeziers" ]
+
+        SpansInRows ->
+            [ "CombineEdgeSamples" ]
+
+        PaintSpans _ ->
+            [ "PaintSpans", "ExpandSpans", "ColorPoints" ]
+
+        ApplyTexture name ->
+            [ Texture.named name, "ApplyTexture", "ExpandSpans" ]
+
+
+{-| A stage as the host is asked to run it: the process's name, and its
+parameters by theirs.
+-}
+encode : Extent -> Stage -> E.Value
+encode extent stage =
     let
-        along =
-            case gradient.reach of
-                Along from to ->
-                    "LinearGradient (" ++ pointInNile from ++ ", " ++ pointInNile to ++ ")"
+        ask process params =
+            E.object [ ( "process", E.string process ), ( "params", E.object params ) ]
 
-                Around centre radius ->
-                    "RadialGradient (" ++ pointInNile centre ++ ", " ++ real radius ++ ")"
+        view =
+            E.list E.float [ extent.perUnit, 0, 0, extent.perUnit, 0, 0 ]
+
+        point x y =
+            E.list E.float [ x, y ]
     in
-    String.join "\n"
-        [ processName name ++ " (V : Matrix) : Texture"
-        , "    ⇒ TransformPoints (⁻¹ V) → " ++ along ++ " → PadGradient →"
-        , "      ApplyColorSpans (" ++ String.join " →\n                       " (stretches gradient.stops) ++ ")"
-        ]
+    case stage of
+        ShapeCubics Closed ->
+            ask "ShapeCubics" [ ( "closeAll", E.float 1 ) ]
 
+        ShapeCubics AsDrawn ->
+            ask "ShapeCubics" [ ( "closeAll", E.float 0 ) ]
 
-paintInNile : String -> String
-paintInNile name =
-    String.join "\n"
-        [ "Paint" ++ processName name ++ " (V : Matrix) : CoverageSpan >> (Color, CoveragePoint)"
-        , "    ⇒ ApplyTexture (" ++ processName name ++ " (V))"
-        ]
+        TransformCubics ->
+            ask "TransformCubics" [ ( "M", view ) ]
 
+        FlattenCubics ->
+            ask "FlattenCubics" []
 
-{-| A ColorSpan for each two stops next to each other, as long as they are
-apart. Before the first stop and after the last the colour stays as it is,
-which the first stretch says if the first stop is not at 0.
--}
-stretches : List ( Float, Color ) -> List String
-stretches stops =
-    let
-        fromZero =
-            case stops of
-                ( at, color ) :: _ ->
-                    if at > 0 then
-                        ( 0, color ) :: stops
+        StrokeBezierPath line ->
+            ask "StrokeBezierPath" [ ( "w", E.float line.width ), ( "l", E.float line.join ), ( "c", E.float line.cap ) ]
 
-                    else
-                        stops
+        TransformBeziers ->
+            ask "TransformBeziers" [ ( "M", view ) ]
 
-                [] ->
-                    []
+        ClipBeziers ->
+            ask "ClipBeziers" [ ( "min", point 0 0 ), ( "max", point (toFloat extent.width) (toFloat extent.height) ) ]
 
-        stretch ( from, first ) ( to, second ) =
-            "ColorSpan (" ++ colorInNile first ++ ", " ++ colorInNile second ++ ", " ++ real (max 0.0001 (to - from)) ++ ")"
-    in
-    List.map2 stretch fromZero (List.drop 1 fromZero)
+        DecomposeBeziers ->
+            ask "DecomposeBeziers" []
 
+        SpansInRows ->
+            ask "SpansInRows" []
 
-{-| A file's name for a gradient as a Nile process's name: letters and
-digits, the first a capital.
--}
-processName : String -> String
-processName name =
-    let
-        kept =
-            String.filter Char.isAlphaNum name
-    in
-    String.toUpper (String.left 1 kept) ++ String.dropLeft 1 kept
+        PaintSpans color ->
+            ask "PaintSpans" [ ( "C", E.list E.float [ color.alpha, color.red, color.green, color.blue ] ) ]
 
-
-colorInNile : Color -> String
-colorInNile color =
-    "(" ++ String.join ", " (List.map real [ color.alpha, color.red, color.green, color.blue ]) ++ ")"
-
-
-pointInNile : { x : Float, y : Float } -> String
-pointInNile point =
-    "(" ++ real point.x ++ ", " ++ real point.y ++ ")"
-
-
-{-| A number as Nile reads one: no more than three places, and none that
-are not needed.
--}
-real : Float -> String
-real value =
-    let
-        thousandths =
-            round (value * 1000)
-
-        whole =
-            abs thousandths // 1000
-
-        places =
-            String.padLeft 3 '0' (String.fromInt (modBy 1000 (abs thousandths)))
-
-        trimmed =
-            if String.endsWith "00" places then
-                String.left 1 places
-
-            else if String.endsWith "0" places then
-                String.left 2 places
-
-            else
-                places
-
-        sign =
-            if thousandths < 0 then
-                "-"
-
-            else
-                ""
-    in
-    if modBy 1000 (abs thousandths) == 0 then
-        sign ++ String.fromInt whole
-
-    else
-        sign ++ String.fromInt whole ++ "." ++ trimmed
+        ApplyTexture name ->
+            ask (Texture.painting name) [ ( "V", view ) ]

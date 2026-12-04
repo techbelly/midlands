@@ -19,24 +19,26 @@ const read = (path: string) => readFileSync(new URL(path, root), 'utf8');
 
 type Stage = { process: string; params: unknown };
 type Paint = { parts: number[][][]; each: Stage[]; then: Stage[] };
-type Plan = { textures: string; width: number; height: number; layers: { name: string; paints: Paint[] }[] };
+type Plan = { textures: string; width: number; height: number; layers: { name: string; asked: { paints: Paint[] } }[] };
 
 // The page's Elm, asked for its plan. A compiled Elm program hangs itself
 // on `this` and answers through a port.
-function planFor(svg: string): Promise<Plan> {
+function planner(): (svg: string) => Promise<Plan> {
   const built = fileURLToPath(new URL('umgeni/build/picture-check.js', root));
   execFileSync('elm', ['make', '../site/test/PictureCheck.elm', `--output=${built}`], { cwd: fileURLToPath(new URL('umgeni/', root)), stdio: 'pipe' });
   const scope: { Elm?: any } = {};
   new Function(readFileSync(built, 'utf8')).call(scope);
   const font = parseTrueType(readFileSync(new URL('site/fonts/picture-serif.ttf', root)));
-  const fonts = [...svg.matchAll(/<text\b[^>]*>([^<]*)</g)].map(([, written]) => {
-    const text = written.trim();
-    return { text, ascent: font.ascent, glyphs: [...text].map((letter) => { const { advance, beziers } = font.glyphFor(letter); return { advance, beziers }; }) };
-  });
-  return new Promise((resolve, reject) => {
-    const app = scope.Elm.PictureCheck.init({ flags: { svg, fonts } });
-    app.ports.planned.subscribe((said: Plan & { error?: string }) => (said.error ? reject(new Error(said.error)) : resolve(said)));
-  });
+  return (svg) => {
+    const fonts = [...svg.matchAll(/<text\b[^>]*>([^<]*)</g)].map(([, written]) => {
+      const text = written.trim();
+      return { text, ascent: font.ascent, glyphs: [...text].map((letter) => { const { advance, beziers } = font.glyphFor(letter); return { advance, beziers }; }) };
+    });
+    return new Promise((resolve, reject) => {
+      const app = scope.Elm.PictureCheck.init({ flags: { svg, fonts } });
+      app.ports.planned.subscribe((said: Plan & { error?: string }) => (said.error ? reject(new Error(said.error)) : resolve(said)));
+    });
+  };
 }
 
 // The Nile the page compiles: what its data-nile lists, from where the
@@ -47,9 +49,11 @@ function pageSources(): string[] {
 }
 
 describe.skipIf(!hasElm)('the picture page', () => {
+  let planFor: (svg: string) => Promise<Plan>;
   let plan: Plan;
   let library: CompiledLibrary;
   beforeAll(async () => {
+    planFor = planner();
     plan = await planFor(read('site/picture.svg'));
     library = compileLibrary([...pageSources(), plan.textures]);
   }, 120_000);
@@ -64,19 +68,46 @@ describe.skipIf(!hasElm)('the picture page', () => {
 
   it('paints every shape, inside the picture', () => {
     const painted = plan.layers.map((layer) => {
-      const pixels = layer.paints.flatMap((paint) => flow(library.api, paint).tokens as number[][]);
+      const pixels = layer.asked.paints.flatMap((paint) => flow(library.api, paint).tokens as number[][]);
       for (const [alpha, , , , x, y, coverage] of pixels) {
         if (!(x >= 0 && x < plan.width && y >= 0 && y < plan.height)) throw new Error(`${layer.name}: a pixel at ${x}, ${y}`);
         // (a gradient that fades to nothing ends a rounding error either side of 0)
         if (!(alpha > -1e-9 && alpha < 1 + 1e-9 && coverage > 0 && coverage <= 1)) throw new Error(`${layer.name}: alpha ${alpha}, coverage ${coverage}`);
       }
-      return `${layer.name}: ${layer.paints.length} painting${layer.paints.length === 1 ? '' : 's'}, ${pixels.length} pixels`;
+      return `${layer.name}: ${layer.asked.paints.length} painting${layer.asked.paints.length === 1 ? '' : 's'}, ${pixels.length} pixels`;
     });
     expect(painted).toMatchSnapshot();
   });
 
+  it('says what it will not draw, and why', async () => {
+    const svg = (inside: string) => `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${inside}</svg>`;
+    await expect(planFor(svg('<path d="M0 0 L9 9 Z 3 4"/>'))).rejects.toThrow('numbers follow a Z');
+    await expect(planFor(svg('<path fill="none" stroke="#000000" d="M0 0 L9 9 m5 5 L20 20"><title>two lines</title></path>'))).rejects.toThrow('two lines: a path with a line along it must start each of its stretches with M');
+    await expect(planFor(svg('<path fill="url(#nowhere)" d="M0 0 L9 9 L0 9 Z"><title>a corner</title></path>'))).rejects.toThrow("a corner is painted with a gradient the file does not have, 'nowhere'");
+    await expect(planFor(svg('<defs><linearGradient id="bare" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="9" y2="0"/></defs>'))).rejects.toThrow("the gradient 'bare' has no stops");
+    await expect(planFor(svg('<circle cx="5" cy="5" r="50%"/>'))).rejects.toThrow('this page reads plain numbers, not r="50%"');
+    await expect(planFor(svg('<circle cx="5" cy="5" r="5" fill="red"/>'))).rejects.toThrow('colours written #rrggbb, not red');
+    await expect(planFor(svg('<g><circle cx="5" cy="5" r="5"/></g>'))).rejects.toThrow('this page does not draw a <g>');
+  });
+
+  it('writes a gradient so that its colours hold before its first stop and after its last', async () => {
+    const stops = (inside: string) => planFor(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100"><defs><linearGradient id="g" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="100" y2="0">${inside}</linearGradient></defs></svg>`);
+    const spans = async (inside: string) => [...(await stops(inside)).textures.matchAll(/ColorSpan \((\([^)]*\)), (\([^)]*\)), ([0-9.]+)\)/g)].map(([, from, to, length]) => `${from} to ${to} over ${length}`);
+    const red = '<stop offset="0.25" stop-color="#ff0000"/>', blue = '<stop offset="0.75" stop-color="#0000ff"/>';
+    expect(await spans(red + blue)).toEqual(['(1, 1, 0, 0) to (1, 1, 0, 0) over 0.25', '(1, 1, 0, 0) to (1, 0, 0, 1) over 0.5', '(1, 0, 0, 1) to (1, 0, 0, 1) over 0.25']);
+    expect(await spans(red)).toEqual(['(1, 1, 0, 0) to (1, 1, 0, 0) over 0.25', '(1, 1, 0, 0) to (1, 1, 0, 0) over 0.75']);
+    expect(await spans('<stop offset="0" stop-color="#ff0000"/><stop offset="1" stop-color="#0000ff"/>')).toEqual(['(1, 1, 0, 0) to (1, 0, 0, 1) over 1']);
+    // And a texture written so compiles, and pads as the file says it should.
+    const padded = await stops(red + blue);
+    const nile = compileLibrary([...pageSources(), padded.textures]).api;
+    const colourAt = (x: number) => nile.GPaint({ V: [1, 0, 0, 1, 0, 0] }).run([[x, 5]])[0];
+    expect(colourAt(10)).toEqual([1, 1, 0, 0]);
+    expect(colourAt(90)).toEqual([1, 0, 0, 1]);
+    expect(colourAt(50)).toEqual([1, 0.5, 0, 0.5]);
+  });
+
   it('says how many tokens there are between the stages', () => {
-    const river = plan.layers.find((layer) => layer.name === 'the river')!.paints[0];
+    const river = plan.layers.find((layer) => layer.name === 'the river')!.asked.paints[0];
     const { counts } = flow(library.api, river);
     expect(counts.length).toBe(1 + river.each.length + river.then.length);
     expect(counts.every((count: number) => count > 0)).toBe(true);

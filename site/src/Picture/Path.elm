@@ -1,4 +1,4 @@
-module Picture.Path exposing (Command, ellipse, line, numbers, read, rectangle, subpaths, token)
+module Picture.Path exposing (Command, ellipse, line, numbers, read, rectangle, startsWhereToldTo, stretches, token)
 
 {-| An outline as SVG writes one: commands, each a letter and its numbers.
 This only takes the text apart. What the commands mean is said in Nile
@@ -34,14 +34,13 @@ token command =
 
 
 {-| A path's commands, a list for each stretch drawn without lifting the
-pen. Each stretch can be handed over by itself only if it says where it
-starts outright, so a path of several must write its moves as `M`.
+pen: a stretch starts at each move.
 -}
-subpaths : List Command -> List (List Command)
-subpaths commands =
+stretches : List Command -> List (List Command)
+stretches commands =
     List.foldr
-        (\command stretches ->
-            case ( Char.toUpper command.letter == 'M', stretches ) of
+        (\command later ->
+            case ( Char.toUpper command.letter == 'M', later ) of
                 ( True, current :: before ) ->
                     [] :: (command :: current) :: before
 
@@ -54,6 +53,26 @@ subpaths commands =
         [ [] ]
         commands
         |> List.filter (not << List.isEmpty)
+
+
+{-| Whether each stretch of a path can be handed over by itself: it can if
+it says outright where it starts. A later stretch that starts with `m`, or
+goes on after a `Z` with no move, starts from where the one before left
+the pen.
+-}
+startsWhereToldTo : List Command -> Bool
+startsWhereToldTo commands =
+    let
+        later =
+            List.drop 1 commands
+
+        afterAClose =
+            List.map2 Tuple.pair commands later
+                |> List.filter (\( before, _ ) -> Char.toUpper before.letter == 'Z')
+                |> List.map Tuple.second
+    in
+    List.all (\command -> command.letter /= 'm') later
+        && List.all (\command -> command.letter == 'M') afterAClose
 
 
 
@@ -114,6 +133,12 @@ commandsFrom last lexed =
 
         ( (Number _) :: _, Just 'M' ) ->
             commandFrom 'L' lexed
+
+        ( (Number _) :: _, Just 'Z' ) ->
+            Err "numbers follow a Z in a path"
+
+        ( (Number _) :: _, Just 'z' ) ->
+            Err "numbers follow a z in a path"
 
         ( (Number _) :: _, Just 'm' ) ->
             commandFrom 'l' lexed

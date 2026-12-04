@@ -1,7 +1,7 @@
 // What a figure cannot do for itself, being Elm: run the code it has just
-// generated. A figure that wants that has two ports. It asks through
-// `toHost` and is answered through `fromHost`, each answer carrying the id
-// of what was asked:
+// generated, read a font, fill a canvas. A figure that wants any of those
+// has two ports. It asks through `toHost` and is answered through
+// `fromHost`, each answer carrying the id of what was asked:
 //
 //   { ask: 'run', id, source, process, params, input, repeats }
 //       source is JavaScript the compiler wrote (with WebAssembly inside,
@@ -79,8 +79,8 @@ const painted = new Map();
 // then x, y and coverage. They are laid over one another in the order they
 // come, in a box that just holds them.
 function paint({ source, key, paints }) {
-  const started = performance.now();
   const nile = library(source);
+  const started = performance.now(); // a library is made once, and that is not the painting
   const flows = paints.map((one) => flow(nile, one));
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
   for (const { tokens } of flows) {
@@ -123,14 +123,23 @@ function paint({ source, key, paints }) {
 }
 
 // Paints are done one to a turn, so that the browser can show each layer
-// as it is finished.
+// as it is finished. A layer asked for again before its turn came is
+// painted once, as it was last asked for.
 let turn = Promise.resolve();
 const inTurn = (work) => (turn = turn.then(() => new Promise((next) => setTimeout(next, 0))).then(work, work));
+const lastAsked = new Map();
+function paintInTurn(request) {
+  lastAsked.set(request.key, request.id);
+  return inTurn(() => {
+    if (lastAsked.get(request.key) !== request.id) throw new Error('asked for again since');
+    return paint(request);
+  });
+}
 
 // <nile-layer paint="key">: a canvas holding the layer painted under that key.
 if (typeof customElements !== 'undefined' && !customElements.get('nile-layer')) {
   customElements.define('nile-layer', class extends HTMLElement {
-    static observedAttributes = ['paint'];
+    static get observedAttributes() { return ['paint']; }
     connectedCallback() { this.show(); }
     attributeChangedCallback() { this.show(); }
     show() {
@@ -152,14 +161,19 @@ async function glyphs({ font, text }) {
     return response.arrayBuffer();
   }).then(parseTrueType));
   const read = await fonts.get(font);
-  return { ascent: read.ascent, glyphs: [...text].map((letter) => { const { advance, beziers } = read.glyphFor(letter); return { advance, beziers }; }) };
+  const outline = (letter) => {
+    if (!read.has(letter)) throw new Error(`the page's font has no '${letter}'`);
+    const { advance, beziers } = read.glyphFor(letter);
+    return { advance, beziers };
+  };
+  return { ascent: read.ascent, glyphs: [...text].map(outline) };
 }
 
 async function answer(request) {
   switch (request.ask) {
     case 'run': return run(request);
     case 'gpu': return gpu(request);
-    case 'paint': return inTurn(() => paint(request));
+    case 'paint': return paintInTurn(request);
     case 'stream': return { tokens: flow(library(request.source), request.paint, request.stages).tokens.slice(0, request.limit) };
     case 'glyphs': return glyphs(request);
     default: throw new Error(`nothing here answers '${request.ask}'`);

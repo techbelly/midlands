@@ -1,4 +1,4 @@
-module Figure.Number exposing (decimal)
+module Figure.Number exposing (decimal, grouped)
 
 {-| Numbers as a page shows them.
 -}
@@ -27,3 +27,18 @@ decimal places x =
 
     else
         sign ++ String.fromInt (scaled // scale) ++ "." ++ String.padLeft places '0' (String.fromInt (modBy scale scaled))
+
+
+{-| A whole number with its thousands marked off.
+-}
+grouped : Int -> String
+grouped number =
+    let
+        digits =
+            String.fromInt number
+    in
+    if String.length digits <= 3 then
+        digits
+
+    else
+        grouped (number // 1000) ++ "," ++ String.padLeft 3 '0' (String.fromInt (modBy 1000 number))

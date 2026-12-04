@@ -1,4 +1,4 @@
-module Figure.Xml exposing (Node(..), attribute, elements, read, words)
+module Picture.Xml exposing (Node(..), attribute, elements, read, words)
 
 {-| An XML file read into its elements: as much of XML as a drawing saved
 as SVG uses. Comments, the `<?xml … ?>` line and a doctype are passed over;

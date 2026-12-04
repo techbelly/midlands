@@ -104,16 +104,7 @@ takeWhile keep items =
 
 dropUntil : (a -> Bool) -> List a -> List a
 dropUntil found items =
-    case items of
-        [] ->
-            []
-
-        first :: rest ->
-            if found first then
-                items
-
-            else
-                dropUntil found rest
+    Tuple.second (splitWhere found items)
 
 
 takeUntil : (a -> Bool) -> List a -> List a

@@ -1,22 +1,24 @@
 port module PictureCheck exposing (main)
 
 {-| The picture page's plan for a picture, without the page: the file read,
-the Nile written for its gradients, and each shape's paintings as the page
-would ask for them. The test beside this (picture.test.ts) runs the plan
-with the compiled Nile, so that what the page does is tested short of the
-browser's part.
+the Nile written for its gradients, and each shape's paintings as the
+figure would ask its host for them. The test beside this (picture.test.ts)
+runs the plan with the compiled Nile, so that what the page does is tested
+short of the browser's part.
 -}
 
 import Json.Encode as E
-import Picture.Painting as Painting exposing (Glyph)
+import Picture.Host as Host
+import Picture.Painting as Painting exposing (Extent, Glyph)
 import Picture.Scene as Scene exposing (Outline(..), Scene)
+import Picture.Texture as Texture
 
 
 port planned : E.Value -> Cmd msg
 
 
 {-| The SVG file's text, and the outlines of the letters of each line of
-text in it, which a page asks its host for.
+text in it, which a figure asks its host for.
 -}
 type alias Flags =
     { svg : String
@@ -41,15 +43,18 @@ plan flags =
 
         Ok scene ->
             E.object
-                [ ( "textures", E.string (Painting.gradientsInNile scene) )
+                [ ( "textures", E.string (Texture.inNile scene) )
                 , ( "width", E.float scene.width )
                 , ( "height", E.float scene.height )
-                , ( "layers", E.list (layer flags scene) scene.shapes )
+                , ( "layers", E.list identity (List.indexedMap (layer flags scene) scene.shapes) )
                 ]
 
 
-layer : Flags -> Scene -> Scene.Shape -> E.Value
-layer flags scene shape =
+{-| A layer as the host is asked to paint it, at a pixel to each of the
+drawing's units, with the layer's name beside what is asked.
+-}
+layer : Flags -> Scene -> Int -> Scene.Shape -> E.Value
+layer flags scene index shape =
     let
         font =
             case shape.outline of
@@ -61,12 +66,13 @@ layer flags scene shape =
                 Path _ ->
                     Nothing
 
-        sized =
-            { width = round scene.width, height = round scene.height, scale = 1 }
+        extent : Extent
+        extent =
+            { width = round scene.width, height = round scene.height, perUnit = 1 }
     in
     E.object
         [ ( "name", E.string shape.name )
-        , ( "paints"
-          , E.list Painting.encode (Painting.of_ sized (Maybe.withDefault { ascent = 0, glyphs = [] } font) shape)
+        , ( "asked"
+          , Host.layerAsked { layer = index, round = 0 } "" extent (Painting.paintings extent (Maybe.withDefault Painting.noFont font) shape)
           )
         ]

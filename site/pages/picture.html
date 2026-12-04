@@ -10,20 +10,20 @@
 <!-- top -->
 <article>
 <h1>A whole picture</h1>
-<p class="lede">One SVG file: shapes, lines, gradients and two lines of text. Every pixel is painted by gezira, compiled on this page when you opened it. Point at a part of the picture to see how it was painted, or pull the layers apart.</p>
+<p class="lede">One SVG file: shapes, lines, gradients and two lines of text. Every pixel is painted by gezira, compiled on this page when you opened it. Point at a part of the picture to see how it was painted, and click it to keep it. Or pull the layers apart.</p>
 
 <div class="figure" data-figure="Picture" data-nile="gezira/types.nl gezira/bezier.nl gezira/stroke.nl gezira/rasterize.nl gezira/texture.nl gezira/gradient.nl roda/vector.nl nile/svg.nl roda/spans.nl nile/picture.nl" data-texts="picture.svg"></div>
 
 <h2>What to notice</h2>
 <ul>
 <li>The picture is a list of shapes, painted one over another from the back. There is nothing else in it. Pull the layers apart to see them.</li>
-<li>Every shape goes the same way. Its outline becomes curves, the curves are cut up by pixel, the pieces are sorted into rows and added up, and each pixel is given a colour. The cutting and the adding up are the forty lines from <a href="coverage.html">the first page</a>. Choose a step to read its Nile, and to see on the picture what came out of it.</li>
-<li>A line takes one more step. gezira's stroker turns it into the outline of a line, and that is filled like any other shape. Point at the reeds and choose <code>StrokeBezierPath</code> to see the outline it makes.</li>
-<li>Text takes one fewer. A font's letters are curves already.</li>
-<li>The file's gradients were not in gezira when you opened the page. The page wrote each one as a few lines of Nile and compiled them with the rest. Point at the sky to read them.</li>
-<li>Your browser can draw the same file with its own renderer. Slide its drawing in from the right and look for the join.</li>
+<li>Every filled shape goes the same way. Its outline becomes curves, the curves are cut up by pixel, the pieces are sorted into rows and added up, and each pixel is given a colour. The cutting and the adding up are the forty lines from <a href="coverage.html">the first page</a>. Choose a step to read its Nile, and to see on the picture what came out of it.</li>
+<li>A line takes one more step. gezira's stroker turns it into the outline of a line, and that is filled like any other shape. Click the reeds and choose <code>StrokeBezierPath</code> to see the outline it makes.</li>
+<li>Text takes fewer. A font's letters are curves of the kind gezira draws, so there is nothing to flatten.</li>
+<li>The file's gradients were not in gezira when you opened the page. The page wrote each one as a few lines of Nile and compiled them with the rest. Click the sky to read the one it is painted with.</li>
+<li>Your browser can draw the same file with its own renderer. Slide its drawing in from the right. A line marks where gezira's stops and the browser's starts.</li>
 </ul>
-<p class="small">What is not Nile here: reading the file and the font, and laying each finished layer over the ones behind it. The page does those. The picture is <a href="picture.svg">picture.svg</a>, and the Nile is gezira's and roda's with <a href="nile/svg.nl">svg.nl</a> and <a href="nile/picture.nl">picture.nl</a>.</p>
+<p class="small">What is not Nile here: reading the file and the font, setting each letter at its place on the line, mixing a pixel's colour into its layer by its coverage, and laying the finished layers one over another. The page does those. The picture is <a href="picture.svg">picture.svg</a>, and the Nile is gezira's and roda's with <a href="nile/svg.nl">svg.nl</a> and <a href="nile/picture.nl">picture.nl</a>.</p>
 </article>
 <!-- foot -->
 <script src="figures.js"></script>
