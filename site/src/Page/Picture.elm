@@ -50,6 +50,7 @@ type alias Flags =
     { nile : List String
     , mooi : Umgeni.Elaborate.Sources
     , texts : List String
+    , pixels : Float -- how many of the screen's pixels wide the figure is
     }
 
 
@@ -166,11 +167,13 @@ type Msg
 -- LOGIC
 
 
-{-| The picture is painted at this many pixels to one of the drawing's units.
+{-| How many pixels the picture is painted at to one of the drawing's
+units: as many as the screen shows it at, up to a limit, since every pixel
+painted is a token.
 -}
-pixelsToAUnit : Float
-pixelsToAUnit =
-    1
+pixelsToAUnit : Flags -> Scene -> Float
+pixelsToAUnit flags scene =
+    clamp 0.25 1.5 (toFloat (round (20 * flags.pixels / scene.width)) / 20)
 
 
 {-| The font the page reads letters' outlines from. The stylesheet gives
@@ -282,9 +285,9 @@ compile flags scene =
                 { source = compiled.source
                 , textures = textures
                 , view =
-                    { width = round (scene.width * pixelsToAUnit)
-                    , height = round (scene.height * pixelsToAUnit)
-                    , scale = pixelsToAUnit
+                    { width = round (scene.width * pixelsToAUnit flags scene)
+                    , height = round (scene.height * pixelsToAUnit flags scene)
+                    , scale = pixelsToAUnit flags scene
                     }
                 }
             )
@@ -446,7 +449,7 @@ view model =
             Html.p [ HA.class "error" ] [ Html.text why ]
 
         ( Ok scene, Nothing ) ->
-            Html.figure [] [ frame scene 0 [], Html.figcaption [] [ Html.text "Compiling gezira…" ] ]
+            Html.figure [] [ frame scene 0 [] [], Html.figcaption [] [ Html.text "Compiling gezira…" ] ]
 
         ( Ok _, Just (Err why) ) ->
             Html.p [ HA.class "error" ] [ Html.text why ]
@@ -454,7 +457,7 @@ view model =
         ( Ok scene, Just (Ok compiled) ) ->
             Html.figure []
                 [ definitions scene
-                , frame scene model.apart (List.indexedMap (sheet model scene compiled) model.layers)
+                , frame scene model.apart (join model) (List.indexedMap (sheet model scene compiled) model.layers)
                 , Html.figcaption [] [ Html.text (summary model) ]
                 , controls model
                 , chosenLayer model scene compiled
@@ -465,26 +468,44 @@ view model =
 the drawing's shape makes that. Pulled apart, the sheets are seen from
 above and to one side.
 -}
-frame : Scene -> Float -> List ( String, Html Msg ) -> Html Msg
-frame scene apart sheets =
+frame : Scene -> Float -> List (Html Msg) -> List ( String, Html Msg ) -> Html Msg
+frame scene apart over sheets =
     Html.div
         [ HA.class "picture"
+        , HA.attribute "role" "img"
+        , HA.attribute "aria-label" scene.title
         , HA.style "aspect-ratio" (String.fromFloat scene.width ++ " / " ++ String.fromFloat scene.height)
+        , HA.style "margin" (percent (0.03 * apart) ++ " 0 " ++ percent (0.09 * apart))
         ]
-        [ Html.Keyed.node "div"
+        (Html.Keyed.node "div"
             [ HA.class "picture-sheets"
             , HA.style "transform"
                 ("rotateX("
-                    ++ String.fromFloat (58 * apart)
+                    ++ String.fromFloat (42 * apart)
                     ++ "deg) rotateZ("
-                    ++ String.fromFloat (-32 * apart)
+                    ++ String.fromFloat (-21 * apart)
                     ++ "deg) scale("
-                    ++ String.fromFloat (1 - 0.42 * apart)
+                    ++ String.fromFloat (1 - 0.3 * apart)
                     ++ ")"
                 )
             ]
             sheets
+            :: over
+        )
+
+
+{-| Where gezira's drawing stops and the browser's starts, while both are
+shown and the picture lies flat.
+-}
+join : Model -> List (Html Msg)
+join model =
+    if model.gezira > 0 && model.gezira < 1 && model.apart == 0 then
+        [ Html.div [ HA.class "picture-join", HA.style "left" (percent model.gezira) ]
+            [ Html.span [] [ Html.text "gezira" ], Html.span [] [ Html.text "your browser" ] ]
         ]
+
+    else
+        []
 
 
 {-| The file's gradients, where the browser's drawing of each shape can
@@ -507,7 +528,7 @@ sheet model scene compiled index layer =
             List.length model.layers
 
         lift =
-            model.apart * 620 * (toFloat index / toFloat (max 1 (count - 1)) - 0.5)
+            model.apart * 400 * (toFloat index / toFloat (max 1 (count - 1)) - 0.5)
 
         dimmed =
             model.looking /= Nothing && model.chosen /= Just index
@@ -689,8 +710,11 @@ summary model =
         ms =
             List.sum (List.map .ms done)
 
+        -- gezira's and roda's, and the textures this page wrote for the gradients
         nile =
-            List.sum (List.map (\source -> List.length (String.lines source)) model.flags.nile)
+            (model.flags.nile ++ List.filterMap (Maybe.andThen Result.toMaybe >> Maybe.map .textures) [ model.compiled ])
+                |> List.map (\source -> List.length (String.lines source))
+                |> List.sum
     in
     if List.length done < List.length model.layers then
         "Painting: " ++ String.fromInt (List.length done) ++ " of " ++ String.fromInt (List.length model.layers) ++ " shapes."
@@ -704,7 +728,7 @@ summary model =
             , grouped (round ms)
             , "ms, by"
             , grouped nile
-            , "lines of Nile compiled on this page."
+            , "lines of Nile, compiled on this page."
             ]
 
 

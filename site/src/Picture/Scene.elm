@@ -16,7 +16,8 @@ import Picture.Path as Path exposing (Command)
 
 
 type alias Scene =
-    { width : Float
+    { title : String -- what the picture is of
+    , width : Float
     , height : Float
     , gradients : Dict String Gradient -- by the name the shapes use
     , shapes : List Shape -- back to front
@@ -126,7 +127,8 @@ scene root =
         Just [ _, _, width, height ] ->
             Result.map2
                 (\gradients shapes ->
-                    { width = width
+                    { title = titleOf "a picture" root
+                    , width = width
                     , height = height
                     , gradients = Dict.fromList gradients
                     , shapes = shapes
@@ -151,18 +153,21 @@ each read_ items =
 
 shape : ( String, Xml.Node ) -> Result String Shape
 shape ( kind, node ) =
-    let
-        title =
-            List.filter (\( name, _ ) -> name == "title") (Xml.elements node)
-                |> List.head
-                |> Maybe.map (\( _, titled ) -> String.trim (Xml.words titled))
-                |> Maybe.withDefault kind
-    in
     Result.map3
-        (\drawn fill stroke -> { name = title, outline = drawn, fill = fill, stroke = stroke, written = node })
+        (\drawn fill stroke -> { name = titleOf kind node, outline = drawn, fill = fill, stroke = stroke, written = node })
         (outline kind node)
         (paint "fill" (Just "#000000") node)
         (edge node)
+
+
+{-| What an element's `<title>` says it is, if it has one.
+-}
+titleOf : String -> Xml.Node -> String
+titleOf untitled node =
+    List.filter (\( name, _ ) -> name == "title") (Xml.elements node)
+        |> List.head
+        |> Maybe.map (\( _, titled ) -> String.trim (Xml.words titled))
+        |> Maybe.withDefault untitled
 
 
 outline : String -> Xml.Node -> Result String Outline

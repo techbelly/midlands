@@ -1,20 +1,80 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 750">
-  <title>A first try</title>
+  <title>The Midlands at dusk</title>
+  <desc>Drawn for the picture page of midlands, which paints it with gezira. It keeps to what that page reads: paths, circles and single lines of text, colours as #rrggbb, gradients in the drawing's own units, and nothing grouped or transformed. Each shape's title is what the page calls it.</desc>
   <defs>
-    <linearGradient id="sky" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="520">
-      <stop offset="0" stop-color="#24365e"/>
-      <stop offset="0.6" stop-color="#d9785a"/>
-      <stop offset="1" stop-color="#f6cf8b"/>
+    <linearGradient id="sky" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="500">
+      <stop offset="0" stop-color="#141d44"/>
+      <stop offset="0.34" stop-color="#43396d"/>
+      <stop offset="0.6" stop-color="#a85a78"/>
+      <stop offset="0.82" stop-color="#ee8f5d"/>
+      <stop offset="1" stop-color="#fbd68f"/>
     </linearGradient>
-    <radialGradient id="sun" gradientUnits="userSpaceOnUse" cx="820" cy="430" r="150">
-      <stop offset="0" stop-color="#fff6d8"/>
-      <stop offset="0.35" stop-color="#ffe9a8"/>
-      <stop offset="1" stop-color="#ffd27a" stop-opacity="0"/>
+    <radialGradient id="glow" gradientUnits="userSpaceOnUse" cx="852" cy="436" r="300">
+      <stop offset="0" stop-color="#fff2c6" stop-opacity="0.95"/>
+      <stop offset="0.16" stop-color="#ffdc92" stop-opacity="0.7"/>
+      <stop offset="0.45" stop-color="#ffa56f" stop-opacity="0.28"/>
+      <stop offset="1" stop-color="#ff9a6a" stop-opacity="0"/>
     </radialGradient>
+    <linearGradient id="farthest" gradientUnits="userSpaceOnUse" x1="0" y1="425" x2="0" y2="520">
+      <stop offset="0" stop-color="#c2868d"/>
+      <stop offset="1" stop-color="#e9ad8c"/>
+    </linearGradient>
+    <linearGradient id="far" gradientUnits="userSpaceOnUse" x1="0" y1="455" x2="0" y2="560">
+      <stop offset="0" stop-color="#8a6b8d"/>
+      <stop offset="1" stop-color="#bd8b90"/>
+    </linearGradient>
+    <linearGradient id="middle" gradientUnits="userSpaceOnUse" x1="0" y1="500" x2="0" y2="610">
+      <stop offset="0" stop-color="#57507c"/>
+      <stop offset="1" stop-color="#84698b"/>
+    </linearGradient>
+    <linearGradient id="floor" gradientUnits="userSpaceOnUse" x1="0" y1="575" x2="0" y2="750">
+      <stop offset="0" stop-color="#4c4673"/>
+      <stop offset="1" stop-color="#232847"/>
+    </linearGradient>
+    <linearGradient id="water" gradientUnits="userSpaceOnUse" x1="0" y1="584" x2="0" y2="750">
+      <stop offset="0" stop-color="#fde3a4"/>
+      <stop offset="0.3" stop-color="#f3a877"/>
+      <stop offset="0.7" stop-color="#9a7fb0"/>
+      <stop offset="1" stop-color="#5a66a8"/>
+    </linearGradient>
+    <linearGradient id="near" gradientUnits="userSpaceOnUse" x1="0" y1="600" x2="0" y2="750">
+      <stop offset="0" stop-color="#1b2338"/>
+      <stop offset="1" stop-color="#0d1220"/>
+    </linearGradient>
   </defs>
+
   <rect x="0" y="0" width="1200" height="750" fill="url(#sky)"><title>the sky</title></rect>
-  <circle cx="820" cy="430" r="150" fill="url(#sun)"><title>the sun</title></circle>
-  <path d="M0 520 C200 430 420 560 640 500 S1000 420 1200 500 L1200 750 L0 750 Z" fill="#2f4a3c"><title>the far hill</title></path>
-  <path d="M100 740 C300 600 500 700 700 610 S1000 560 1150 640" fill="none" stroke="#bfe3f2" stroke-width="14" stroke-linecap="round" stroke-linejoin="round"><title>the river</title></path>
-  <text x="80" y="160" font-family="Source Serif 4, serif" font-size="96" fill="#fff6e6">midlands<title>the name</title></text>
+
+  <path fill="#fff6dc" fill-opacity="0.85" d="M96 52 l3 -3 l3 3 l-3 3 Z M268 44 l2 -2 l2 2 l-2 2 Z M452 60 l2 -2 l2 2 l-2 2 Z M596 96 l3 -3 l3 3 l-3 3 Z M688 148 l2 -2 l2 2 l-2 2 Z M786 48 l2 -2 l2 2 l-2 2 Z M918 150 l2 -2 l2 2 l-2 2 Z M1126 214 l3 -3 l3 3 l-3 3 Z M38 262 l2 -2 l2 2 l-2 2 Z M884 86 l2 -2 l2 2 l-2 2 Z M1164 72 l2 -2 l2 2 l-2 2 Z M742 222 l2 -2 l2 2 l-2 2 Z"><title>the first stars</title></path>
+
+  <path fill="#fff6dc" d="M1046 84 C1002 92 998 152 1046 158 C1020 142 1020 100 1046 84 Z"><title>the moon</title></path>
+
+  <circle cx="852" cy="436" r="300" fill="url(#glow)"><title>the sun's glow</title></circle>
+  <circle cx="852" cy="436" r="38" fill="#fff7de"><title>the sun</title></circle>
+
+  <path fill="#f7b58c" fill-opacity="0.6" d="M210 322 C300 306 430 304 520 316 C430 324 300 328 210 322 Z M560 372 C660 356 800 354 900 366 C800 374 660 378 560 372 Z M930 300 C1010 288 1110 288 1190 298 C1110 304 1010 306 930 300 Z M40 388 C100 380 180 380 240 386 C180 392 100 394 40 388 Z"><title>the clouds</title></path>
+
+  <path fill="none" stroke="#1b2142" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" d="M588 248 C598 236 608 236 616 246 C624 236 634 236 644 248 M662 214 C670 205 678 205 684 213 C690 205 698 205 706 214 M540 204 C546 197 552 197 557 203 C562 197 568 197 574 204"><title>the birds</title></path>
+
+  <path fill="url(#farthest)" d="M0 462 C120 440 220 430 330 452 S520 470 640 446 S860 420 1000 448 S1140 462 1200 452 L1200 750 L0 750 Z"><title>the farthest hills</title></path>
+  <path fill="url(#far)" d="M0 498 C150 470 260 518 400 490 S640 456 760 492 S1000 520 1200 472 L1200 750 L0 750 Z"><title>the far hills</title></path>
+  <path fill="url(#middle)" d="M0 548 C200 506 300 562 480 548 S760 504 900 546 S1100 570 1200 532 L1200 750 L0 750 Z"><title>the middle hills</title></path>
+
+  <path fill="url(#floor)" d="M0 592 C300 576 500 586 620 583 S1000 576 1200 592 L1200 750 L0 750 Z"><title>the valley floor</title></path>
+
+  <path fill="url(#water)" d="M652 583 C636 588 596 590 595 600 C594 612 690 610 689 622 C688 640 560 636 558 655 C556 680 684 676 680 700 C676 726 540 728 525 750 L675 750 C690 728 764 726 760 700 C756 676 598 680 602 655 C606 636 712 640 711 622 C710 610 606 612 605 600 C604 593 644 590 654 583 Z"><title>the river</title></path>
+
+  <path fill="url(#near)" d="M0 636 C140 600 300 640 430 692 S600 750 640 750 L0 750 Z"><title>the near bank</title></path>
+  <path fill="url(#near)" d="M1200 616 C1080 598 960 650 860 700 S760 750 740 750 L1200 750 Z"><title>the far bank</title></path>
+
+  <path fill="none" stroke="#0c111d" stroke-width="7" stroke-linecap="round" stroke-linejoin="round" d="M214 668 C218 640 220 618 226 596 M226 600 C214 580 194 568 172 562 M226 596 C236 576 256 564 280 558 M224 606 C222 584 222 566 226 548"><title>the thorn tree's trunk</title></path>
+  <path fill="#0c111d" d="M110 556 C130 528 210 520 262 526 C310 520 344 540 350 554 C300 562 160 566 110 556 Z M176 540 C196 516 262 512 292 532 C262 540 206 544 176 540 Z"><title>the thorn tree's crown</title></path>
+
+  <path fill="none" stroke="#0c111d" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" d="M1004 664 C1006 648 1006 636 1010 624 M1010 626 C1002 614 990 608 976 604 M1010 624 C1018 612 1030 606 1046 602"><title>the small tree's trunk</title></path>
+  <path fill="#0c111d" d="M940 602 C956 584 1004 580 1030 584 C1058 582 1078 592 1084 600 C1050 606 970 608 940 602 Z"><title>the small tree's crown</title></path>
+
+  <path fill="none" stroke="#090d16" stroke-width="3" stroke-linecap="round" d="M470 750 C472 716 480 690 496 670 M492 750 C492 720 488 696 478 680 M514 750 C518 722 528 702 544 688 M536 750 C536 726 532 708 524 696 M558 750 C562 730 570 716 582 706 M770 750 C772 720 780 696 794 678 M792 750 C792 724 788 704 780 690 M814 750 C818 726 828 708 844 696 M836 750 C836 730 832 714 824 704"><title>the reeds</title></path>
+
+  <text x="70" y="168" font-family="Source Serif 4, serif" font-size="112" fill="#fff1d6">midlands<title>the name</title></text>
+  <text x="76" y="212" font-family="Source Serif 4, serif" font-size="26" fill="#f1c7a2">nile · gezira · roda · umgeni · mooi<title>the parts</title></text>
 </svg>

@@ -24,8 +24,9 @@
 //                                   tokens there were before the first
 //                                   stage and after each
 //
-//   { ask: 'stream', id, source, paint, stages }
-//       the tokens a paint's stream holds after so many of its stages
+//   { ask: 'stream', id, source, paint, stages, limit }
+//       the tokens a paint's stream holds after so many of its stages, or
+//       the first of them, up to the limit
 //       → { id, tokens }
 //
 //   { ask: 'glyphs', id, font, text }
@@ -177,7 +178,7 @@ async function answer(request) {
     case 'run': return run(request);
     case 'gpu': return gpu(request);
     case 'paint': return inTurn(() => paint(request));
-    case 'stream': return { tokens: flow(library(request.source), request.paint, request.stages).tokens };
+    case 'stream': return { tokens: flow(library(request.source), request.paint, request.stages).tokens.slice(0, request.limit) };
     case 'glyphs': return glyphs(request);
     default: throw new Error(`nothing here answers '${request.ask}'`);
   }

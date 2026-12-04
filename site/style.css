@@ -203,22 +203,29 @@ figure.plate img { display: block; width: 100%; height: auto; border-radius: 6px
 .picture { position: relative; width: 100%; perspective: 2600px; }
 .picture-sheets { position: absolute; inset: 0; transform-style: preserve-3d; }
 .picture-sheet { position: absolute; inset: 0; pointer-events: none; }
-.picture-sheet.apart { outline: 1px solid color-mix(in srgb, var(--soft) 30%, transparent); }
+.picture-sheet.apart { outline: 1px solid color-mix(in srgb, var(--soft) 22%, transparent); }
+.picture-sheet.apart.chosen { outline-color: var(--accent); }
 .picture-gezira { position: absolute; inset: 0; transition: opacity 0.15s; }
-.picture-sheet.dimmed .picture-gezira { opacity: 0.3; }
+.picture-browser { transition: opacity 0.15s; }
+.picture-sheet.dimmed .picture-gezira, .picture-sheet.dimmed .picture-browser { opacity: 0.3; }
+.picture-join { position: absolute; top: 0; bottom: 0; width: 0; border-left: 1px solid rgb(255 255 255 / 0.7); pointer-events: none; font: 0.75rem/1 system-ui, sans-serif; color: #fff; text-shadow: 0 0 4px rgb(0 0 0 / 0.8); }
+.picture-join span { position: absolute; top: 0.6rem; white-space: nowrap; }
+.picture-join span:first-child { right: 0.5rem; }
+.picture-join span:last-child { left: 0.5rem; }
 nile-layer { position: absolute; display: block; }
 nile-layer canvas { display: block; width: 100%; height: 100%; }
 .picture-browser, .picture-feel, .picture-stream { position: absolute; inset: 0; width: 100%; height: 100%; }
 .picture-feel { opacity: 0; }
 .picture-feel > * { pointer-events: visiblePainted; }
-.picture text { font-family: "Picture Serif", serif; font-kerning: none; font-optical-sizing: none; font-variant-ligatures: none; }
+.picture text { font-family: "Picture Serif", serif; font-kerning: none; font-optical-sizing: none; font-variant-ligatures: none; -webkit-font-smoothing: antialiased; -moz-osx-font-smoothing: grayscale; }
 .picture-stream .curves { fill: none; stroke: var(--accent); stroke-width: 1.2; vector-effect: non-scaling-stroke; }
 .picture-stream .samples { fill: var(--accent); }
 .picture-stream .spans { fill: none; stroke: var(--accent); stroke-width: 0.5; }
 .picture-controls { display: flex; flex-wrap: wrap; gap: 0.8rem 2rem; align-items: end; margin: 1rem 0; font: 0.85rem/1.4 system-ui, sans-serif; color: var(--soft); }
 .picture-controls label { display: grid; gap: 0.2rem; }
-.picture-controls input[type="range"] { accent-color: var(--accent); width: 14rem; }
-.picture-said { margin-top: 1rem; font: 0.9rem/1.5 system-ui, sans-serif; }
+.picture-controls input[type="range"] { accent-color: var(--accent); width: 14rem; max-width: 100%; }
+.picture-said { margin-top: 1rem; min-height: 13rem; font: 0.9rem/1.5 system-ui, sans-serif; }
+.picture-said pre.source { margin-top: 0.8rem; }
 .picture-said p { margin: 0 0 0.5rem; }
 .way { align-items: stretch; }
 .way .what, .way .starts { align-self: center; color: var(--soft); }
