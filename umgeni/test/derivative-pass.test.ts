@@ -150,6 +150,28 @@ describe('a worklist in WebAssembly', () => {
     expect(() => run(inWasm.api.DeepThrough([]), [[4097]])).toThrow();
     expect(run(inWasm.api.DeepThrough([]), [[10]]).length).toBe(11);
   });
+
+  // The same with a sort after it. What the kernel sends before a sort
+  // waits in a buffer, and the buffer starts where the worklist's stretch
+  // of memory ends. Here the first token is sent, and waits there, before
+  // the list fills to its last byte (2,048 tokens of two numbers). A list
+  // that wrote one token past its end would write over it, and the sorted
+  // stream would not be JavaScript's.
+  const beforeASort = [
+    'Pair <: (x, v : Real)\n',
+    'DeepPairs : Pair >> Pair\n    ∀ (x, v)\n        >> (x, v)\n        if v > 0\n            << (0, 0 - 1)\n            << (x + 1, v - 1)\n',
+    'ThroughPairs : Pair >> Pair\n    ∀ P\n        >> P\n',
+    'DeepSorted : Pair >> Pair\n    ⇒ DeepPairs → SortBy (@x) → ThroughPairs\n',
+  ];
+  it('filled to its last byte, leaves what lies after it in memory alone', () => {
+    const inWasm = compileLibrary(beforeASort, { target: 'wasm' });
+    expect(inWasm.source).toContain('rt.wasmModule');
+    const js = run(compileLibrary(beforeASort).api.DeepSorted([]), [[0, 2048]]);
+    expect(js.length).toBe(2 * 2048 + 1);
+    expect(js.filter(([, v]) => v === 2048)).toEqual([[0, 2048]]); // the token that waits next to the list
+    expect(run(inWasm.api.DeepSorted([]), [[0, 2048]])).toEqual(js);
+    expect(() => run(inWasm.api.DeepSorted([]), [[0, 2049]])).toThrow(); // and that was the last byte
+  });
 });
 
 describe('what has no derivative says so', () => {
