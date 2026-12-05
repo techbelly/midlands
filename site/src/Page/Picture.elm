@@ -85,7 +85,7 @@ init flags =
       , held = False
       , looking = Nothing
       , apart = 0
-      , gezira = 1
+      , gezira = 0.5
       }
     , Task.perform (\_ -> Compile) (Process.sleep 30)
     )
