@@ -12,14 +12,14 @@ import { parseTrueType } from '../../notebook/src/text/ttf.js';
 import { compileLibrary, type CompiledLibrary } from '../../runtime/compile.js';
 import { hasElm } from '../../umgeni/umgeni.mjs';
 // @ts-expect-error: a plain script, shared with the page's host
-import { flow } from '../flow.js';
+import { flow, mixed as mixedBy } from '../flow.js';
 
 const root = new URL('../../', import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, root), 'utf8');
 
 type Stage = { process: string; params: unknown };
 type Paint = { parts: number[][][]; each: Stage[]; then: Stage[] };
-type Plan = { textures: string; width: number; height: number; layers: { name: string; asked: { paints: Paint[] } }[] };
+type Plan = { textures: string; width: number; height: number; layers: { name: string; asked: { paints: Paint[]; mix: Stage[] } }[] };
 
 // The page's Elm, asked for its plan. A compiled Elm program hangs itself
 // on `this` and answers through a port.
@@ -84,8 +84,9 @@ describe.skipIf(!hasElm)('the picture page', () => {
     expect(painted).toMatchSnapshot();
   });
 
-  // MixPixels (roda/over.nl) against the mixing written out: every piece
-  // laid over what its pixel holds, in the order the pieces come.
+  // The mixing the page asks for (roda/over.nl, run as host.js runs it)
+  // against the mixing written out: every piece laid over what its pixel
+  // holds, in the order the pieces come.
   const loop = (painted: number[][]): Map<string, number[]> => {
     const held = new Map<string, number[]>();
     for (const [a, r, g, b, x, y, c] of painted) {
@@ -95,7 +96,7 @@ describe.skipIf(!hasElm)('the picture page', () => {
     }
     return held;
   };
-  const mixed = (painted: number[][]): number[][] => library.api.MixPixels().run(library.api.Covered().run(painted));
+  const mixed = (painted: number[][]): number[][] => mixedBy(library.api, [{ tokens: painted }], plan.layers[0].asked.mix);
   const same = (pixels: number[][], held: Map<string, number[]>, what: string) => {
     const said = pixels.filter(([, , alpha]) => alpha !== 0);
     expect(said.length, what).toBe([...held.values()].filter(([alpha]) => alpha !== 0).length);
@@ -104,6 +105,13 @@ describe.skipIf(!hasElm)('the picture page', () => {
       colour.forEach((value, i) => { if (!Object.is(value, want[i])) throw new Error(`${what}: at ${x}, ${y} the loop has ${want} and Nile ${colour}`); });
     }
   };
+
+  it('asks for every shape\'s pixels to be mixed, by Nile processes the page compiles', () => {
+    for (const layer of plan.layers) {
+      expect(layer.asked.mix.map((stage) => stage.process)).toEqual(['Covered', 'MixPixels']);
+      for (const stage of layer.asked.mix) expect(library.api[stage.process]).toBeTypeOf('function');
+    }
+  });
 
   it('mixes each shape\'s pixels in Nile as a loop would, to the last bit', () => {
     plan.layers.forEach((layer, at) => same(mixed(pieces()[at]), loop(pieces()[at]), layer.name));

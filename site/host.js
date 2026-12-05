@@ -12,13 +12,15 @@
 //       plan is a pipeline lowered for the GPU with the coverage sink.
 //       → { id, coverage, ms }      coverage is the plan's grid, row by row
 //
-//   { ask: 'paint', id, source, key, paints }
+//   { ask: 'paint', id, source, key, paints, mix }
 //       one layer of a picture. Each paint is a stream taken through
 //       processes by name, the last of which gives pixels with their
 //       colours: { parts, each, then }, every part through the `each`
 //       stages by itself, then all of them together through the `then`
-//       stages. A stage is { process, params }. The pixels are kept here
-//       under the key, and a <nile-layer paint="key"> shows them.
+//       stages. A stage is { process, params }. The pixels of all the
+//       paints, one paint after another, go through the `mix` stages,
+//       which say each pixel once. Those are kept here under the key, and
+//       a <nile-layer paint="key"> shows them.
 //       → { id, box, counts, ms }   box is [x, y, width, height] in pixels;
 //                                   counts is, for each paint, how many
 //                                   tokens there were before the first
@@ -38,7 +40,7 @@ import * as rt from '../runtime/cpu/runtime.js';
 import { requestDevice } from '../runtime/gpu/device.js';
 import { createCoverageReadback } from '../runtime/gpu/readback.js';
 import { parseTrueType } from '../notebook/src/text/ttf.js';
-import { flow } from './flow.js';
+import { flow, mixed } from './flow.js';
 
 // A library for each source seen: made once, since making one compiles
 // its WebAssembly.
@@ -75,51 +77,39 @@ async function gpu({ plan, params, input }) {
 // The layers painted, each under its key: an image, and where it goes.
 const painted = new Map();
 
-// A layer's pixels come as tokens: a colour (alpha first, premultiplied),
-// then x, y and coverage. They are laid over one another in the order they
-// come, in a box that just holds them.
-function paint({ source, key, paints }) {
+// A layer's pixels are what its paints' pixels are mixed to by the `mix`
+// stages: each a pixel's middle and then its colour (alpha first,
+// premultiplied). They are put in an image that just holds them.
+function paint({ source, key, paints, mix }) {
   const nile = library(source);
   const started = performance.now(); // a library is made once, and that is not the painting
   const flows = paints.map((one) => flow(nile, one));
-  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
-  for (const { tokens } of flows) {
-    for (const token of tokens) {
-      const x = Math.floor(token[4]), y = Math.floor(token[5]);
-      if (x < left) left = x;
-      if (x > right) right = x;
-      if (y < top) top = y;
-      if (y > bottom) bottom = y;
-    }
-  }
-  if (left > right) {
+  const pixels = mixed(nile, flows, mix).filter((pixel) => pixel[2] > 0);
+  const counts = flows.map((one) => one.counts);
+  if (pixels.length === 0) {
     painted.delete(key);
-    return { box: [0, 0, 0, 0], counts: flows.map((one) => one.counts), ms: performance.now() - started };
+    return { box: [0, 0, 0, 0], counts, ms: performance.now() - started };
   }
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const [x, y] of pixels) {
+    if (x < left) left = x;
+    if (x > right) right = x;
+    if (y < top) top = y;
+    if (y > bottom) bottom = y;
+  }
+  [left, top, right, bottom] = [left, top, right, bottom].map(Math.floor);
   const width = right - left + 1, height = bottom - top + 1;
-  const light = new Float32Array(width * height * 4); // red, green, blue, alpha: premultiplied
-  for (const { tokens } of flows) {
-    for (const [a, r, g, b, x, y, c] of tokens) {
-      const i = ((Math.floor(y) - top) * width + Math.floor(x) - left) * 4;
-      const keep = 1 - a * c;
-      light[i] = r * c + light[i] * keep;
-      light[i + 1] = g * c + light[i + 1] * keep;
-      light[i + 2] = b * c + light[i + 2] * keep;
-      light[i + 3] = a * c + light[i + 3] * keep;
-    }
-  }
   const image = new ImageData(width, height); // a canvas wants colours not premultiplied
-  for (let i = 0; i < light.length; i += 4) {
-    const alpha = light[i + 3];
-    if (alpha <= 0) continue;
-    image.data[i] = (255 * light[i]) / alpha;
-    image.data[i + 1] = (255 * light[i + 1]) / alpha;
-    image.data[i + 2] = (255 * light[i + 2]) / alpha;
+  for (const [x, y, alpha, red, green, blue] of pixels) {
+    const i = ((Math.floor(y) - top) * width + Math.floor(x) - left) * 4;
+    image.data[i] = (255 * red) / alpha;
+    image.data[i + 1] = (255 * green) / alpha;
+    image.data[i + 2] = (255 * blue) / alpha;
     image.data[i + 3] = 255 * alpha;
   }
   painted.set(key, image);
   for (const layer of document.querySelectorAll(`nile-layer[paint="${key}"]`)) layer.show();
-  return { box: [left, top, width, height], counts: flows.map((one) => one.counts), ms: performance.now() - started };
+  return { box: [left, top, width, height], counts, ms: performance.now() - started };
 }
 
 // Paints are done one to a turn, so that the browser can show each layer

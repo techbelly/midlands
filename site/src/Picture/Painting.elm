@@ -1,4 +1,4 @@
-module Picture.Painting exposing (Ends(..), Extent, Font, Glyph, Painting, Stage(..), Token, Tokens(..), encode, gives, noFont, noun, paintings, reads, stages, written)
+module Picture.Painting exposing (Ends(..), Extent, Font, Glyph, Painting, Stage(..), Token, Tokens(..), encode, gives, mixing, noFont, noun, paintings, reads, stages, written)
 
 {-| How each shape of a picture is painted: the stream it starts as, and
 the stages that stream goes through to come out as pixels with their
@@ -359,15 +359,29 @@ reads stage =
             [ Texture.named name, "ApplyTexture", "ExpandSpans" ]
 
 
-{-| A stage as the host is asked to run it: the process's name, and its
-parameters by theirs.
+{-| What a shape's paintings come to, as the host is asked to run it: the
+pixels of all of them, one painting after another, each taken as its colour
+at the strength it covers its pixel with, and laid over what that pixel
+holds (roda/over.nl).
+-}
+mixing : E.Value
+mixing =
+    E.list (\process -> ask process []) [ "Covered", "MixPixels" ]
+
+
+{-| A process the host is asked to run: its name, and its parameters by
+theirs.
+-}
+ask : String -> List ( String, E.Value ) -> E.Value
+ask process params =
+    E.object [ ( "process", E.string process ), ( "params", E.object params ) ]
+
+
+{-| A stage as the host is asked to run it.
 -}
 encode : Extent -> Stage -> E.Value
 encode extent stage =
     let
-        ask process params =
-            E.object [ ( "process", E.string process ), ( "params", E.object params ) ]
-
         view =
             E.list E.float [ extent.perUnit, 0, 0, extent.perUnit, 0, 0 ]
 

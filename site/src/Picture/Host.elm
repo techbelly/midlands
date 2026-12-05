@@ -66,8 +66,9 @@ fontAsked layer { file, text } =
     asked "glyphs" (FontFor layer) [ ( "font", E.string file ), ( "text", E.string text ) ]
 
 
-{-| A layer's pixels are kept by the host under the layer's key, and a
-`<nile-layer>` with that key shows them.
+{-| A layer's pixels are what its paintings' pixels are mixed to. The host
+keeps them under the layer's key, and a `<nile-layer>` with that key shows
+them.
 -}
 layerAsked : { layer : Int, round : Int } -> String -> Extent -> List Painting -> E.Value
 layerAsked { layer, round } source extent paintings =
@@ -76,6 +77,7 @@ layerAsked { layer, round } source extent paintings =
         [ ( "source", E.string source )
         , ( "key", E.string (key layer) )
         , ( "paints", E.list (paint extent) paintings )
+        , ( "mix", Painting.mixing )
         ]
 
 
