@@ -14,7 +14,7 @@ const PROGRAMS: [string, string[]][] = [
   ['gezira + paint scenes', [...library, fixture('paint-scenes.nl')]],
   ['RasterizeParallel', [gezira('types.nl'), gezira('bezier.nl'), gezira('rasterize.nl'), gezira('texture.nl'), roda('rasterize-parallel.nl')]],
   ['RasterizeExact', [gezira('types.nl'), gezira('bezier.nl'), gezira('rasterize.nl'), gezira('texture.nl'), roda('rasterize-parallel.nl'), roda('rasterize-exact.nl')]],
-  ['MixPixels', [gezira('types.nl'), gezira('texture.nl'), roda('spans.nl'), roda('over.nl')]],
+  ['a picture from its painted pixels', [gezira('types.nl'), gezira('texture.nl'), roda('spans.nl'), roda('over.nl'), fixture('over-in-order.nl')]],
   ['chari kernels', [fixture('chari-kernels.nl')]],
 ];
 

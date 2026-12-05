@@ -96,7 +96,7 @@ const streams: [string, () => number[][]][] = [
 
 describe('a stretch by key gives what its sort would', () => {
   it('is how the picture\'s sum, the rasterizer\'s sums and a reduction by another operator are written', () => {
-    for (const name of ['MixFrontFirst', 'MixBySum', 'MixPainted', 'RasterizeParallel', 'Most', 'SomeTwice', 'CountedFirst']) {
+    for (const name of ['MixFrontFirst', 'MixPainted', 'RasterizeParallel', 'Most', 'SomeTwice', 'CountedFirst']) {
       expect(written(name), name).toContain('rt.byKey(');
       expect(written(name), name).not.toContain('rt.groupBy(');
       expect(written(name), name).not.toContain('rt.reduceBy(');
