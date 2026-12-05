@@ -97,7 +97,7 @@ describe.skipIf(!hasElm)('the syntax tree', () => {
     expect(w.forAlls).toHaveLength(2);
     expect(w.forAlls[0].cons).toEqual({ kind: 'varPat', name: 'q' });
     expect(w.forAlls[1].cons).toBe('end');
-    expect(s.forAlls[0].scan).toMatchObject({ name: 'H', op: '+', key: 'y' });
+    expect(s.forAlls[0].scan).toMatchObject({ name: 'H', op: '+', keys: ['y'] });
     expect(p.prologue[0].pipeline[0]).toEqual({ kind: 'groupBy', keys: ['y', 'x'], stable: false });
     expect(p.prologue[0].pipeline[1]).toEqual({
       kind: 'reduceBy',

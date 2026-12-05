@@ -73,7 +73,7 @@ export interface KernelIR {
   // are the (already-lowered) sequential semantics; this records the
   // structure so a parallel backend can lower differently.
   access?: {
-    scan?: { key: number; op: string; identity: number };
+    scan?: { keys: number[]; op: string; identity: number };
     // Window kernels: `key` is the declared segment field offset (`∷ … by
     // @key`), or null for an unsegmented window.
     window?: { key: number | null };

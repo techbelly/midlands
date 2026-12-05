@@ -16,7 +16,8 @@ desugar def fieldsOf
 scanIn def null fieldsOf = {kernel: def, declared: {}}
 scanIn def arm fieldsOf  = scan def arm fieldsOf
 
--- A running sum (or product) within runs of one key.
+-- A running sum (or product) within runs of one key, or of several
+-- fields that are a key together.
 --
 --   ∀ pattern with H = ⊕[e] by @key
 --
@@ -28,20 +29,37 @@ scanIn def arm fieldsOf  = scan def arm fieldsOf
 --       s#H' = H ⊕ e
 --       k#H' = key
 --       on#H' = 1
+--
+-- By several, `by (@y, @x)`, there is a k#H for each (k#H#y, k#H#x), every
+-- one of which the token's must equal.
 scan def arm fieldsOf =
   let declared = arm.scan,
       identity = must (identityOf declared.op) (fmt "'%[…]' has no known identity; scan operators must (so far) be one of + ×" [declared.op]),
       sum      = "s#" ++ declared.name,
-      lastKey  = "k#" ++ declared.name,
       started  = "on#" ++ declared.name,
-      keyed    = keyOf def arm.pattern declared.key fieldsOf,
-      sameRun  = bin "∧" (v started) (bin "=" keyed.key (v lastKey)),
+      keyed    = keysOf def arm.pattern declared.keys fieldsOf,
+      lastKeys = zip keyed.keys (map (lastKeyOf declared) declared.keys),
+      sameRun  = foldl (\same [key, last] -> bin "∧" same (bin "=" key (v last))) (v started) lastKeys,
       body     = [decl declared.name cond{cases: [{value: v sum, cond: sameRun}], otherwise: lit identity}]
                  ++ arm.body
-                 ++ [update sum (bin declared.op (v declared.name) declared.expr), update lastKey keyed.key, update started (lit 1)]
-  in {kernel: {...def, prologue: def.prologue ++ [decl sum (lit identity), decl lastKey (lit 0), decl started (lit 0)],
+                 ++ [update sum (bin declared.op (v declared.name) declared.expr)]
+                 ++ map (\[key, last] -> update last key) lastKeys
+                 ++ [update started (lit 1)]
+  in {kernel: {...def, prologue: def.prologue ++ [decl sum (lit identity)] ++ map (\[key, last] -> decl last (lit 0)) lastKeys ++ [decl started (lit 0)],
                forAlls: map (\other -> if other == arm then {...other, pattern: keyed.pattern, scan: null, body: body} else other) def.forAlls},
-      declared: {scan: {key: declared.key, op: declared.op, identity: identity}}}
+      declared: {scan: {keys: declared.keys, op: declared.op, identity: identity}}}
+
+-- The state that holds the last token's key: one of a name for one key, and
+-- one for each field where there are several.
+lastKeyOf declared key
+  | length declared.keys == 1 = "k#" ++ declared.name
+  | otherwise                 = "k#" ++ declared.name ++ "#" ++ key
+
+-- Each key's field under the ∀'s pattern, the pattern as each has left it
+-- handed to the next.
+keysOf def pattern keys fieldsOf =
+  foldl (\found key -> andKey found (keyOf def found.pattern key fieldsOf)) {pattern: pattern, keys: []} keys
+andKey found one = {pattern: one.pattern, keys: found.keys ++ [one.key]}
 
 identityOf "+" = 0
 identityOf "×" = 1

@@ -96,13 +96,13 @@ type alias Desugared =
     }
 
 
-{-| A scan is a running reduction within runs of one key; a window is each
-token with the one after it, perhaps within segments of one key. Keys are
-fields of the input, by name.
+{-| A scan is a running reduction within runs of one key, which may be
+several fields together; a window is each token with the one after it,
+perhaps within segments of one key. Keys are fields of the input, by name.
 -}
 type Sugar
     = NoSugar
-    | Scan { key : String, operator : String, identity : Float }
+    | Scan { keys : List String, operator : String, identity : Float }
     | Window (Maybe String)
 
 
@@ -133,9 +133,9 @@ sugarDeclared declared =
 
 scanDeclared : V -> Result Error Sugar
 scanDeclared scan =
-    case ( Data.field "op" scan, Data.field "identity" scan ) of
-        ( Str operator, Num identity ) ->
-            Ok (Scan { key = Data.text (Data.field "key" scan), operator = operator, identity = identity })
+    case ( Data.field "op" scan, Data.field "identity" scan, Data.listOf Data.string (Data.field "keys" scan) ) of
+        ( Str operator, Num identity, Just keys ) ->
+            Ok (Scan { keys = keys, operator = operator, identity = identity })
 
         _ ->
             Err (Broken "a scan was declared without its operator")
@@ -154,9 +154,9 @@ access stream sugar =
             Ok Nothing
 
         Scan scan ->
-            offsetOf scan.key "scan key"
+            Results.traverse (\key -> offsetOf key "scan key") scan.keys
                 |> Result.map
-                    (\offset -> Just (Ir.Scan { key = offset, operator = scan.operator, identity = scan.identity }))
+                    (\offsets -> Just (Ir.Scan { keys = offsets, operator = scan.operator, identity = scan.identity }))
 
         Window Nothing ->
             Ok (Just (Ir.Window Nothing))

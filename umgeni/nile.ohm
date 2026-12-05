@@ -47,7 +47,9 @@ Nile {
   ConsPart = "∷" Pat SegBy?   -- pat
            | "∷" "∅"          -- end
   SegBy = byKw "@" ident
-  WithClause = withKw ident "=" redOp "[" Expr "]" byKw "@" ident
+  WithClause = withKw ident "=" redOp "[" Expr "]" byKw ScanKeys
+  ScanKeys = "(" NonemptyListOf<KeyRef, ","> ")"  -- several
+           | KeyRef                               -- one
   Block = indent Statement* dedent
 
   // --- statements ---

@@ -39,7 +39,7 @@ describe('the rasterizer in access-patterns Nile (roda/rasterize-parallel.nl)', 
     expect(('RasterizeParallel' in library.api)).toBe(true);
     // The declared structure is recorded in the IR for parallel backends.
     const wind = library.ir.processes.find((p) => p.name === 'WindScan');
-    expect(wind?.k === 'kernel' && wind.access?.scan).toMatchObject({ key: 1, op: '+', identity: 0 });
+    expect(wind?.k === 'kernel' && wind.access?.scan).toMatchObject({ keys: [1], op: '+', identity: 0 });
     const spans = library.ir.processes.find((p) => p.name === 'SpansOf');
     expect(spans?.k === 'kernel' && spans.access?.window).toEqual({ key: 1 }); // segmented by @y
   });

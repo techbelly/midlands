@@ -91,6 +91,29 @@ describe('one colour over another (roda/over.nl)', () => {
     expect(new Set(pixels.map(([x, y]) => `${x},${y}`)).size).toBe(pixels.length);
   });
 
+  it('is the same picture as a sum of the pieces front first, each times what those in front let through', () => {
+    for (const [count, width, height] of [[40, 3, 3], [600, 16, 11], [5000, 40, 30]]) {
+      const pieces = randomPieces(count, width, height);
+      const want = mixed(pieces);
+      for (const api of [js, wasm]) {
+        const covered = run(api.Covered([]), copy(pieces));
+        const got = run(api.MixBySum([]), copy(covered));
+        expect(got.length).toBe(want.length);
+        got.forEach((pixel, i) => pixel.forEach((value, j) => expect(Math.abs(value - want[i][j])).toBeLessThan(1e-12)));
+        expect(run(api.MixFrontFirst([]), copy(covered).reverse())).toEqual(got);
+      }
+    }
+    // Every pixel a piece was at is said, where MixPixels leaves out one with nothing in it.
+    expect(run(js.MixBySum([]), run(js.Covered([]), [piece([0, 0, 0, 0], 3, 3)]))).toEqual([[3.5, 3.5, 0, 0, 0, 0]]);
+  });
+
+  it('gives the sum the same in JavaScript and in WebAssembly, to the last bit', () => {
+    const covered = run(js.Covered([]), randomPieces(3000, 25, 14));
+    const [byJs, byWasm] = [js, wasm].map((api) => run(api.MixBySum([]), copy(covered)));
+    expect(byJs.length).toBe(byWasm.length);
+    byJs.forEach((pixel, i) => pixel.forEach((value, j) => expect(Object.is(value, byWasm[i][j])).toBe(true)));
+  });
+
   it('agrees with the loop to the last bit, in JavaScript and in WebAssembly', () => {
     for (const [count, width, height] of [[40, 3, 3], [600, 16, 11], [5000, 40, 30]]) {
       const pieces = randomPieces(count, width, height);

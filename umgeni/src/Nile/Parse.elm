@@ -669,7 +669,7 @@ consPart =
         ]
 
 
-{-| `with H = +[ h ] by @y`
+{-| `with H = +[ h ] by @y`, or by several fields, `by (@y, @x)`
 -}
 withClause : Rule A.Scan
 withClause =
@@ -682,7 +682,7 @@ withClause =
         |> keep expr
         |> skip (symbol "]")
         |> skip (keyword "by")
-        |> keep keyRef
+        |> keep (oneOf [ inParentheses keyRef, map List.singleton keyRef ])
 
 
 block : Rule (List Statement)

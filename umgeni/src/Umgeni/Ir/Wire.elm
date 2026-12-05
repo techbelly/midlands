@@ -132,7 +132,7 @@ access declared =
         Just (Scan scan) ->
             let
                 fields =
-                    [ ( "key", E.int scan.key ), ( "op", E.string scan.operator ), ( "identity", E.float scan.identity ) ]
+                    [ ( "keys", E.list E.int scan.keys ), ( "op", E.string scan.operator ), ( "identity", E.float scan.identity ) ]
             in
             [ ( "access", E.object [ ( "scan", E.object fields ) ] ) ]
 

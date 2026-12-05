@@ -61,7 +61,7 @@ stage (here : Scope) : Stage → Stream → Stages and a Stream
 reduced here keys fields stream =
   {stages: [reduceBy{width: width stream.shape,
                      keyIndexes: map (\key -> (P.field stream.shape key).offset) keys,
-                     fields: map (reduction here stream) fields}],
+                     fields: concatMap (reduction here stream) fields}],
    stream: {shape: stream.shape, unordered: false}}
 
 grouped keys stable stream =
@@ -70,6 +70,8 @@ grouped keys stable stream =
 
 -- A reduced field is combined by its operator: a scalar expression over
 -- the two values being combined, #ra and #rb, which the back end names.
+-- A field that is a record is combined number by number, each by that
+-- expression.
 local name = scalar local{name: name}
 reduction here stream field
   | stream.unordered && not (commutative field.op) = fail (fmt mistake.notCommutative [here.who, field.op])
@@ -78,7 +80,9 @@ reduction here stream field
           op = field.op, a = variable "#ra", b = variable "#rb"
       in combined stream field (P.expr ⟦ a op b ⟧ operands)
 variable x = ⟦ x ⟧
-combined stream field scalar{expr} = {index: P.realField stream.shape field.name "ReduceBy field", op: expr}
+combined stream field scalar{expr} =
+  let place = P.field stream.shape field.name
+  in map (\i -> {index: place.offset + i, op: expr}) (range (width place.shape))
 combined stream field _            = fail (fmt mistake.notReals [field.op])
 
 commutative op = member op ["+", "×", "◁", "▷", "∧", "∨"]

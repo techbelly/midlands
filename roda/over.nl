@@ -30,3 +30,20 @@ OverInOrder : Pixel >> Pixel
 
 MixPixels : Pixel >> Pixel
     ⇒ GroupBy stable (@y, @x) → OverInOrder
+
+-- The same picture, as a sum. Take the pieces front first. What a piece
+-- adds to its pixel is its colour, times however much all those in front
+-- of it let through: T, the product so far of their (1 - alpha) at that
+-- pixel. So laid over one another the pieces are added up, and every pixel
+-- a piece was at is said. (To the last bit it is not MixPixels, which does
+-- the same arithmetic in another order.)
+Showing : Pixel >> Pixel
+    ∀ (x, y, C) with T = ×[ 1 - C.a ] by (@y, @x)
+        >> (x, y, C × T)
+
+MixFrontFirst : Pixel >> Pixel
+    ⇒ GroupBy stable (@y, @x) → Showing → ReduceBy (@y, @x; C ⊕ +)
+
+-- And for pieces in the order they were painted, the last in front.
+MixBySum : Pixel >> Pixel
+    ⇒ Reverse → MixFrontFirst

@@ -113,13 +113,13 @@ type Cons
     | ConsEnd
 
 
-{-| `with H = +[ h ] by @y`
+{-| `with H = +[ h ] by @y`, or `by (@y, @x)`
 -}
 type alias Scan =
     { name : String
     , op : String
     , expr : Expr
-    , key : String
+    , keys : List String
     }
 
 

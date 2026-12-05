@@ -112,10 +112,11 @@ type alias Kernel =
 
 {-| What a kernel was written with, for a back end that would lower it
 another way: a running reduction within key groups, or a window. A key is
-a field of the token, known by its offset there.
+a field of the token, known by its offset there, and a scan's may be
+several fields together.
 -}
 type Access
-    = Scan { key : Int, operator : String, identity : Float }
+    = Scan { keys : List Int, operator : String, identity : Float }
     | Window (Maybe Int) -- the segment key, if segmented
 
 

@@ -197,7 +197,12 @@ withASegment majorKey kernel =
                 Err "carries state across tokens without declaring a scan or window by the grid's major key"
 
             Just (Scan scan) ->
-                byMajorKey scan.key "scans by a field that is not the grid's major key"
+                case scan.keys of
+                    [ key ] ->
+                        byMajorKey key "scans by a field that is not the grid's major key"
+
+                    _ ->
+                        Err "scans by several fields together, where a thread has one segment, by the grid's major key"
 
             Just (Window Nothing) ->
                 Err "the window must declare its segment ('∷ … by @key') to run one segment per thread"

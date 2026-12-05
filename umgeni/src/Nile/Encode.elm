@@ -170,7 +170,7 @@ scan running =
         [ ( "name", Str running.name )
         , ( "op", Str running.op )
         , ( "expr", expr running.expr )
-        , ( "key", Str running.key )
+        , ( "keys", list Str running.keys )
         ]
 
 
