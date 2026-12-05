@@ -47,3 +47,7 @@ MixFrontFirst : Pixel >> Pixel
 -- And for pieces in the order they were painted, the last in front.
 MixBySum : Pixel >> Pixel
     ⇒ Reverse → MixFrontFirst
+
+-- From painted pixels, in the order they were painted, to the picture.
+MixPainted : PaintedPixel >> Pixel
+    ⇒ Reverse → Covered → MixFrontFirst

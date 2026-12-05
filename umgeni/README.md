@@ -111,7 +111,10 @@ the order they run:
 **IR to code**
 
 - [Js](src/Umgeni/Js.elm) writes JavaScript meant to be read; its header
-  has an example. [CLike](src/Umgeni/CLike.elm) is expressions as text,
+  has an example. [ByKey](src/Umgeni/ByKey.elm) finds the stretches of a
+  pipeline that work group by group (a `GroupBy`, kernels that keep
+  nothing or keep it by the key, a `ReduceBy`), which Js writes with a
+  table by key and no sort. [CLike](src/Umgeni/CLike.elm) is expressions as text,
   and [CLike/Statements](src/Umgeni/CLike/Statements.elm) statements, both
   shared with WGSL. [Scalar](src/Umgeni/Scalar.elm) is the one table of
   operators.

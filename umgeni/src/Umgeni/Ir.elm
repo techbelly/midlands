@@ -20,6 +20,7 @@ module Umgeni.Ir exposing
     , allNodes
     , allStatements
     , calls
+    , carried
     , inputWidthOf
     , localReads
     , mapArguments
@@ -296,6 +297,35 @@ inputWidthOf fused =
         )
         fused.runs
         |> List.head
+
+
+{-| The output slot that is the input slot `key`, untouched, in every `>>`
+of the body: where the key is to be found by the next stage. None, if no
+slot is.
+-}
+carried : Kernel -> Int -> Maybe Int
+carried kernel key =
+    let
+        emitted statement =
+            case statement of
+                Emit values ->
+                    Just values
+
+                _ ->
+                    Nothing
+
+        emits =
+            List.filterMap emitted (allStatements kernel.body)
+
+        isKey slot values =
+            List.head (List.drop slot values) == Just (Input key)
+    in
+    if List.isEmpty emits then
+        Nothing
+
+    else
+        List.filter (\slot -> List.all (isKey slot) emits) (List.range 0 (kernel.outputWidth - 1))
+            |> List.head
 
 
 {-| The parameter slots a run reads, in order. A run's output depends on

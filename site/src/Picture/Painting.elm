@@ -361,12 +361,12 @@ reads stage =
 
 {-| What a shape's paintings come to, as the host is asked to run it: the
 pixels of all of them, one painting after another, each taken as its colour
-at the strength it covers its pixel with, and laid over what that pixel
-holds (roda/over.nl).
+at the strength it covers its pixel with, and the later laid over the
+earlier (roda/over.nl).
 -}
 mixing : E.Value
 mixing =
-    E.list (\process -> ask process []) [ "Covered", "MixPixels" ]
+    E.list (\process -> ask process []) [ "MixPainted" ]
 
 
 {-| A process the host is asked to run: its name, and its parameters by

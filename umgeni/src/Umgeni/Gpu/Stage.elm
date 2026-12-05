@@ -183,13 +183,13 @@ withASegment majorKey kernel =
     let
         byMajorKey declared otherwise =
             if declared == majorKey then
-                Ok (carried kernel majorKey)
+                Ok (Ir.carried kernel majorKey)
 
             else
                 Err otherwise
     in
     if not (keepsState kernel) then
-        Ok (carried kernel majorKey)
+        Ok (Ir.carried kernel majorKey)
 
     else
         case kernel.access of
@@ -223,35 +223,6 @@ keepsState kernel =
                     False
     in
     List.any isSetState (Ir.allStatements (kernel.body ++ kernel.flush))
-
-
-{-| The output slot that is the input slot `key`, untouched, in every `>>`
-of the body: where the key is to be found by the next stage. None, if no
-slot is.
--}
-carried : Kernel -> Int -> Maybe Int
-carried kernel key =
-    let
-        emitted statement =
-            case statement of
-                Emit values ->
-                    Just values
-
-                _ ->
-                    Nothing
-
-        emits =
-            List.filterMap emitted (Ir.allStatements kernel.body)
-
-        isKey slot values =
-            List.head (List.drop slot values) == Just (Input key)
-    in
-    if List.isEmpty emits then
-        Nothing
-
-    else
-        List.filter (\slot -> List.all (isKey slot) emits) (List.range 0 (kernel.outputWidth - 1))
-            |> List.head
 
 
 

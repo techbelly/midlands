@@ -67,17 +67,36 @@ export function sortTokens(buffer: Token[], keys: number[]): Token[] {
 
 // A barrier is a function on finite streams: buffer every token, apply f at
 // end of stream, emit the result (whole, to a stage that takes batches).
-function barrier(f: (ts: Token[]) => Token[]): Op {
+// One that only reads what it is given (`reads`) takes a stream handed to
+// it whole as it is, and holds no copy of it.
+function barrier(f: (ts: Token[]) => Token[], reads = false): Op {
   let buffer: Token[] = [];
+  let whole: Token[] | null = null; // a stream handed over whole, and nothing since
   let emit: Emit = () => {};
   let emitAll: ((ts: Token[]) => void) | null = null;
+  const own = () => {
+    if (whole !== null) {
+      buffer = whole.slice();
+      whole = null;
+    }
+  };
   return {
     push(t) {
+      own();
       buffer.push(t);
     },
+    pushAll(ts) {
+      if (reads && whole === null && buffer.length === 0) {
+        whole = ts;
+        return;
+      }
+      own();
+      for (const t of ts) buffer.push(t);
+    },
     end() {
-      const out = f(buffer);
+      const out = f(whole ?? buffer);
       buffer = [];
+      whole = null;
       if (emitAll) emitAll(out);
       else for (const t of out) emit(t);
     },
@@ -127,7 +146,103 @@ export function reduceBy(
   };
 }
 
-export const reverse = (): Op => barrier((ts) => ts.reverse());
+export const reverse = (): Op =>
+  barrier((ts) => {
+    const out: Token[] = new Array(ts.length);
+    for (let i = 0; i < ts.length; i++) out[i] = ts[ts.length - 1 - i];
+    return out;
+  }, true);
+
+// A stretch of a pipeline that works key by key, with no sort. Where a
+// GroupBy is followed by kernels that keep nothing, or keep it by that key,
+// and then by a ReduceBy by it, the compiler writes the three as one stage
+// (Umgeni.ByKey says when, Umgeni.Js how). Every key is given a cell; what
+// the kernels keep and what the reduction has so far are tables with a row
+// for each cell; and each token is taken in the order it came, with its
+// cell. The groups are then given in the order of their keys. Every number
+// is what the sort and the stages after it would have made: the tokens of
+// one key still meet in the order they arrived.
+export interface Keyed {
+  take(t: Token, cell: number): void;
+  give(cell: number, emit: Emit): void;
+}
+
+export const byKey = (keyIndexes: number[], make: (cells: number) => Keyed): Op =>
+  barrier((ts) => {
+    const out: Token[] = [];
+    if (ts.length === 0) return out;
+    const emit = (t: Token) => {
+      out.push(t);
+    };
+    const grid = gridOf(ts, keyIndexes);
+    if (grid !== null) {
+      // Cells in rows: a cell's number is its keys' whole parts, major
+      // first, so the cells in order are the keys in order.
+      const { base, size, count } = grid;
+      const keyed = make(count);
+      for (const t of ts) {
+        let cell = 0;
+        for (let j = 0; j < keyIndexes.length; j++) cell = cell * size[j] + Math.floor(t[keyIndexes[j]]) - base[j];
+        keyed.take(t, cell);
+      }
+      for (let cell = 0; cell < count; cell++) keyed.give(cell, emit);
+      return out;
+    }
+    // Keys that make no grid: a cell for each as it is first met, and the
+    // cells put in the order of their keys afterwards.
+    const cells = new Int32Array(ts.length);
+    const first: Token[] = [];
+    const met = new Map<number, unknown>();
+    const last = keyIndexes.length - 1;
+    ts.forEach((t, i) => {
+      let under = met;
+      for (let j = 0; j < last; j++) {
+        let next = under.get(t[keyIndexes[j]]) as Map<number, unknown> | undefined;
+        if (next === undefined) under.set(t[keyIndexes[j]], (next = new Map()));
+        under = next;
+      }
+      let cell = under.get(t[keyIndexes[last]]) as number | undefined;
+      if (cell === undefined) {
+        cell = first.length;
+        under.set(t[keyIndexes[last]], cell);
+        first.push(t);
+      }
+      cells[i] = cell;
+    });
+    const keyed = make(first.length);
+    ts.forEach((t, i) => keyed.take(t, cells[i]));
+    const inOrder = first.map((_, cell) => cell).sort((a, b) => {
+      for (const k of keyIndexes) if (first[a][k] !== first[b][k]) return first[a][k] - first[b][k];
+      return 0;
+    });
+    for (const cell of inOrder) keyed.give(cell, emit);
+    return out;
+  }, true);
+
+// The keys as a grid, if they make one: every key a whole number plus the
+// same part of one (a pixel's middle is its number and a half), and not so
+// spread out that most of the grid would be empty. Then a key's place is
+// its whole part less the least there is.
+function gridOf(ts: Token[], keyIndexes: number[]): { base: number[]; size: number[]; count: number } | null {
+  const base: number[] = [];
+  const size: number[] = [];
+  let count = 1;
+  for (const k of keyIndexes) {
+    const part = ts[0][k] - Math.floor(ts[0][k]);
+    let min = Infinity;
+    let max = -Infinity;
+    for (const t of ts) {
+      const v = t[k];
+      if (v - Math.floor(v) !== part) return null; // and so for a key that is not a number
+      if (v < min) min = v;
+      if (v > max) max = v;
+    }
+    base.push(Math.floor(min));
+    size.push(Math.floor(max) - Math.floor(min) + 1);
+    count *= size[size.length - 1];
+  }
+  return count <= 4 * ts.length + 1024 ? { base, size, count } : null;
+}
 
 // DupCat: the first branch streams; the second replays the buffered input
 // once the first has finished.

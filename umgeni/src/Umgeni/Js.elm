@@ -81,6 +81,7 @@ the source and the rest is JavaScript as before.
 
 import Json.Encode as E
 import Set
+import Umgeni.ByKey as ByKey exposing (ByKey, Taken(..))
 import Umgeni.CLike as CLike exposing (Dialect)
 import Umgeni.CLike.Statements as Statements exposing (Slots)
 import Umgeni.Ir as Ir exposing (Fused, FusedStage, Kernel, Module, Process(..), Run(..), ScalarExpr(..), Stage(..), Statement(..))
@@ -176,7 +177,7 @@ define options process written =
             else
                 let
                     ( parts, after ) =
-                        mapThrough (part options fused.paramWidth) fused.runs written
+                        mapThrough (part options fused.paramWidth) (ByKey.taken fused.runs) written
                 in
                 Ok (kept fused.name parts after)
 
@@ -265,26 +266,36 @@ oneWasmModule fused written =
             Ok (kept fused.name [ { code = code, holdsStream = False, reads = reads } ] after)
 
 
-{-| One run of a fused pipeline as a part of it: a stage the runtime
-supplies, or kernels, in WebAssembly if that was asked for and can be.
+{-| One part of a fused pipeline: a stage the runtime supplies; kernels,
+in WebAssembly if that was asked for and can be; or a stretch that works
+key by key, which holds the stream as the sort in it would have.
 -}
-part : Options -> Int -> Run -> Written -> ( Part, Written )
-part options paramWidth run written =
-    let
-        made code =
-            { code = code, holdsStream = holdsStream run, reads = Ir.paramReads run }
-    in
-    case run of
-        Whole stage ->
-            ( made (wholeStream options stage), written )
+part : Options -> Int -> Taken -> Written -> ( Part, Written )
+part options paramWidth taken written =
+    case taken of
+        Keyed stretch ->
+            let
+                reads =
+                    Ir.paramReads (Kernels stretch.stages) ++ Ir.paramReads (Whole (ReduceBy stretch.width [] stretch.fields))
+            in
+            ( { code = byKey options stretch, holdsStream = True, reads = Set.toList (Set.fromList reads) }, written )
 
-        Kernels stages ->
-            if options.wasm && Wasm.inWasm run then
-                wasmPart [ run ] (inputWidth stages) paramWidth written
-                    |> Tuple.mapFirst made
+        AsItIs run ->
+            let
+                made code =
+                    { code = code, holdsStream = holdsStream run, reads = Ir.paramReads run }
+            in
+            case run of
+                Whole stage ->
+                    ( made (wholeStream options stage), written )
 
-            else
-                ( made (runOfKernels options stages), written )
+                Kernels stages ->
+                    if options.wasm && Wasm.inWasm run then
+                        wasmPart [ run ] (inputWidth stages) paramWidth written
+                            |> Tuple.mapFirst made
+
+                    else
+                        ( made (runOfKernels options stages), written )
 
 
 {-| A run after which the stream is whole again: where a later run over the
@@ -720,6 +731,191 @@ declared names =
 
     else
         "let " ++ String.join ", " names ++ ";"
+
+
+
+-- BY KEY: kernels and a reduction, each key's state and sums in its own place
+
+
+{-| A stretch that works key by key (Umgeni.ByKey), with no sort. This,
+
+    Showing : Pixel >> Pixel
+        ∀ (x, y, C) with T = ×[ 1 - C.a ] by (@y, @x)
+            >> (x, y, C × T)
+
+    … → GroupBy stable (@y, @x) → Showing → ReduceBy (@y, @x; C ⊕ +)
+
+becomes one stage. The runtime (`rt.byKey`) gives every key a cell, says
+how many there are, and then hands each token over with its cell. What a
+kernel keeps is a table with a row for each cell, and so is what the
+reduction has so far (`KEPT`, and `SEEN` for whether a cell has had a
+token). The kernels are written as in a run, each calling the next, and
+the last calls the reduction:
+
+    () => rt.byKey([1, 0], (CELLS) => { // by key: Showing, then ReduceBy
+      let CELL = 0;
+      const S0 = new Float64Array(CELLS).fill(1);
+      function st0(a0, a1, a2, a3, a4, a5) {
+        …the body, its running product at S0[CELL]
+        st1(a0, a1, (a2 * _T), …);
+      }
+      const KEPT = new Float64Array(6 * CELLS);
+      const SEEN = new Uint8Array(CELLS);
+      function st1(a0, a1, a2, a3, a4, a5) {
+        const at = 6 * CELL;
+        if (SEEN[CELL] === 0) { SEEN[CELL] = 1; KEPT[at] = a0; … return; }
+        { const __ra = KEPT[at + 2], __rb = a2; KEPT[at + 2] = (__ra + __rb); }
+        …
+      }
+      return {
+        take(t, cell) { CELL = cell; st0(t[0], …); },
+        give(cell, emit) { if (SEEN[cell] !== 0) { const at = 6 * cell; emit([KEPT[at], …]); } },
+      };
+    }),
+
+-}
+byKey : Options -> ByKey -> String
+byKey options stretch =
+    let
+        reduction =
+            String.fromInt (List.length stretch.stages)
+
+        firstWidth =
+            if List.isEmpty stretch.stages then
+                stretch.width
+
+            else
+                inputWidth stretch.stages
+
+        called =
+            String.join ", then " (List.map .name stretch.stages ++ [ "ReduceBy" ])
+    in
+    lines
+        (List.concat
+            [ [ "rt.byKey([" ++ String.join ", " (List.map String.fromInt stretch.keys) ++ "], (CELLS) => { // by key: " ++ called
+              , "  let CELL = 0;"
+              ]
+            , List.concat (List.indexedMap (stageByKey options) stretch.stages)
+            , reductionByKey options reduction stretch
+            , [ "  return {"
+              , "    take(t, cell) { CELL = cell; st0(" ++ numbered firstWidth (\i -> "t[" ++ i ++ "]") ++ "); },"
+              , "    give(cell, emit) { if (SEEN[cell] !== 0) { const at = " ++ String.fromInt stretch.width ++ " * cell; emit([" ++ numbered stretch.width soFar ++ "]); } },"
+              , "  };"
+              , "})"
+              ]
+            ]
+        )
+
+
+{-| A number of what the reduction has so far for a cell, `at` being where
+the cell's row starts.
+-}
+soFar : String -> String
+soFar i =
+    if i == "0" then
+        "KEPT[at]"
+
+    else
+        "KEPT[at + " ++ i ++ "]"
+
+
+{-| A kernel of a stretch by key: a stage of a run, never the last (after
+the kernels comes the reduction). If it keeps a running sum by the key,
+that is one number for each cell, in the table `Sj`, which starts as the
+sum's identity.
+
+sugar.mooi wrote the sum as state: the sum, the last token's key field by
+field, and whether a token has come, which it asks about before it trusts
+the sum. In a cell the answers are known: the key is the token's own, and
+a token has come or the sum is still its identity. So those are locals
+here that say so, and only the sum is kept.
+
+    const S0 = new Float64Array(CELLS).fill(1);
+    function st0(a0, a1, a2, a3, a4, a5) {
+      let K0_1 = a1, K0_2 = a0, K0_3 = 1;
+      …the body, its sum at S0[CELL]
+    }
+
+-}
+stageByKey : Options -> Int -> FusedStage -> List String
+stageByKey options number stage =
+    let
+        inARun =
+            stageAt options { number = number, isLast = False } stage
+
+        slots =
+            inARun.slots
+
+        keys =
+            case stage.kernel.access of
+                Just (Ir.Scan scan) ->
+                    scan.keys
+
+                _ ->
+                    []
+
+        known i =
+            "K" ++ inARun.number ++ "_" ++ String.fromInt i
+
+        inCell i =
+            if i == 0 then
+                "S" ++ inARun.number ++ "[CELL]"
+
+            else
+                known i
+
+        byCell =
+            { slots | state = inCell }
+
+        keeps =
+            not (List.isEmpty stage.kernel.stateInit)
+
+        identity =
+            Maybe.withDefault "0" (Maybe.map (expression options byCell) (List.head stage.kernel.stateInit))
+
+        knownInACell =
+            List.indexedMap (\i key -> known (i + 1) ++ " = " ++ slots.input key) keys
+                ++ [ known (List.length keys + 1) ++ " = 1" ]
+    in
+    List.concat
+        [ when keeps [ "  const S" ++ inARun.number ++ " = new Float64Array(CELLS).fill(" ++ identity ++ ");" ]
+        , [ "  function st" ++ inARun.number ++ "(" ++ inARun.arguments ++ ") {" ]
+        , when keeps [ "    " ++ declared knownInACell ]
+        , [ statements options byCell "    " stage.kernel.body
+          , "  }"
+          ]
+        ]
+
+
+{-| The reduction of a stretch by key, as the function after the last
+kernel's. The first token of a key is kept whole, and each one after it is
+combined into what is kept, field by field as the `ReduceBy` says, the
+operator an expression over what there is so far and the newcomer.
+-}
+reductionByKey : Options -> String -> ByKey -> List String
+reductionByKey options number stretch =
+    let
+        width =
+            String.fromInt stretch.width
+
+        combined ( index, operator ) =
+            ("    { const " ++ local "#ra" ++ " = " ++ soFar (String.fromInt index) ++ ", " ++ local "#rb" ++ " = a" ++ String.fromInt index ++ "; ")
+                ++ (soFar (String.fromInt index) ++ " = " ++ overParams options operator ++ "; }")
+    in
+    List.concat
+        [ [ "  const KEPT = new Float64Array(" ++ width ++ " * CELLS);"
+          , "  const SEEN = new Uint8Array(CELLS);"
+          , "  function st" ++ number ++ "(" ++ numbered stretch.width (\i -> "a" ++ i) ++ ") {"
+          , "    const at = " ++ width ++ " * CELL;"
+          , "    if (SEEN[CELL] === 0) {"
+          , "      SEEN[CELL] = 1;"
+          , "      " ++ String.join " " (List.map (\i -> soFar (String.fromInt i) ++ " = a" ++ String.fromInt i ++ ";") (List.range 0 (stretch.width - 1)))
+          , "      return;"
+          , "    }"
+          ]
+        , List.map combined stretch.fields
+        , [ "  }" ]
+        ]
 
 
 

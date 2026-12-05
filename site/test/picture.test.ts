@@ -97,23 +97,24 @@ describe.skipIf(!hasElm)('the picture page', () => {
     return held;
   };
   const mixed = (painted: number[][]): number[][] => mixedBy(library.api, [{ tokens: painted }], plan.layers[0].asked.mix);
+  // The page's mixing adds the pieces up front first, where the loop lays
+  // them down back first: the same numbers but for the last place or two.
   const same = (pixels: number[][], held: Map<string, number[]>, what: string) => {
-    const said = pixels.filter(([, , alpha]) => alpha !== 0);
-    expect(said.length, what).toBe([...held.values()].filter(([alpha]) => alpha !== 0).length);
-    for (const [x, y, ...colour] of said) {
+    expect(pixels.length, what).toBe(held.size);
+    for (const [x, y, ...colour] of pixels) {
       const want = held.get(`${x},${y}`)!;
-      colour.forEach((value, i) => { if (!Object.is(value, want[i])) throw new Error(`${what}: at ${x}, ${y} the loop has ${want} and Nile ${colour}`); });
+      colour.forEach((value, i) => { if (!(Math.abs(value - want[i]) < 1e-12)) throw new Error(`${what}: at ${x}, ${y} the loop has ${want} and Nile ${colour}`); });
     }
   };
 
   it('asks for every shape\'s pixels to be mixed, by Nile processes the page compiles', () => {
     for (const layer of plan.layers) {
-      expect(layer.asked.mix.map((stage) => stage.process)).toEqual(['Covered', 'MixPixels']);
+      expect(layer.asked.mix.map((stage) => stage.process)).toEqual(['MixPainted']);
       for (const stage of layer.asked.mix) expect(library.api[stage.process]).toBeTypeOf('function');
     }
   });
 
-  it('mixes each shape\'s pixels in Nile as a loop would, to the last bit', () => {
+  it('mixes each shape\'s pixels in Nile as a loop would', () => {
     plan.layers.forEach((layer, at) => same(mixed(pieces()[at]), loop(pieces()[at]), layer.name));
   });
 

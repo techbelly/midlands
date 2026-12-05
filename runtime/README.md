@@ -11,8 +11,9 @@ the notebook's pages.
 - [cpu/](cpu/): the streaming runtime the generated JavaScript calls as
   `rt`. [op.ts](cpu/op.ts) is the protocol (push a token, end, say where
   output goes) and how stages join. [stages.ts](cpu/stages.ts) is the stages
-  that need a whole stream: sorts, groups, reductions, reverse, and the two
-  that duplicate. [memo.ts](cpu/memo.ts) keeps work between runs.
+  that need a whole stream: sorts, groups, reductions, reverse, the two
+  that duplicate, and `byKey`, which gives each key a cell for a stretch
+  the compiler wrote without its sort. [memo.ts](cpu/memo.ts) keeps work between runs.
   [wasm-instance.ts](cpu/wasm-instance.ts) drives a WebAssembly module.
   [api.ts](cpu/api.ts) is the library as a host sees it, and
   [runtime.ts](cpu/runtime.ts) is all of these under one name.
