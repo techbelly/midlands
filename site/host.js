@@ -12,19 +12,28 @@
 //       plan is a pipeline lowered for the GPU with the coverage sink.
 //       → { id, coverage, ms }      coverage is the plan's grid, row by row
 //
-//   { ask: 'paint', id, source, key, paints, mix }
+//   { ask: 'paint', id, source, key, paints, mix, into }
 //       one layer of a picture. Each paint is a stream taken through
 //       processes by name, the last of which gives pixels with their
 //       colours: { parts, each, then }, every part through the `each`
 //       stages by itself, then all of them together through the `then`
 //       stages. A stage is { process, params }. The pixels of all the
-//       paints, one paint after another, go through the `mix` stages,
+//       paints, the last paint's first, go through the `mix` stages,
 //       which say each pixel once. Those are kept here under the key, and
 //       a <nile-layer paint="key"> shows them.
-//       → { id, box, counts, ms }   box is [x, y, width, height] in pixels;
+//       `into`, if it is there, is { key, round, last }: the layer is part
+//       of a whole picture too, kept under that key and mixed by the same
+//       stages from the paints' pixels as each layer hands them on. The
+//       layers of a round must be asked for front first, and `last` says
+//       which is the one at the back.
+//       → { id, box, counts, ms, whole }
+//                                   box is [x, y, width, height] in pixels;
 //                                   counts is, for each paint, how many
 //                                   tokens there were before the first
-//                                   stage and after each
+//                                   stage and after each; whole is there
+//                                   with the last layer: { box, pixels },
+//                                   the picture's box and how many pixels
+//                                   it has
 //
 //   { ask: 'stream', id, source, paint, stages, limit }
 //       the tokens a paint's stream holds after so many of its stages, or
@@ -40,7 +49,7 @@ import * as rt from '../runtime/cpu/runtime.js';
 import { requestDevice } from '../runtime/gpu/device.js';
 import { createCoverageReadback } from '../runtime/gpu/readback.js';
 import { parseTrueType } from '../notebook/src/text/ttf.js';
-import { flow, mixed } from './flow.js';
+import { flow, mixed, mixing, takeFrontFirst } from './flow.js';
 
 // A library for each source seen: made once, since making one compiles
 // its WebAssembly.
@@ -79,16 +88,24 @@ const painted = new Map();
 
 // A layer's pixels are what its paints' pixels are mixed to by the `mix`
 // stages: each a pixel's middle and then its colour (alpha first,
-// premultiplied). They are put in an image that just holds them.
-function paint({ source, key, paints, mix }) {
+// premultiplied). They are put in an image that just holds them. With
+// `into`, the paints' pixels are handed on to a whole picture as well.
+function paint({ source, key, paints, mix, into }) {
   const nile = library(source);
   const started = performance.now(); // a library is made once, and that is not the painting
   const flows = paints.map((one) => flow(nile, one));
-  const pixels = mixed(nile, flows, mix).filter((pixel) => pixel[2] > 0);
-  const counts = flows.map((one) => one.counts);
+  const box = show(key, mixed(nile, flows, mix));
+  const whole = into ? intoPicture(nile, into, flows, mix) : null;
+  return { box, counts: flows.map((one) => one.counts), ms: performance.now() - started, ...(whole ? { whole } : {}) };
+}
+
+// Pixels kept under a key as an image, for a <nile-layer> to show: the box
+// that just holds them is given back.
+function show(key, mixedPixels) {
+  const pixels = mixedPixels.filter((pixel) => pixel[2] > 0);
   if (pixels.length === 0) {
     painted.delete(key);
-    return { box: [0, 0, 0, 0], counts, ms: performance.now() - started };
+    return [0, 0, 0, 0];
   }
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
   for (const [x, y] of pixels) {
@@ -109,7 +126,23 @@ function paint({ source, key, paints, mix }) {
   }
   painted.set(key, image);
   for (const layer of document.querySelectorAll(`nile-layer[paint="${key}"]`)) layer.show();
-  return { box: [left, top, width, height], counts, ms: performance.now() - started };
+  return [left, top, width, height];
+}
+
+// A whole picture, mixed as its layers are painted. The layers must come
+// front first. Each one's pixels are taken and let go, so what is held is
+// the picture so far and not the pixels of every layer. A layer of another
+// round starts the picture again. With the last layer the picture is
+// shown under its key, and what is said of it is given back.
+const pictures = new Map();
+function intoPicture(nile, { key, round, last }, flows, mix) {
+  let picture = pictures.get(key);
+  if (!picture || picture.round !== round) pictures.set(key, (picture = { round, mixing: mixing(nile, mix) }));
+  takeFrontFirst(picture.mixing, flows);
+  if (!last) return null;
+  pictures.delete(key);
+  const pixels = picture.mixing.end();
+  return { box: show(key, pixels), pixels: pixels.length };
 }
 
 // Paints are done one to a turn, so that the browser can show each layer

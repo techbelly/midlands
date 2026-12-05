@@ -79,6 +79,7 @@ init flags =
       , picture = Result.andThen Scene.read (List.head flags.texts |> Result.fromMaybe "the page gave this figure no picture")
       , compiled = Nothing
       , layers = []
+      , whole = Nothing
       , round = 0
       , chosen = Nothing
       , held = False
@@ -99,6 +100,7 @@ type alias Model =
     , picture : Result String Scene
     , compiled : Maybe (Result String Compiled)
     , layers : List Layer -- one for each shape, back to front
+    , whole : Maybe Host.Whole -- the whole picture, once the host has mixed it from the layers' pixels
     , round : Int -- how many times the picture has been painted again
     , chosen : Maybe Int -- the layer pointed at or clicked
     , held : Bool -- whether the chosen layer stays chosen as the pointer moves on
@@ -187,18 +189,21 @@ update msg model =
                     ( model, Cmd.none )
 
         Answered (FontRead index (Ok font)) ->
-            let
-                withFont =
-                    { model | layers = changeAt index (\layer -> { layer | font = Just font }) model.layers }
-            in
-            ( withFont, askFor withFont index )
+            askForLayersOnceFontsAreRead
+                { model | layers = changeAt index (\layer -> { layer | font = Just font }) model.layers }
 
         Answered (FontRead index (Err why)) ->
-            ( { model | layers = changeAt index (\layer -> { layer | painted = Just (Err why) }) model.layers }, Cmd.none )
+            askForLayersOnceFontsAreRead
+                { model | layers = changeAt index (\layer -> { layer | painted = Just (Err why) }) model.layers }
 
         Answered (LayerDone { layer, round } painted) ->
             if round == model.round then
-                ( { model | layers = changeAt layer (\one -> { one | painted = Just painted }) model.layers }, Cmd.none )
+                ( { model
+                    | layers = changeAt layer (\one -> { one | painted = Just painted }) model.layers
+                    , whole = wholeSaid painted model.whole
+                  }
+                , Cmd.none
+                )
 
             else
                 ( model, Cmd.none )
@@ -241,11 +246,25 @@ update msg model =
                 { model
                     | round = model.round + 1
                     , layers = List.map (\layer -> { layer | painted = Nothing }) model.layers
+                    , whole = Nothing
                     , looking = Nothing
                 }
 
         Ignored ->
             ( model, Cmd.none )
+
+
+{-| The whole picture, if the host has just said what it came to; else as
+it was.
+-}
+wholeSaid : Result String Painted -> Maybe Host.Whole -> Maybe Host.Whole
+wholeSaid painted before =
+    case Result.toMaybe painted |> Maybe.andThen .whole of
+        Just whole ->
+            Just whole
+
+        Nothing ->
+            before
 
 
 withTokens : Place -> Result String (List Token) -> Looking -> Looking
@@ -278,27 +297,78 @@ compile flags scene =
             )
 
 
-{-| Every layer asked for, back to front.
+{-| The whole picture asked for. The host mixes it from the layers'
+pixels as it paints them, and for that wants the layer in front first. So
+text is asked for its letters before anything is painted, and the layers
+are asked for when the last of the letters have come.
 -}
 askForAll : Model -> ( Model, Cmd Msg )
 askForAll model =
-    -- Elm sends a batch to a port last first. Turned round, the host is asked back to front.
-    ( model, Cmd.batch (List.reverse (List.indexedMap (\index _ -> askFor model index) model.layers)) )
+    case List.filterMap identity (List.indexedMap fontWanted model.layers) of
+        [] ->
+            ( model, askForLayers model )
+
+        fonts ->
+            ( model, Cmd.batch fonts )
 
 
-{-| A layer asked to be painted. Text is asked for its letters first, and
-is painted when they have come.
+{-| A text layer's letters asked for, if it has not got them.
 -}
-askFor : Model -> Int -> Cmd Msg
-askFor model index =
+fontWanted : Int -> Layer -> Maybe (Cmd Msg)
+fontWanted index layer =
+    case ( layer.shape.outline, waitsForFont layer ) of
+        ( Text words, True ) ->
+            Just (toHost (Host.fontAsked index { file = fontFile, text = words.text }))
+
+        _ ->
+            Nothing
+
+
+{-| Whether a layer is text whose letters have not come, and have not
+failed to.
+-}
+waitsForFont : Layer -> Bool
+waitsForFont layer =
+    case layer.shape.outline of
+        Text _ ->
+            layer.font == Nothing && failed layer == Nothing
+
+        Path _ ->
+            False
+
+
+askForLayersOnceFontsAreRead : Model -> ( Model, Cmd Msg )
+askForLayersOnceFontsAreRead model =
+    if List.any waitsForFont model.layers then
+        ( model, Cmd.none )
+
+    else
+        ( model, askForLayers model )
+
+
+{-| Every layer that can be painted asked for, front first: the one at the
+back is the last, and says so.
+-}
+askForLayers : Model -> Cmd Msg
+askForLayers model =
+    let
+        toPaint =
+            List.indexedMap Tuple.pair model.layers
+                |> List.filter (\( _, layer ) -> failed layer == Nothing)
+                |> List.map Tuple.first
+
+        atTheBack =
+            List.head toPaint
+    in
+    -- Elm sends a batch to a port last first, which is front first here.
+    Cmd.batch (List.map (\index -> askFor model { atTheBack = Just index == atTheBack } index) toPaint)
+
+
+askFor : Model -> { atTheBack : Bool } -> Int -> Cmd Msg
+askFor model { atTheBack } index =
     case ( model.compiled, nth index model.layers ) of
         ( Just (Ok compiled), Just layer ) ->
-            case ( layer.shape.outline, layer.font ) of
-                ( Text words, Nothing ) ->
-                    toHost (Host.fontAsked index { file = fontFile, text = words.text })
-
-                _ ->
-                    toHost (Host.layerAsked { layer = index, round = model.round } compiled.source compiled.extent (paintingsOf compiled layer))
+            toHost (Host.layerAsked { layer = index, round = model.round, last = atTheBack } compiled.source compiled.extent (paintingsOf compiled layer))
 
         _ ->
             Cmd.none
@@ -375,7 +445,7 @@ view model =
             Html.p [ HA.class "error" ] [ Html.text why ]
 
         ( Ok scene, Nothing ) ->
-            Html.figure [ HA.class "picture-figure waiting" ] [ frame scene 0 [] [], Html.figcaption [] [ Html.text "Compiling gezira…" ] ]
+            Html.figure [ HA.class "picture-figure waiting" ] [ frame scene 0 [] [] [], Html.figcaption [] [ Html.text "Compiling gezira…" ] ]
 
         ( Ok _, Just (Err why) ) ->
             Html.p [ HA.class "error" ] [ Html.text why ]
@@ -383,7 +453,7 @@ view model =
         ( Ok scene, Just (Ok compiled) ) ->
             Html.figure [ HA.class "picture-figure" ]
                 [ definitions scene
-                , frame scene model.apart (join model) (List.indexedMap (sheet model scene compiled) model.layers)
+                , frame scene model.apart (mixedWhole model compiled.extent) (join model) (List.indexedMap (sheet model scene compiled) model.layers)
                 , Html.figcaption [] [ Html.text (summary model compiled) ]
                 , controls model
                 , underThePicture model scene compiled
@@ -404,8 +474,8 @@ pile =
 {-| The picture's place on the page: as wide as the figure, and as tall as
 the drawing's shape makes that.
 -}
-frame : Scene -> Float -> List (Html Msg) -> List ( String, Html Msg ) -> Html Msg
-frame scene apart over sheets =
+frame : Scene -> Float -> List (Html Msg) -> List (Html Msg) -> List ( String, Html Msg ) -> Html Msg
+frame scene apart under over sheets =
     let
         degrees angle =
             String.fromFloat (angle * apart) ++ "deg"
@@ -417,14 +487,56 @@ frame scene apart over sheets =
         , HA.style "aspect-ratio" (String.fromFloat scene.width ++ " / " ++ String.fromFloat scene.height)
         , HA.style "margin" (percent (pile.roomAbove * apart) ++ " 0 " ++ percent (pile.roomBelow * apart))
         ]
-        (Html.Keyed.node "div"
-            [ HA.class "picture-sheets"
-            , HA.style "transform"
-                ("rotateX(" ++ degrees pile.tippedBack ++ ") rotateZ(" ++ degrees pile.turned ++ ") scale(" ++ String.fromFloat (1 - pile.smallerBy * apart) ++ ")")
-            ]
-            sheets
-            :: over
+        (under
+            ++ (Html.Keyed.node "div"
+                    [ HA.class "picture-sheets"
+                    , HA.style "transform"
+                        ("rotateX(" ++ degrees pile.tippedBack ++ ") rotateZ(" ++ degrees pile.turned ++ ") scale(" ++ String.fromFloat (1 - pile.smallerBy * apart) ++ ")")
+                    ]
+                    sheets
+                    :: over
+               )
         )
+
+
+{-| Whether what is seen is the whole picture as the host mixed it: when
+it has, and the picture lies flat with no layer picked out of it. Pulled
+apart, or with a layer being looked at, it is the layers one by one.
+-}
+seenWhole : Model -> Bool
+seenWhole model =
+    model.whole /= Nothing && model.apart == 0 && model.looking == Nothing
+
+
+{-| The whole picture under the sheets, as far across as gezira's drawing
+is shown.
+-}
+mixedWhole : Model -> Extent -> List (Html Msg)
+mixedWhole model extent =
+    case ( model.whole, seenWhole model ) of
+        ( Just whole, True ) ->
+            [ Html.div
+                [ HA.class "picture-gezira", HA.style "clip-path" ("inset(0 " ++ percent (1 - model.gezira) ++ " 0 0)") ]
+                [ pixelsIn extent Host.wholeKey whole.box ]
+            ]
+
+        _ ->
+            []
+
+
+{-| The pixels the host keeps under a key, in their box on the picture.
+The host fills the canvas.
+-}
+pixelsIn : Extent -> String -> Host.Box -> Html Msg
+pixelsIn extent key box =
+    Html.node "nile-layer"
+        [ HA.attribute "paint" key
+        , HA.style "left" (percent (box.left / toFloat extent.width))
+        , HA.style "top" (percent (box.top / toFloat extent.height))
+        , HA.style "width" (percent (box.width / toFloat extent.width))
+        , HA.style "height" (percent (box.height / toFloat extent.height))
+        ]
+        []
 
 
 {-| Where gezira's drawing stops and the browser's starts, while both are
@@ -479,23 +591,24 @@ sheet model scene compiled index layer =
 
 
 {-| A layer's pixels in their box on the sheet, as far across as gezira's
-drawing is shown. The host fills the canvas.
+drawing is shown. They are kept but not seen while the whole picture is.
 -}
 gezirasPixels : Model -> Extent -> Int -> Layer -> Html Msg
 gezirasPixels model extent index layer =
     Html.div
-        [ HA.class "picture-gezira", HA.style "clip-path" ("inset(0 " ++ percent (1 - model.gezira) ++ " 0 0)") ]
+        [ HA.class "picture-gezira"
+        , HA.style "clip-path" ("inset(0 " ++ percent (1 - model.gezira) ++ " 0 0)")
+        , HA.style "visibility"
+            (if seenWhole model then
+                "hidden"
+
+             else
+                "visible"
+            )
+        ]
         (case layer.painted of
             Just (Ok done) ->
-                [ Html.node "nile-layer"
-                    [ HA.attribute "paint" (Host.key index)
-                    , HA.style "left" (percent (done.box.left / toFloat extent.width))
-                    , HA.style "top" (percent (done.box.top / toFloat extent.height))
-                    , HA.style "width" (percent (done.box.width / toFloat extent.width))
-                    , HA.style "height" (percent (done.box.height / toFloat extent.height))
-                    ]
-                    []
-                ]
+                [ pixelsIn extent (Host.key index) done.box ]
 
             _ ->
                 []

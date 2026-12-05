@@ -12,14 +12,14 @@ import { parseTrueType } from '../../notebook/src/text/ttf.js';
 import { compileLibrary, type CompiledLibrary } from '../../runtime/compile.js';
 import { hasElm } from '../../umgeni/umgeni.mjs';
 // @ts-expect-error: a plain script, shared with the page's host
-import { flow, mixed as mixedBy } from '../flow.js';
+import { flow, mixed as mixedBy, mixing, takeFrontFirst } from '../flow.js';
 
 const root = new URL('../../', import.meta.url);
 const read = (path: string) => readFileSync(new URL(path, root), 'utf8');
 
 type Stage = { process: string; params: unknown };
 type Paint = { parts: number[][][]; each: Stage[]; then: Stage[] };
-type Plan = { textures: string; width: number; height: number; layers: { name: string; asked: { paints: Paint[]; mix: Stage[] } }[] };
+type Plan = { textures: string; width: number; height: number; layers: { name: string; asked: { paints: Paint[]; mix: Stage[]; into: { key: string; round: number; last: boolean } } }[] };
 
 // The page's Elm, asked for its plan. A compiled Elm program hangs itself
 // on `this` and answers through a port.
@@ -66,10 +66,11 @@ describe.skipIf(!hasElm)('the picture page', () => {
     expect(library.unsupported).toEqual([]);
   });
 
-  // Every shape's painted pixels, each shape's paintings in their order:
+  // Every shape's painted pixels, painting by painting in their order:
   // worked out once, for the tests that want them.
-  let painted: number[][][] | undefined;
-  const pieces = () => (painted ??= plan.layers.map((layer) => layer.asked.paints.flatMap((paint) => flow(library.api, paint).tokens as number[][])));
+  let painted: { tokens: number[][] }[][] | undefined;
+  const flows = () => (painted ??= plan.layers.map((layer) => layer.asked.paints.map((paint) => ({ tokens: flow(library.api, paint).tokens as number[][] }))));
+  const pieces = () => flows().map((ofLayer) => ofLayer.flatMap((one) => one.tokens));
 
   it('paints every shape, inside the picture', () => {
     const painted = plan.layers.map((layer, at) => {
@@ -96,7 +97,6 @@ describe.skipIf(!hasElm)('the picture page', () => {
     }
     return held;
   };
-  const mixed = (painted: number[][]): number[][] => mixedBy(library.api, [{ tokens: painted }], plan.layers[0].asked.mix);
   // The page's mixing adds the pieces up front first, where the loop lays
   // them down back first: the same numbers but for the last place or two.
   const same = (pixels: number[][], held: Map<string, number[]>, what: string) => {
@@ -115,13 +115,16 @@ describe.skipIf(!hasElm)('the picture page', () => {
   });
 
   it('mixes each shape\'s pixels in Nile as a loop would', () => {
-    plan.layers.forEach((layer, at) => same(mixed(pieces()[at]), loop(pieces()[at]), layer.name));
+    plan.layers.forEach((layer, at) => same(mixedBy(library.api, flows()[at], layer.asked.mix), loop(pieces()[at]), layer.name));
   });
 
-  it('mixes the whole picture in Nile, shape over shape, as a loop would', () => {
-    const all = pieces().flat();
-    const pixels = mixed(all);
-    same(pixels, loop(all), 'the whole picture');
+  it('mixes the whole picture in Nile as a loop would, given a shape at a time from the front', () => {
+    // As host.js does it: the layers front first, each one's pixels taken and let go.
+    expect(plan.layers.map((layer) => layer.asked.into.last)).toEqual(plan.layers.map((_, at) => at === 0));
+    const picture = mixing(library.api, plan.layers[0].asked.mix);
+    for (let at = plan.layers.length - 1; at >= 0; at--) takeFrontFirst(picture, flows()[at]);
+    const pixels: number[][] = picture.end();
+    same(pixels, loop(pieces().flat()), 'the whole picture');
     // The sky is painted first and covers the picture, so every pixel is said, once.
     expect(pixels.length).toBe(plan.width * plan.height);
     expect(pixels.every(([, , alpha]) => Math.abs(alpha - 1) < 1e-9)).toBe(true);

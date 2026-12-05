@@ -745,22 +745,23 @@ declared names =
 
     … → GroupBy stable (@y, @x) → Showing → ReduceBy (@y, @x; C ⊕ +)
 
-becomes one stage. The runtime (`rt.byKey`) gives every key a cell, says
-how many there are, and then hands each token over with its cell. What a
-kernel keeps is a table with a row for each cell, and so is what the
-reduction has so far (`KEPT`, and `SEEN` for whether a cell has had a
-token). The kernels are written as in a run, each calling the next, and
+becomes one stage. The runtime (`rt.byKey`) gives every key a cell as its
+first token comes, and hands each token over with its cell. What a kernel
+keeps is a table with a row for each cell, and so is what the reduction has
+so far (`KEPT`, and `SEEN` for whether a cell has had a token). The tables
+start with no room, and the runtime asks for more as the cells mount up
+(`grow`). The kernels are written as in a run, each calling the next, and
 the last calls the reduction:
 
-    () => rt.byKey([1, 0], (CELLS) => { // by key: Showing, then ReduceBy
+    () => rt.byKey([1, 0], () => { // by key: Showing, then ReduceBy
       let CELL = 0;
-      const S0 = new Float64Array(CELLS).fill(1);
+      let S0 = new Float64Array(0);
       function st0(a0, a1, a2, a3, a4, a5) {
         …the body, its running product at S0[CELL]
         st1(a0, a1, (a2 * _T), …);
       }
-      const KEPT = new Float64Array(6 * CELLS);
-      const SEEN = new Uint8Array(CELLS);
+      let KEPT = new Float64Array(0);
+      let SEEN = new Uint8Array(0);
       function st1(a0, a1, a2, a3, a4, a5) {
         const at = 6 * CELL;
         if (SEEN[CELL] === 0) { SEEN[CELL] = 1; KEPT[at] = a0; … return; }
@@ -768,6 +769,7 @@ the last calls the reduction:
         …
       }
       return {
+        grow(cells) { S0 = rt.grown(S0, cells, 1, 1); KEPT = rt.grown(KEPT, cells, 6, 0); SEEN = rt.grown(SEEN, cells, 1, 0); },
         take(t, cell) { CELL = cell; st0(t[0], …); },
         give(cell, emit) { if (SEEN[cell] !== 0) { const at = 6 * cell; emit([KEPT[at], …]); } },
       };
@@ -789,15 +791,26 @@ byKey options stretch =
 
         called =
             String.join ", then " (List.map .name stretch.stages ++ [ "ReduceBy" ])
+
+        stages =
+            List.indexedMap (stageByKey options) stretch.stages
+
+        grown table width fill =
+            table ++ " = rt.grown(" ++ table ++ ", cells, " ++ width ++ ", " ++ fill ++ ");"
+
+        tablesGrown =
+            List.concatMap .grown stages
+                ++ [ grown "KEPT" (String.fromInt stretch.width) "0", grown "SEEN" "1" "0" ]
     in
     lines
         (List.concat
-            [ [ "rt.byKey([" ++ String.join ", " (List.map String.fromInt stretch.keys) ++ "], (CELLS) => { // by key: " ++ called
+            [ [ "rt.byKey([" ++ String.join ", " (List.map String.fromInt stretch.keys) ++ "], () => { // by key: " ++ called
               , "  let CELL = 0;"
               ]
-            , List.concat (List.indexedMap (stageByKey options) stretch.stages)
+            , List.concatMap .lines stages
             , reductionByKey options reduction stretch
             , [ "  return {"
+              , "    grow(cells) { " ++ String.join " " tablesGrown ++ " },"
               , "    take(t, cell) { CELL = cell; st0(" ++ numbered firstWidth (\i -> "t[" ++ i ++ "]") ++ "); },"
               , "    give(cell, emit) { if (SEEN[cell] !== 0) { const at = " ++ String.fromInt stretch.width ++ " * cell; emit([" ++ numbered stretch.width soFar ++ "]); } },"
               , "  };"
@@ -821,8 +834,8 @@ soFar i =
 
 {-| A kernel of a stretch by key: a stage of a run, never the last (after
 the kernels comes the reduction). If it keeps a running sum by the key,
-that is one number for each cell, in the table `Sj`, which starts as the
-sum's identity.
+that is one number for each cell, in the table `Sj`, and a new cell's is
+the sum's identity: `grown` is how the table is given more room.
 
 sugar.mooi wrote the sum as state: the sum, the last token's key field by
 field, and whether a token has come, which it asks about before it trusts
@@ -830,14 +843,14 @@ the sum. In a cell the answers are known: the key is the token's own, and
 a token has come or the sum is still its identity. So those are locals
 here that say so, and only the sum is kept.
 
-    const S0 = new Float64Array(CELLS).fill(1);
+    let S0 = new Float64Array(0);
     function st0(a0, a1, a2, a3, a4, a5) {
       let K0_1 = a1, K0_2 = a0, K0_3 = 1;
       …the body, its sum at S0[CELL]
     }
 
 -}
-stageByKey : Options -> Int -> FusedStage -> List String
+stageByKey : Options -> Int -> FusedStage -> { lines : List String, grown : List String }
 stageByKey options number stage =
     let
         inARun =
@@ -854,12 +867,15 @@ stageByKey options number stage =
                 _ ->
                     []
 
+        table =
+            "S" ++ inARun.number
+
         known i =
             "K" ++ inARun.number ++ "_" ++ String.fromInt i
 
         inCell i =
             if i == 0 then
-                "S" ++ inARun.number ++ "[CELL]"
+                table ++ "[CELL]"
 
             else
                 known i
@@ -877,14 +893,17 @@ stageByKey options number stage =
             List.indexedMap (\i key -> known (i + 1) ++ " = " ++ slots.input key) keys
                 ++ [ known (List.length keys + 1) ++ " = 1" ]
     in
-    List.concat
-        [ when keeps [ "  const S" ++ inARun.number ++ " = new Float64Array(CELLS).fill(" ++ identity ++ ");" ]
-        , [ "  function st" ++ inARun.number ++ "(" ++ inARun.arguments ++ ") {" ]
-        , when keeps [ "    " ++ declared knownInACell ]
-        , [ statements options byCell "    " stage.kernel.body
-          , "  }"
-          ]
-        ]
+    { lines =
+        List.concat
+            [ when keeps [ "  let " ++ table ++ " = new Float64Array(0);" ]
+            , [ "  function st" ++ inARun.number ++ "(" ++ inARun.arguments ++ ") {" ]
+            , when keeps [ "    " ++ declared knownInACell ]
+            , [ statements options byCell "    " stage.kernel.body
+              , "  }"
+              ]
+            ]
+    , grown = when keeps [ table ++ " = rt.grown(" ++ table ++ ", cells, 1, " ++ identity ++ ");" ]
+    }
 
 
 {-| The reduction of a stretch by key, as the function after the last
@@ -903,8 +922,8 @@ reductionByKey options number stretch =
                 ++ (soFar (String.fromInt index) ++ " = " ++ overParams options operator ++ "; }")
     in
     List.concat
-        [ [ "  const KEPT = new Float64Array(" ++ width ++ " * CELLS);"
-          , "  const SEEN = new Uint8Array(CELLS);"
+        [ [ "  let KEPT = new Float64Array(0);"
+          , "  let SEEN = new Uint8Array(0);"
           , "  function st" ++ number ++ "(" ++ numbered stretch.width (\i -> "a" ++ i) ++ ") {"
           , "    const at = " ++ width ++ " * CELL;"
           , "    if (SEEN[CELL] === 0) {"

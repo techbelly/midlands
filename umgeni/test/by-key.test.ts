@@ -9,7 +9,7 @@
 // are part of the stretch too.
 import { describe, expect, it } from 'vitest';
 import { compileLibrary } from '../../runtime/compile.js';
-import { groupBy, pipeline, reduceBy, reverse, run, type Op } from '../../runtime/cpu/runtime.js';
+import { groupBy, pipeline, reduceBy, run, type Op } from '../../runtime/cpu/runtime.js';
 import { gezira, roda } from './sources.js';
 
 const others = `
@@ -128,7 +128,7 @@ describe('a stretch by key gives what its sort would', () => {
     expect(written('CountedFirst')).toContain('run: Counted');
     expect(written('CountedFirst')).toContain('by key: Showing, then ReduceBy');
     const painted = Array.from({ length: 3000 }, () => [...colour(), within(20)() + 0.5, within(12)() + 0.5, random(), 0]);
-    const paintedBySort = pipeline([reverse(), api.Covered([]), groupBy([1, 0]), api.Showing([]), reduceBy([1, 0], sumOf(2, 3, 4, 5))]);
+    const paintedBySort = pipeline([api.Covered([]), groupBy([1, 0]), api.Showing([]), reduceBy([1, 0], sumOf(2, 3, 4, 5))]);
     same(run(api.MixPainted([]), copy(painted)), run(paintedBySort, copy(painted)));
     const tokens = streams[0][1]();
     const countedBySort = pipeline([api.Counted([]), groupBy([1, 0]), api.Showing([]), reduceBy([1, 0], sumOf(2, 3, 4, 5))]);
@@ -150,6 +150,73 @@ describe('a stretch by key gives what its sort would', () => {
       expect(written(name), name).toContain('rt.groupBy(');
       expect(written(name), name).not.toContain('rt.byKey(');
     }
+  });
+
+  // The stage holds a row for each key and never the stream, so a stream
+  // may come in as many parts as it likes.
+  describe('a stream that comes a part at a time', () => {
+    const inParts = (name: string, parts: number[][][]): number[][] => {
+      const op = api[name]([]);
+      const out: number[][] = [];
+      op.setEmit((t) => void out.push(t));
+      for (const part of parts) op.pushAll!(copy(part));
+      op.end();
+      return out;
+    };
+    const tokenByToken = (name: string, tokens: number[][]): number[][] => {
+      const op = api[name]([]);
+      const out: number[][] = [];
+      op.setEmit((t) => void out.push(t));
+      for (const t of copy(tokens)) op.push(t);
+      op.end();
+      return out;
+    };
+    const cut = (tokens: number[][], sizes: number[]): number[][][] => {
+      const parts: number[][][] = [];
+      let at = 0;
+      for (let i = 0; at < tokens.length; i++) parts.push(tokens.slice(at, (at += sizes[i % sizes.length])));
+      return parts;
+    };
+
+    it.each(streams)('%s: in parts and token by token as all at once', (_, stream) => {
+      const tokens = stream();
+      for (const name of ['MixFrontFirst', 'SomeTwice']) {
+        const atOnce = run(api[name]([]), copy(tokens));
+        same(inParts(name, cut(tokens, [1, 7, 300, 2, 1000])), atOnce);
+        same(tokenByToken(name, tokens), atOnce);
+      }
+    });
+
+    it('whose keys spread out as it goes: downwards, upwards, and across', () => {
+      // A small patch first, then rows above and below it and columns either side, then the whole.
+      const patch = pixels(60, () => 40.5 + within(3)(), () => 40.5 + within(3)());
+      const above = pixels(200, () => 30.5 + within(25)(), () => 5.5 + within(30)());
+      const below = pixels(200, () => 35.5 + within(10)(), () => 44.5 + within(60)());
+      const left = pixels(200, () => 0.5 + within(40)(), () => 38.5 + within(6)());
+      const right = pixels(200, () => 43.5 + within(900)(), () => 38.5 + within(6)());
+      const all = pixels(3000, () => 0.5 + within(950)(), () => 0.5 + within(110)());
+      const parts = [patch, above, below, left, right, all];
+      const bySort = pipeline([groupBy([1, 0]), api.Showing([]), reduceBy([1, 0], sumOf(2, 3, 4, 5))]);
+      same(inParts('MixFrontFirst', parts), run(bySort, copy(parts.flat())));
+      same(tokenByToken('MixFrontFirst', parts.flat()), run(bySort, copy(parts.flat())));
+    });
+
+    it('whose keys leave the grid part of the way through', () => {
+      const onGrid = pixels(500, () => within(20)() + 0.5, () => within(12)() + 0.5);
+      const offGrid = pixels(500, () => within(40)() / 4, () => within(24)() / 4);
+      const farOff = pixels(4, () => within(2)() * 1e9 + 0.5, () => within(2)() * 1e9 + 0.5);
+      for (const parts of [[onGrid, offGrid, onGrid], [onGrid, farOff, onGrid], [offGrid, onGrid]]) {
+        const bySort = pipeline([groupBy([1, 0]), api.Showing([]), reduceBy([1, 0], sumOf(2, 3, 4, 5))]);
+        same(inParts('MixFrontFirst', parts), run(bySort, copy(parts.flat())));
+      }
+    });
+
+    it('and that runs again after its end, from nothing', () => {
+      const tokens = streams[0][1]();
+      const op = api.MixFrontFirst([]);
+      const first = run(op, copy(tokens));
+      same(run(api.MixFrontFirst([]), copy(tokens)), first);
+    });
   });
 
   it('gives a stream of nothing nothing', () => {

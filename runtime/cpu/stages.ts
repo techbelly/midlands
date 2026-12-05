@@ -158,90 +158,215 @@ export const reverse = (): Op =>
 // and then by a ReduceBy by it, the compiler writes the three as one stage
 // (Umgeni.ByKey says when, Umgeni.Js how). Every key is given a cell; what
 // the kernels keep and what the reduction has so far are tables with a row
-// for each cell; and each token is taken in the order it came, with its
-// cell. The groups are then given in the order of their keys. Every number
+// for each cell; and each token is taken as it comes, with its cell, and
+// then let go. So the stage holds a row for each key and never the stream.
+// At the end the groups are given in the order of their keys. Every number
 // is what the sort and the stages after it would have made: the tokens of
 // one key still meet in the order they arrived.
 export interface Keyed {
+  /** Room in the tables for so many cells: what is in them stays. */
+  grow(cells: number): void;
   take(t: Token, cell: number): void;
   give(cell: number, emit: Emit): void;
 }
 
-export const byKey = (keyIndexes: number[], make: (cells: number) => Keyed): Op =>
-  barrier((ts) => {
-    const out: Token[] = [];
-    if (ts.length === 0) return out;
-    const emit = (t: Token) => {
-      out.push(t);
-    };
-    const grid = gridOf(ts, keyIndexes);
-    if (grid !== null) {
-      // Cells in rows: a cell's number is its keys' whole parts, major
-      // first, so the cells in order are the keys in order.
-      const { base, size, count } = grid;
-      const keyed = make(count);
-      for (const t of ts) {
-        let cell = 0;
-        for (let j = 0; j < keyIndexes.length; j++) cell = cell * size[j] + Math.floor(t[keyIndexes[j]]) - base[j];
-        keyed.take(t, cell);
-      }
-      for (let cell = 0; cell < count; cell++) keyed.give(cell, emit);
-      return out;
+export function byKey(keyIndexes: number[], make: () => Keyed): Op {
+  let keyed: Keyed | null = null;
+  let cells: Cells | null = null;
+  let room = 0;
+  let emit: Emit = () => {};
+  let emitAll: ((ts: Token[]) => void) | null = null;
+  const take = (t: Token) => {
+    cells ??= onAGrid(keyIndexes, t) ?? asMet(keyIndexes, []);
+    let cell = cells.of(t);
+    if (cell < 0) {
+      cells = asMet(keyIndexes, cells.keys());
+      cell = cells.of(t);
     }
-    // Keys that make no grid: a cell for each as it is first met, and the
-    // cells put in the order of their keys afterwards.
-    const cells = new Int32Array(ts.length);
-    const first: Token[] = [];
-    const met = new Map<number, unknown>();
-    const last = keyIndexes.length - 1;
-    ts.forEach((t, i) => {
-      let under = met;
-      for (let j = 0; j < last; j++) {
-        let next = under.get(t[keyIndexes[j]]) as Map<number, unknown> | undefined;
-        if (next === undefined) under.set(t[keyIndexes[j]], (next = new Map()));
-        under = next;
-      }
-      let cell = under.get(t[keyIndexes[last]]) as number | undefined;
-      if (cell === undefined) {
-        cell = first.length;
-        under.set(t[keyIndexes[last]], cell);
-        first.push(t);
-      }
-      cells[i] = cell;
-    });
-    const keyed = make(first.length);
-    ts.forEach((t, i) => keyed.take(t, cells[i]));
-    const inOrder = first.map((_, cell) => cell).sort((a, b) => {
-      for (const k of keyIndexes) if (first[a][k] !== first[b][k]) return first[a][k] - first[b][k];
-      return 0;
-    });
-    for (const cell of inOrder) keyed.give(cell, emit);
-    return out;
-  }, true);
+    if (cells.count > room) {
+      room = Math.max(1024, Math.ceil(room * 1.5), cells.count);
+      keyed!.grow(room);
+    }
+    keyed!.take(t, cell);
+  };
+  return {
+    push(t) {
+      keyed ??= make();
+      take(t);
+    },
+    pushAll(ts) {
+      keyed ??= make();
+      for (let i = 0; i < ts.length; i++) take(ts[i]);
+    },
+    end() {
+      const out: Token[] = [];
+      const given = keyed;
+      if (cells !== null && given !== null) cells.inOrder((cell) => given.give(cell, (t) => void out.push(t)));
+      keyed = null;
+      cells = null;
+      room = 0;
+      if (emitAll) emitAll(out);
+      else for (const t of out) emit(t);
+    },
+    setEmit(e) {
+      emit = e;
+    },
+    setEmitAll(e) {
+      emitAll = e;
+    },
+  };
+}
 
-// The keys as a grid, if they make one: every key a whole number plus the
-// same part of one (a pixel's middle is its number and a half), and not so
-// spread out that most of the grid would be empty. Then a key's place is
-// its whole part less the least there is.
-function gridOf(ts: Token[], keyIndexes: number[]): { base: number[]; size: number[]; count: number } | null {
-  const base: number[] = [];
-  const size: number[] = [];
-  let count = 1;
-  for (const k of keyIndexes) {
-    const part = ts[0][k] - Math.floor(ts[0][k]);
-    let min = Infinity;
-    let max = -Infinity;
-    for (const t of ts) {
-      const v = t[k];
-      if (v - Math.floor(v) !== part) return null; // and so for a key that is not a number
-      if (v < min) min = v;
-      if (v > max) max = v;
+// A table with room for so many cells, each `width` numbers, holding what
+// the table before it held; the new cells start as `fill`.
+export function grown<Table extends Float64Array | Uint8Array>(table: Table, cells: number, width: number, fill: number): Table {
+  const next = new (table.constructor as new (length: number) => Table)(cells * width);
+  if (fill !== 0) next.fill(fill, table.length);
+  next.set(table);
+  return next;
+}
+
+// The keys met so far, each with a cell: a number from 0, in the order the
+// keys were first met, so a cell's number never changes.
+interface Cells {
+  count: number;
+  /** The cell of a token's key, a new one if the key is new; or -1 if the
+   *  key cannot be given one this way. */
+  of(t: Token): number;
+  /** Every cell, in the order of the keys. */
+  inOrder(each: (cell: number) => void): void;
+  /** Every cell's key, cell by cell, one number after another. */
+  keys(): number[];
+}
+
+// Keys on a grid: every key a whole number plus the same part of one (a
+// pixel's middle is its number and a half). Then a cell is found by its
+// keys' whole parts, one after another, each a place in a list that starts
+// at the least met so far. A list grows at either end as keys arrive, twice
+// as long each time, so that a row of pixels met one by one is not a list
+// made again for each.
+type Listed<Item> = { base: number; items: Item[] | Int32Array };
+const FARTHEST = 1 << 22; // a list longer than this is no grid worth having
+
+function onAGrid(keyIndexes: number[], first: Token): Cells | null {
+  const parts = keyIndexes.map((k) => first[k] - Math.floor(first[k]));
+  if (!parts.every(Number.isFinite)) return null;
+  const last = keyIndexes.length - 1;
+  const lastKey = keyIndexes[last];
+  const lastPart = parts[last];
+  const leaf = (at: number): Listed<number> => ({ base: at, items: new Int32Array(16).fill(-1) });
+  const branch = (at: number): Listed<unknown> => ({ base: at, items: new Array(16) });
+  const root: Listed<unknown> = last === 0 ? leaf(Math.floor(first[lastKey])) : branch(Math.floor(first[keyIndexes[0]]));
+  let off = false;
+
+  // The place of a whole number in a list, the list made longer if it must be.
+  const place = (list: Listed<unknown>, whole: number): number => {
+    const length = list.items.length;
+    let at = whole - list.base;
+    if (at >= 0 && at < length) return at;
+    const least = Math.min(whole, at < 0 ? list.base - length : list.base);
+    const most = Math.max(whole, at < 0 ? list.base + length - 1 : list.base + 2 * length - 1);
+    if (most - least >= FARTHEST) {
+      off = true;
+      return -1;
     }
-    base.push(Math.floor(min));
-    size.push(Math.floor(max) - Math.floor(min) + 1);
-    count *= size[size.length - 1];
-  }
-  return count <= 4 * ts.length + 1024 ? { base, size, count } : null;
+    const longer = list.items instanceof Int32Array ? new Int32Array(most - least + 1).fill(-1) : new Array(most - least + 1);
+    if (longer instanceof Int32Array) longer.set(list.items as Int32Array, list.base - least);
+    else for (let i = 0; i < length; i++) longer[list.base - least + i] = (list.items as unknown[])[i];
+    list.items = longer;
+    list.base = least;
+    return whole - least;
+  };
+
+  const cells: Cells = {
+    count: 0,
+    of(t) {
+      let list = root;
+      for (let j = 0; j < last; j++) {
+        const value = t[keyIndexes[j]];
+        const whole = Math.floor(value);
+        if (value - whole !== parts[j]) return -1; // and so for a key that is not a number
+        const at = place(list, whole);
+        if (off) return -1;
+        const lists = list.items as (Listed<unknown> | undefined)[];
+        list = lists[at] ??= j + 1 === last ? leaf(Math.floor(t[lastKey])) : branch(Math.floor(t[keyIndexes[j + 1]]));
+      }
+      const value = t[lastKey];
+      const whole = Math.floor(value);
+      if (value - whole !== lastPart) return -1;
+      const at = place(list, whole);
+      if (off) return -1;
+      const ids = list.items as Int32Array;
+      if (ids[at] < 0) ids[at] = cells.count++;
+      return ids[at];
+    },
+    inOrder(each) {
+      const through = (list: Listed<unknown>, depth: number) => {
+        if (depth === last) {
+          for (const id of list.items as Int32Array) if (id >= 0) each(id);
+        } else {
+          for (const under of list.items as (Listed<unknown> | undefined)[]) if (under !== undefined) through(under, depth + 1);
+        }
+      };
+      through(root, 0);
+    },
+    keys() {
+      const keys: number[] = new Array(cells.count * keyIndexes.length);
+      const met: number[] = [];
+      const through = (list: Listed<unknown>, depth: number) => {
+        for (let i = 0; i < list.items.length; i++) {
+          const under = list.items[i];
+          if (under === undefined || (depth === last && (under as number) < 0)) continue;
+          met[depth] = list.base + i + parts[depth];
+          if (depth === last) for (let j = 0; j <= last; j++) keys[(under as number) * (last + 1) + j] = met[j];
+          else through(under as Listed<unknown>, depth + 1);
+        }
+      };
+      through(root, 0);
+      return keys;
+    },
+  };
+  return cells;
+}
+
+// Keys on no grid: each looked up as it is, and the cells put in the order
+// of their keys at the end. `keys` are those of the cells there are already.
+function asMet(keyIndexes: number[], keys: number[]): Cells {
+  const wide = keyIndexes.length;
+  const last = wide - 1;
+  const root = new Map<number, unknown>();
+  const under = (key: (j: number) => number): Map<number, unknown> => {
+    let map = root;
+    for (let j = 0; j < last; j++) {
+      let next = map.get(key(j)) as Map<number, unknown> | undefined;
+      if (next === undefined) map.set(key(j), (next = new Map()));
+      map = next;
+    }
+    return map;
+  };
+  const cells: Cells = {
+    count: keys.length / wide,
+    of(t) {
+      const map = under((j) => t[keyIndexes[j]]);
+      let cell = map.get(t[keyIndexes[last]]) as number | undefined;
+      if (cell === undefined) {
+        cell = cells.count++;
+        map.set(t[keyIndexes[last]], cell);
+        for (const k of keyIndexes) keys.push(t[k]);
+      }
+      return cell;
+    },
+    inOrder(each) {
+      const order = Array.from({ length: cells.count }, (_, cell) => cell).sort((a, b) => {
+        for (let j = 0; j < wide; j++) if (keys[a * wide + j] !== keys[b * wide + j]) return keys[a * wide + j] - keys[b * wide + j];
+        return 0;
+      });
+      for (const cell of order) each(cell);
+    },
+    keys: () => keys,
+  };
+  for (let cell = 0; cell < cells.count; cell++) under((j) => keys[cell * wide + j]).set(keys[cell * wide + last], cell);
+  return cells;
 }
 
 // DupCat: the first branch streams; the second replays the buffered input

@@ -14,12 +14,12 @@ const hashOf = (source) => createHash('sha256').update(source).digest('hex').sli
 // directions and in many, and one with processes that have none: the
 // generated JavaScript's hash.
 const RECORDED = [
-  ['derivative.nl-lib', 2, '385b46390122df81'],
-  ['derivative.nl-lib', 8, '6ca68e14314c7ea5'],
-  ['derivative.nl-lib', 64, 'e622ffaaa1646715'],
-  ['hinting.nl-lib', 2, 'e8a6a51dd303461c'],
-  ['hinting.nl-lib', 8, '101b83f9f14e02e4'],
-  ['samples.nl-lib', 2, 'e0d8a19be3a9dc27'],
+  ['derivative.nl-lib', 2, '6f13a364a52ec0c9'],
+  ['derivative.nl-lib', 8, 'eb37d6b651387832'],
+  ['derivative.nl-lib', 64, 'ccd04371d8596f12'],
+  ['hinting.nl-lib', 2, 'f873977f9b39519c'],
+  ['hinting.nl-lib', 8, '1dbcf450057ec916'],
+  ['samples.nl-lib', 2, '03d01eaf7ccf3e5e'],
 ];
 
 describe.skipIf(!hasElm)('a library as its own derivative', () => {

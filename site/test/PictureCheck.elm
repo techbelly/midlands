@@ -73,6 +73,6 @@ layer flags scene index shape =
     E.object
         [ ( "name", E.string shape.name )
         , ( "asked"
-          , Host.layerAsked { layer = index, round = 0 } "" extent (Painting.paintings extent (Maybe.withDefault Painting.noFont font) shape)
+          , Host.layerAsked { layer = index, round = 0, last = index == 0 } "" extent (Painting.paintings extent (Maybe.withDefault Painting.noFont font) shape)
           )
         ]

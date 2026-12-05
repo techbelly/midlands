@@ -1,4 +1,4 @@
-module Picture.Host exposing (Answer(..), Box, Painted, Place, answer, fontAsked, key, layerAsked, streamAsked)
+module Picture.Host exposing (Answer(..), Box, Painted, Place, Whole, answer, fontAsked, key, layerAsked, streamAsked, wholeKey)
 
 {-| What the picture's figure asks its host and what the host answers
 (site/host.js says what it does for each).
@@ -40,12 +40,23 @@ type Answer
 
 {-| What the host says of a layer it has painted: the box its pixels are
 in, and for each painting how many tokens there were before the first
-stage and after each one.
+stage and after each one. With the last layer of a round it says what the
+whole picture came to as well.
 -}
 type alias Painted =
     { box : Box
     , counts : List (List Int)
     , ms : Float
+    , whole : Maybe Whole
+    }
+
+
+{-| The whole picture, mixed from its layers' pixels as they were painted:
+its box, and how many pixels it has.
+-}
+type alias Whole =
+    { box : Box
+    , pixels : Int
     }
 
 
@@ -69,21 +80,33 @@ fontAsked layer { file, text } =
 {-| A layer's pixels are what its paintings' pixels are mixed to. The host
 keeps them under the layer's key, and a `<nile-layer>` with that key shows
 them.
+
+The layer's pixels go into the whole picture too, which the host mixes
+from each layer's as it paints them and keeps under `wholeKey`. For that
+the layers of a round are asked for front first, and `last` says which is
+the one at the back.
+
 -}
-layerAsked : { layer : Int, round : Int } -> String -> Extent -> List Painting -> E.Value
-layerAsked { layer, round } source extent paintings =
+layerAsked : { layer : Int, round : Int, last : Bool } -> String -> Extent -> List Painting -> E.Value
+layerAsked { layer, round, last } source extent paintings =
     asked "paint"
         (LayerPainted layer round)
         [ ( "source", E.string source )
         , ( "key", E.string (key layer) )
         , ( "paints", E.list (paint extent) paintings )
         , ( "mix", Painting.mixing )
+        , ( "into", E.object [ ( "key", E.string wholeKey ), ( "round", E.int round ), ( "last", E.bool last ) ] )
         ]
 
 
 key : Int -> String
 key layer =
     "layer-" ++ String.fromInt layer
+
+
+wholeKey : String
+wholeKey =
+    "whole"
 
 
 {-| No more of the stream's tokens are wanted than the most that are drawn.
@@ -186,10 +209,11 @@ font =
 
 painted : D.Decoder Painted
 painted =
-    D.map3 Painted
+    D.map4 Painted
         (D.field "box" box)
         (D.field "counts" (D.list (D.list D.int)))
         (D.field "ms" D.float)
+        (D.maybe (D.field "whole" (D.map2 Whole (D.field "box" box) (D.field "pixels" D.int))))
 
 
 box : D.Decoder Box

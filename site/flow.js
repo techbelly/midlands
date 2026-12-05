@@ -26,8 +26,36 @@ export function flow(nile, { parts, each, then }, stages = each.length + then.le
   return { tokens, counts };
 }
 
-// A layer's pixels: those of its paints, one paint after another, taken
-// through the `mix` stages, the last of which says each pixel once.
+// Pixels mixed as they are painted: `take` hands over a paint's pixels,
+// and `end` gives what they come to. The `mix` stages take pixels front
+// first, so what is in front must be taken first. Nothing is held between
+// one `take` and the next but what the stages themselves keep. (The pixels
+// are pushed one by one: a process handed a whole array remembers its
+// answer for that array, and this is a stream that comes in parts.)
+export function mixing(nile, mix) {
+  const ops = mix.map((stage) => nile[stage.process](stage.params));
+  const pixels = [];
+  ops.forEach((op, i) => op.setEmit(i + 1 < ops.length ? (t) => ops[i + 1].push(t) : (t) => void pixels.push(t)));
+  return {
+    take(tokens) {
+      for (const token of tokens) ops[0].push(token);
+    },
+    end() {
+      for (const op of ops) op.end();
+      return pixels;
+    },
+  };
+}
+
+// A layer's paints are listed as they are painted, the last in front: so
+// the last is taken first.
+export function takeFrontFirst(taking, flows) {
+  for (let i = flows.length - 1; i >= 0; i--) taking.take(flows[i].tokens);
+}
+
+// A layer's pixels: those of its paints, mixed.
 export function mixed(nile, flows, mix) {
-  return mix.reduce(throughIn(nile), flows.flatMap((one) => one.tokens));
+  const layer = mixing(nile, mix);
+  takeFrontFirst(layer, flows);
+  return layer.end();
 }

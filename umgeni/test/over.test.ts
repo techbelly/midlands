@@ -16,7 +16,8 @@ const sources = [gezira('types.nl'), gezira('texture.nl'), gezira('compositor.nl
 const js = compileLibrary(sources).api;
 const wasm = compileLibrary(sources, { target: 'wasm' }).api;
 const copy = (tokens: number[][]) => tokens.map((t) => [...t]);
-const mixedBy = (api: typeof js, pieces: number[][]) => run(api.MixPainted([]), copy(pieces));
+// Pieces are written here in the order they are painted, the last in front, and MixPainted takes them front first.
+const mixedBy = (api: typeof js, pieces: number[][]) => run(api.MixPainted([]), copy(pieces).reverse());
 const mixed = (pieces: number[][]) => mixedBy(js, pieces);
 const plainlyBy = (api: typeof js, pieces: number[][]) => run(api.MixPixels([]), run(api.Covered([]), copy(pieces)));
 const plainly = (pieces: number[][]) => plainlyBy(js, pieces);
@@ -102,10 +103,16 @@ describe('one colour over another (roda/over.nl)', () => {
     }
   });
 
-  it('takes its pieces front first, once they are turned round', () => {
+  it('is Covered and then MixFrontFirst, and may be given its pieces a few at a time', () => {
     const pieces = randomPieces(600, 16, 11);
-    const frontFirst = run(js.Covered([]), copy(pieces)).reverse();
-    expect(run(js.MixFrontFirst([]), frontFirst)).toEqual(mixed(pieces));
+    const frontFirst = copy(pieces).reverse();
+    expect(run(js.MixFrontFirst([]), run(js.Covered([]), copy(frontFirst)))).toEqual(mixed(pieces));
+    const picture = js.MixPainted([]);
+    const pixels: number[][] = [];
+    picture.setEmit((pixel) => void pixels.push(pixel));
+    for (let at = 0; at < frontFirst.length; at += 37) picture.pushAll!(frontFirst.slice(at, at + 37));
+    picture.end();
+    expect(pixels).toEqual(mixed(pieces));
   });
 
   it('is the same in JavaScript and in WebAssembly, to the last bit', () => {

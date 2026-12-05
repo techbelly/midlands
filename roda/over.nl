@@ -8,10 +8,12 @@
 -- thing.
 --
 -- Laying one over another is said here as a sum. Take the pieces front
--- first. What a piece adds to its pixel is its colour, times however much
--- all those in front of it let through: T, the product so far of their
--- (1 - alpha) at that pixel. Then the pieces at a pixel are added up, and
--- every pixel a piece was at is said.
+-- first: the shape painted last, then the one before it. What a piece adds
+-- to its pixel is its colour, times however much all those in front of it
+-- let through: T, the product so far of their (1 - alpha) at that pixel.
+-- Then the pieces at a pixel are added up, and every pixel a piece was at
+-- is said. Nothing here waits for the last piece before it takes the
+-- first, so a picture can be given a shape at a time.
 Pixel <: (x, y : Real, C : Color)
 
 Covered : PaintedPixel >> Pixel
@@ -25,6 +27,6 @@ Showing : Pixel >> Pixel
 MixFrontFirst : Pixel >> Pixel
     ⇒ GroupBy stable (@y, @x) → Showing → ReduceBy (@y, @x; C ⊕ +)
 
--- From painted pixels, in the order they were painted, to the picture.
+-- From painted pixels, front first, to the picture.
 MixPainted : PaintedPixel >> Pixel
-    ⇒ Reverse → Covered → MixFrontFirst
+    ⇒ Covered → MixFrontFirst
