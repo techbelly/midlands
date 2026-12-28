@@ -1,7 +1,7 @@
 # roda
 
 The Nile written beyond gezira: what a 2D graphics library needs that
-Amelang's 600 lines did not cover, in about 450 more. Gezira is the island
+Amelang's 600 lines did not cover, in about 480 more. Gezira is the island
 in the Nile at Cairo; Roda is the island beside it.
 
 Each file is one idea, and each is plain Nile apart from the declared access
