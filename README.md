@@ -22,7 +22,7 @@ is a start.
 | | what it is | size |
 |---|---|---|
 | [gezira/](gezira/) | Amelang's library, unmodified: Béziers, strokes, a rasterizer, textures, gradients, compositing, filters | 600 lines of Nile |
-| [roda/](roda/) | what gezira left out: cubics and matrices, a rasterizer a GPU can run and one exact for its curves, the even-odd rule, dashes, a stroker that needs no order, clipping, mesh gradients, images, text layout | 590 lines of Nile |
+| [roda/](roda/) | what gezira left out: cubics and matrices, a rasterizer a GPU can run and one exact for its curves, the even-odd rule, dashes, a stroker that needs no order, clipping, mesh gradients, images, text layout | 570 lines of Nile |
 | [mooi/](mooi/) | a small language of equations, for saying what another language means: a guide, examples, and its implementation | 3,500 lines of Elm |
 | [umgeni/](umgeni/) | the compiler, Nile to JavaScript, WebAssembly and WGSL. It is written in Elm, and reads what Nile means from [800 lines of mooi](umgeni/meaning/) | 16,300 lines of Elm |
 | [runtime/](runtime/) | what a compiled library runs on: streams on the CPU, passes on the GPU | 1,900 lines of TypeScript |

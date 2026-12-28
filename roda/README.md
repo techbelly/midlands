@@ -1,7 +1,7 @@
 # roda
 
 The Nile written beyond gezira: what a 2D graphics library needs that
-Amelang's 600 lines did not cover, in about 590 more. Gezira is the island
+Amelang's 600 lines did not cover, in about 570 more. Gezira is the island
 in the Nile at Cairo; Roda is the island beside it.
 
 Each file is one idea, and each is plain Nile apart from the declared access
@@ -16,8 +16,8 @@ adjacent pairs `p ∷ q`), which are what let a pipeline lower to the GPU.
 | [spans.nl](spans.nl) | coverage spans painted in one colour, as pixels for a host to write | 19 |
 | [over.nl](over.nl) | a picture from its painted pixels, each laid over those painted before it at its pixel (gezira's `CompositeOver`, which a host's loop did until now), said as a sum: a pixel partly covered is taken as a paler colour; then, front first, each piece is weighted by the running product of what those in front of it let through, and the pieces are added up. umgeni writes it as a loop over a table of pixels, which takes a picture a shape at a time | 32 |
 | [evenodd.nl](evenodd.nl) | the even-odd fill rule: one operator folding the winding into a triangle wave | 23 |
-| [dash.nl](dash.nl) | dash patterns of up to four lengths, and a stroker that caps every piece, built from gezira's offset, join and cap kernels | 62 |
 | [stroke.nl](stroke.nl) | a stroke with no order: each bezier's two sides, a join where one bezier arrives at the point another leaves, a cap at an end that meets nothing, the ends brought together by adding them up point by point. The arithmetic is gezira's and so are the beziers, to the last bit, in another order; a closed path, an open one, several paths in a stream and the pieces of a dashed line are one case. It falls short where a path passes through one of its own corners. The sides and the corners lower to the GPU; the whole does not yet (the `DupCat` that adds them) | 111 |
+| [dash.nl](dash.nl) | dash patterns of up to four lengths: a path cut into its dashes, which the stroke in stroke.nl outlines, each with its own caps | 39 |
 | [clip.nl](clip.nl) | clipping to any shape, as a join of two pixel streams by pixel, reduced by `+` alone (the product of two coverages from their sum and sum of squares); masking by a texture's alpha | 37 |
 | [image.nl](image.nl) | painting with an image, once or repeated, through `ReadImage`, a process the host supplies by signature (Nile has no memory to read) | 15 |
 | [patch.nl](patch.nl) | mesh gradients: a Coons patch cut in two until a piece lies within a pixel, the pieces summed per pixel. Exact, and slow | 61 |

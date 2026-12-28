@@ -234,7 +234,7 @@ cairo_stroke (cr);`,
     },
   },
   {
-    id: 'dash', title: 'dash', nile: ['DashedStroke', 'DashBeziers', 'StrokePieces', 'OffsetAndJoinPieces', 'FillWinding', 'PaintSpans'],
+    id: 'dash', title: 'dash', nile: ['DashedStroke', 'DashBeziers', 'StrokePath', 'StrokeCorners', 'CornersAt', 'FillWinding', 'PaintSpans'],
     cairo: `double dashes[] = {50.0,  /* ink */
                    10.0,  /* skip */
                    10.0,  /* ink */

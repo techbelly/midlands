@@ -14,5 +14,6 @@ svg.nl
 ../../roda/rasterize-parallel.nl
 ../../roda/rasterize-exact.nl
 ../../roda/evenodd.nl
+../../roda/stroke.nl
 ../../roda/dash.nl
 ../../roda/clip.nl

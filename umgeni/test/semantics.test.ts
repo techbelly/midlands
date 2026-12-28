@@ -87,10 +87,11 @@ describe('mid-stream ⇒ as streams.mooi says it ≡ the interpreter ≡ the 201
 });
 
 // Where there is no recording: a prologue that feeds back (RectangleSpans),
-// a step that feeds back before a ⇒ downstream (DashBeziers into roda's
-// pieces), against the interpreter bit for bit.
+// a step that feeds back before a ⇒ downstream (DashBeziers into the
+// stroker roda had for pieces, fixtures/stroke-pieces.nl), against the
+// interpreter bit for bit.
 describe('streams.mooi ≡ the interpreter, beyond the recordings', () => {
-  const sources = [...['types', 'bezier', 'stroke', 'rasterize'].map((n) => gezira(`${n}.nl`)), ...['vector', 'dash'].map((n) => roda(`${n}.nl`))];
+  const sources = [...['types', 'bezier', 'stroke', 'rasterize'].map((n) => gezira(`${n}.nl`)), ...['vector', 'stroke', 'dash'].map((n) => roda(`${n}.nl`)), fixture('stroke-pieces.nl')];
   const { run: interp, byStreams: proc } = interpreter(sources);
   const line = (x0: number, y0: number, x1: number, y1: number) => [x0, y0, (x0 + x1) / 2, (y0 + y1) / 2, x1, y1];
   const cases: [string, number[], number[][][]][] = [

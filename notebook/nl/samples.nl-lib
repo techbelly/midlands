@@ -15,6 +15,7 @@ svg.nl
 ../../roda/spans.nl
 ../../roda/rasterize-parallel.nl
 ../../roda/evenodd.nl
+../../roda/stroke.nl
 ../../roda/dash.nl
 ../../roda/clip.nl
 ../../roda/image.nl

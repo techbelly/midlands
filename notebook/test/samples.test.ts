@@ -50,9 +50,9 @@ describe('the even-odd rule (roda/evenodd.nl)', () => {
 const chord = (b: number[]) => Math.hypot(b[4] - b[0], b[5] - b[1]);
 
 describe('dashes (roda/dash.nl)', () => {
-  it('compiles: DashBeziers and the capped stroker', () => {
+  it('compiles: DashBeziers and the stroker', () => {
     expect(library.unsupported).toEqual([]);
-    for (const n of ['DashBeziers', 'StrokePieces', 'DashedStroke']) expect((n in library.api), n).toBe(true);
+    for (const n of ['DashBeziers', 'StrokePath', 'DashedStroke']) expect((n in library.api), n).toBe(true);
   });
   it('cuts a line into dashes of the pattern, carrying the phase across beziers', () => {
     // 100 long, on 20 off 10: dashes at 0–20, 30–50, 60–80, 90–100.
@@ -70,21 +70,22 @@ describe('dashes (roda/dash.nl)', () => {
   it('strokes disconnected pieces with caps at every end, nothing between', () => {
     const w = 4;
     const pieces = [segment(2, 10, 20, 10), segment(40, 10, 58, 10)];
-    const spans = nile.FillBeziers({ min: [0, 0], max: [64, 20] }).run(nile.StrokePieces({ w, l: 4, c: 0 }).run(pieces));
+    const spans = nile.FillBeziers({ min: [0, 0], max: [64, 20] }).run(nile.StrokePath({ w, l: 4, c: 0 }).run(pieces));
     expect(coverageAt(spans, 10, 9)).toBeCloseTo(1, 9); // on the first piece
     expect(coverageAt(spans, 50, 9)).toBeCloseTo(1, 9); // on the second
     expect(coverageAt(spans, 30, 9)).toBeCloseTo(0, 9); // the gap
     expect(coverageAt(spans, 10, 5)).toBeCloseTo(0, 9); // outside the width
     // Square caps extend each piece by half the width.
-    const square = nile.FillBeziers({ min: [0, 0], max: [64, 20] }).run(nile.StrokePieces({ w, l: 4, c: 1 }).run(pieces));
+    const square = nile.FillBeziers({ min: [0, 0], max: [64, 20] }).run(nile.StrokePath({ w, l: 4, c: 1 }).run(pieces));
     expect(coverageAt(square, 21, 9)).toBeCloseTo(1, 9);
     expect(coverageAt(spans, 21, 9)).toBeCloseTo(0, 9);
   });
-  it('is gezira\'s stroker on a connected path', () => {
+  it('is gezira\'s stroker on a connected path, its beziers in another order', () => {
     const zigzag = [segment(5, 5, 25, 30), segment(25, 30, 45, 5), segment(45, 5, 60, 28)];
-    const a = nile.StrokePieces({ w: 6, l: 4, c: -1 }).run(zigzag);
+    const inOrder = (beziers: number[][]) => beziers.map((b) => b.join(' ')).sort();
+    const a = nile.StrokePath({ w: 6, l: 4, c: -1 }).run(zigzag);
     const b = nile.StrokeBezierPath({ w: 6, l: 4, c: -1 }).run(zigzag);
-    expect(a).toEqual(b);
+    expect(inOrder(a)).toEqual(inOrder(b));
   });
   it('dashes a cubic path end to end', () => {
     const outline = nile.DashedStroke({ M: IDENTITY, w: 3, l: 4, c: 0, on1: 10, off1: 5, on2: 10, off2: 5, phase: 0 }).run([lineCubic([0, 10], [90, 10])]);

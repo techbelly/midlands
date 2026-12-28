@@ -31,32 +31,9 @@ DashBeziers (on1, off1, on2, off2, phase : Real) : Bezier >> Bezier
             d' = d + r
             << (M, BC, C)
 
--- Stroking the pieces. gezira's stroker joins every bezier to the next and
--- caps only the ends of the stream. Here a bezier that does not begin where
--- the last one ended starts a new piece: the last piece is capped, and the
--- new bezier is the first of its piece (so a piece can still close on
--- itself). The offsets, joins and caps are gezira's own kernels.
-OffsetAndJoinPieces (o, l, c : Real, Z1, Zi : Bezier) : Bezier >> Bezier
-    ∀ Zj
-        if Zi.C =# Zj.A
-            ⇒ OffsetAndJoinPieces (o, l, c, Z1, Zj) → JoinBeziers (o, l, Zi, Zj) → OffsetBezier (o, Zi)
-        else
-            ⇒ OffsetAndJoinPieces (o, l, c, Zj, Zj) → CapBezier (o, c, Zi) → OffsetBezier (o, Zi)
-    if Zi.C =# Z1.A
-        ⇒ JoinBeziers (o, l, Zi, Z1) → OffsetBezier (o, Zi)
-    else
-        ⇒ CapBezier (o, c, Zi) → OffsetBezier (o, Zi)
-
-StrokePiecesOneSide (w, l, c : Real) : Bezier >> Bezier
-    ∀ Z1
-        ⇒ OffsetAndJoinPieces ((w / 2), l, c, Z1, Z1) → (→)
-
-StrokePieces (w, l, c : Real) : Bezier >> Bezier
-    ⇒ SanitizeBezierPath →
-      DupCat (StrokePiecesOneSide (w, l, c),
-              Reverse → ReverseBeziers → StrokePiecesOneSide (w, l, c))
-
--- A dashed stroke of a path of cubics: dashed in device space, then each
--- dash outlined with its own caps.
+-- A dashed stroke of a path of cubics: dashed in device space, then
+-- stroked. roda's stroke (stroke.nl) joins beziers where they meet and caps
+-- an end that meets nothing, so each dash gets its own caps, and a dash
+-- that runs over the place where a path closes is joined there.
 DashedStroke (M : Matrix, w, l, c, on1, off1, on2, off2, phase : Real) : Cubic >> Bezier
-    ⇒ TransformCubics (M) → FlattenCubics → DashBeziers (on1, off1, on2, off2, phase) → StrokePieces (w, l, c)
+    ⇒ TransformCubics (M) → FlattenCubics → DashBeziers (on1, off1, on2, off2, phase) → StrokePath (w, l, c)

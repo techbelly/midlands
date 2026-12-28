@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { compileLibrary, LowerError } from '../../runtime/compile.js';
 import { run } from '../../runtime/cpu/runtime.js';
 import { interpreter } from './interpret.js';
-import { gezira, roda, strokeOracle } from './sources.js';
+import { fixture, gezira, roda, strokeOracle } from './sources.js';
 
 const toPixels = `
 EndsAtPoints : Bezier >> End
@@ -22,7 +22,8 @@ StrokeToPixels (w, l, c : Real) : Bezier >> CoveragePoint
 `;
 const sources = [
   ...['types.nl', 'bezier.nl', 'stroke.nl', 'rasterize.nl', 'texture.nl'].map(gezira),
-  ...['vector.nl', 'rasterize-parallel.nl', 'dash.nl', 'stroke.nl'].map(roda),
+  ...['rasterize-parallel.nl', 'stroke.nl'].map(roda),
+  fixture('stroke-pieces.nl'),
   toPixels,
 ];
 const library = compileLibrary(sources);
@@ -96,19 +97,19 @@ describe("roda's stroke, held to gezira's", () => {
     }
   });
 
-  // roda's stroker for dashes (dash.nl) joins a bezier to the next where
-  // they meet and caps where they do not. Of pieces that do not close it
-  // gives the same beziers. Of a piece that closes, with others beside it,
-  // it does not: it joins that piece's ends on one side and caps them on
-  // the other, where this stroker joins both, as gezira does for the piece
-  // alone.
-  it("gives, for pieces that do not close, the beziers of roda's stroker for dashes", () => {
+  // The stroker roda had for dashes (fixtures/stroke-pieces.nl) joins a
+  // bezier to the next where they meet and caps where they do not. Of
+  // pieces that do not close it gives the same beziers. Of a piece that
+  // closes, with others beside it, it does not: it joins that piece's ends
+  // on one side and caps them on the other, where this stroker joins both,
+  // as gezira does for the piece alone.
+  it('gives, for pieces that do not close, the beziers of the stroker roda had for dashes', () => {
     for (let k = 0; k < 300; k++) {
       const [pieces, how] = [Array.from({ length: 1 + Math.floor(random() * 5) }, () => somePath(5, false)).flat(), style(k)];
       sameBeziers(stroke(js, how, pieces), run(js.StrokePieces(how), copy(pieces)));
     }
   });
-  it("joins a piece that closes, with another beside it, where roda's stroker for dashes caps one side of it", () => {
+  it('joins a piece that closes, with another beside it, where the stroker roda had for dashes caps one side of it', () => {
     const line = (a: number[], b: number[]) => [...a, ...between(a, b), ...b];
     const triangle = [line([10, 10], [60, 10]), line([60, 10], [30, 50]), line([30, 50], [10, 10])];
     const beside = [line([100, 100], [150, 120])];
