@@ -1,17 +1,11 @@
 module Umgeni.Wasm.Expression exposing (Slots, nowhere, number, truth)
 
-{-| Scalar expressions as WebAssembly. An expression leaves its value on
-the stack: an f64 where a number is wanted, and an i32 that is 1 or 0
-where a truth value is (the condition of an `if`, of a select).
--}
-
 import Umgeni.Ir exposing (ScalarExpr(..))
 import Umgeni.Scalar as Scalar exposing (Class(..))
 import Umgeni.Wasm.Binary as Binary exposing (Code(..))
 
 
-{-| What reads each kind of slot, where the expression stands, and which
-local a name is.
+{-| What reads each kind of slot, where the expression stands, and which local a name is.
 -}
 type alias Slots =
     { param : Int -> Code
@@ -21,8 +15,7 @@ type alias Slots =
     }
 
 
-{-| Where there are no slots to read. (IR that elaboration made reads none
-there; code that did would stop the module.)
+{-| Where there are no slots to read: code that read one would stop the module.
 -}
 nowhere : Slots
 nowhere =
@@ -79,8 +72,7 @@ number slots expression =
             Seq [ number slots then_, number slots else_, truth slots condition, Binary.select ]
 
 
-{-| Whether the expression holds, as an i32. A comparison or a logical
-operator leaves one itself; a number holds if it is not 0.
+{-| Whether the expression holds, as an i32 that is 1 or 0.
 -}
 truth : Slots -> ScalarExpr -> Code
 truth slots expression =

@@ -1,24 +1,17 @@
-// The pure host side of the text pipeline (no filesystem, no DOM — shared by
-// tests, node rendering, and the web demo): string -> GlyphBezier tokens in,
-// CoverageSpans -> coverage buffer out. Everything geometric in between (pen
-// advance, line wrapping, transform, clip, rasterization) is compiled Nile —
-// see roda/text.nl.
+// The host side of the text pipeline: string to GlyphBezier tokens in, CoverageSpans to coverage out.
 
 import type { CompiledLibrary } from '../../../runtime/compile.js';
 import { run, type Api, type Op, type Token } from '../../../runtime/cpu/runtime.js';
 import { glyphFor as stubGlyph, type Glyph, type Rgba } from './stubfont.js';
 
-/** Where glyph outlines come from: the stub font, or a TrueType font (ttf.ts). */
 export type GlyphSource = (ch: string) => Glyph;
 
-// Font fallback, as a browser does: each character from the first font that
-// has it (else the first font's .notdef), moved onto the first font's
-// baseline (each font measures y down from its own ascender).
 interface FallbackFont {
   glyphFor: GlyphSource;
   has(ch: string): boolean;
   ascent: number;
 }
+// Each character from the first font that has it, moved onto the first font's baseline.
 export function fallback(...fonts: FallbackFont[]): GlyphSource {
   const base = fonts[0].ascent;
   return (ch) => {
@@ -30,28 +23,18 @@ export function fallback(...fonts: FallbackFont[]): GlyphSource {
   };
 }
 
-// A GlyphBezier token (roda/text.nl): (Z : Bezier, adv, first, kind, rest). Every outline bezier of a glyph carries the glyph's advance; `first`
-// marks the token on which LayoutGlyphs advances the pen (and maybe wraps);
-// `kind` is 0 glyph / 1 space / 2 line break; `rest` is computed in Nile
-// (WordWidths). A space or break has no outline, so it travels as one
-// degenerate zero-area bezier — the rasterizer emits nothing for it, but the
-// layout kernel sees it.
+// The text as GlyphBezier tokens, one for each outline bezier; a space or a break is one zero-area bezier.
 export const textTokens = (nile: Api, text: string, glyphFor: GlyphSource = stubGlyph): Token[] =>
   glyphTokens(nile, text, glyphFor).tokens;
 
-// The single-colour front half: every glyph's beziers laid out, transformed
-// and clipped (TextBeziers in roda/text.nl), as the rasterizers take them.
+// Every glyph's beziers laid out, transformed and clipped, as the rasterizers take them.
 export const textBeziers = (nile: Api, text: string, params: TextSpansParams, glyphFor?: GlyphSource): Token[] =>
   nile.TextBeziers(params).run(textTokens(nile, text, glyphFor));
 
-// Invisible in emoji text without shaping: zero-width joiner, variation
-// selectors (they select emoji presentation, which a colour font already has).
 const IGNORABLE = /[\u200D\uFE0E\uFE0F]/u;
 
-// The tokens, plus each token's colour (colour glyphs: COLR layers; null =
-// the text's own colour).
+// The tokens, and each token's colour (null: the text's own colour).
 export function glyphTokens(nile: Api, text: string, glyphFor: GlyphSource = stubGlyph): { tokens: Token[]; colors: (Rgba | null)[] } {
-  // A token per outline bezier, many per render: field offsets looked up once.
   const { GlyphBezier } = nile.types;
   const [Z, ADV, FIRST, KIND, REST] = ['Z', 'adv', 'first', 'kind', 'rest'].map(GlyphBezier.at);
   const token = (z: readonly number[], adv: number, first: number, kind: number): Token => {
@@ -60,7 +43,7 @@ export function glyphTokens(nile: Api, text: string, glyphFor: GlyphSource = stu
     t[ADV] = adv;
     t[FIRST] = first;
     t[KIND] = kind;
-    t[REST] = 0; // filled in by WordWidths
+    t[REST] = 0;
     return t;
   };
   const tokens: Token[] = [];
@@ -82,14 +65,10 @@ export function glyphTokens(nile: Api, text: string, glyphFor: GlyphSource = stu
   return { tokens, colors };
 }
 
-// Colour text. Layout (TextLayout, in Nile) places tokens one-to-one and in
-// order, so each token's colour rides alongside by position; consecutive
-// beziers of one colour form a run. Runs are then rasterized and composited
-// in order — painter's algorithm, like the tiger's paths. Plain text is one
-// run in the text colour.
+// Consecutive beziers of one colour (null: the text colour), laid out in em units, not yet transformed.
 export interface ColorRun {
-  color: Rgba | null; // null: the text colour
-  beziers: Token[]; // laid out (em units), not yet transformed
+  color: Rgba | null;
+  beziers: Token[];
 }
 
 export function colorRuns(nile: Api, layout: Op, text: string, glyphFor?: GlyphSource): ColorRun[] {
@@ -106,25 +85,20 @@ export function colorRuns(nile: Api, layout: Op, text: string, glyphFor?: GlyphS
   return runs;
 }
 
+// In pixels (`size` is the pixel size of one em), but for `lineHeight`, which is in em.
 export interface RenderOptions {
-  /** Pixel size of one em. */
   size: number;
-  /** Target width/height in pixels. */
   width: number;
   height: number;
-  /** Left/top margin in pixels. */
   margin?: number;
-  /** Line height in em (the font's; the stub font's default is 1.15). */
   lineHeight?: number;
-  /** Glyph outlines (default: the stub font). */
   glyphs?: GlyphSource;
 }
 
-// TextSpans' parameters, by name (roda/text.nl): layout is in em units, the
-// matrix maps em to pixels, min and max are the clip rectangle.
+// TextSpans' parameters: w and lh are in em, M maps em to pixels, min and max are the clip rectangle.
 export type TextSpansParams = {
-  w: number; // wrap width, em
-  lh: number; // line height, em
+  w: number;
+  lh: number;
   M: number[];
   min: number[];
   max: number[];
@@ -144,12 +118,9 @@ export function textSpansParams(opts: RenderOptions): TextSpansParams {
 
 export interface Driven {
   spans: number[][];
-  /** Milliseconds spent streaming tokens through the compiled pipeline. */
   rasterMs: number;
 }
 
-// Text through a compiled library's whole TextSpans pipeline: the spans,
-// and how long the pipeline took (the tokens are made first, untimed).
 export function renderText(library: CompiledLibrary, text: string, opts: RenderOptions): Driven {
   const nile = library.api;
   if (!nile.TextSpans) throw new Error('TextSpans did not compile');
@@ -182,7 +153,6 @@ export function paintCoverage(spans: number[][], width: number, height: number):
   return buf;
 }
 
-// Threshold a coverage buffer to ASCII art (tests, and honest eyeballing).
 export function asciiArt(buf: Float64Array, width: number, height: number): string {
   const rows: string[] = [];
   for (let y = 0; y < height; y++) {

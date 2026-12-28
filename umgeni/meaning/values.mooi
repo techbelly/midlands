@@ -1,14 +1,4 @@
--- Values.
---
--- A Nile value is a tree with scalars at its leaves: a Real is one scalar,
--- a Point is two, a Bezier is three Points. A shape is a tree's skeleton,
--- the tree without its scalars. An operator is defined on scalars and
--- lifted: a scalar spreads over a record, and records of one shape go
--- together part by part.
---
--- What a scalar is, these equations do not say. It is whatever the reader
--- (D, in nile.mooi) makes of a number: a number, or the expression that
--- will work one out.
+-- A Nile value is a tree with scalars at its leaves; a shape is the tree without its scalars.
 
 scalar x          = scalar{expr: x}
 agg shape parts   = agg{shape: shape, parts: parts}
@@ -33,8 +23,7 @@ chunks [field, ...fields] scalars =
 
 tuple parts = agg record{name: null, fields: map (\part -> {name: null, shape: shapeOf part}) parts} parts
 
--- A value made to fit a shape, or null if it does not. A scalar fills any
--- shape. A record fits a shape with as many fields, field by field.
+-- A value made to fit a shape, or null if it does not; a scalar fills any shape.
 fit value@scalar{} real{} = value
 fit value@scalar{} shape  = agg shape (map (\field -> fit value field.shape) shape.fields)
 fit value real{}          = null
@@ -46,22 +35,15 @@ fit value shape
 
 present x = x != null
 
--- A value fitted to a shape, or the program refused with a message; and
--- that value's leaves.
+-- A value fitted to a shape, or the program refused with a message.
 fitted value shape message    = must (fit value shape) message
 fitLeaves value shape message = leaves (fitted value shape message)
 
--- A function applied to arguments fitted to its parameters' shapes. If an
--- argument is a bigger record than its parameter, the function is applied
--- to each part of that record in turn, and the answers are a record again:
--- that is how `A + 1` and `A ~ B` work on Points.
+-- f applied to arguments fitted to its parameters' shapes, and part by part over a bigger record.
 lift shapes f args =
   let fits = zipWith fit args shapes
   in if all present fits then f fits else liftOver shapes f args fits
 
--- The arguments that did not fit (the misfits) must all be records of one
--- shape. Part i of the answer is f applied with each misfit replaced by
--- its part i.
 liftOver shapes f args fits =
   let misfits = compact (zipWith (\arg itsFit -> if itsFit == null then arg else null) args fits),
       shape   = liftShape misfits,
@@ -80,15 +62,12 @@ sameShape real{} real{}                       = true
 sameShape record{fields: a} record{fields: b} = length a == length b && all id (zipWith (\x y -> sameShape x.shape y.shape) a b)
 sameShape _ _                                 = false
 
--- A field of a record, by name.
 part scalar{} name = fail (fmt "field '.%' on a scalar" [name])
 part value name
   | fieldIndex value name == null = fail (fmt "no field '.%'" [name])
   | otherwise                     = at value.parts (fieldIndex value name)
 fieldIndex value name = indexOf name (map (\field -> field.name) value.shape.fields)
 
--- A value taken apart by a pattern (which may have patterns inside it):
--- each name the pattern binds, with what it is bound to.
 destructure varPat{name} value      = [[name, value]]
 destructure wildcardPat{} value     = []
 destructure tuplePat{} scalar{}     = fail "cannot destructure a Real"

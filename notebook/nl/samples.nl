@@ -1,14 +1,9 @@
--- The Cairo samples' own Nile: the gradient sample's two sources are
--- textures, defined here, with the pipelines that paint a shape with them.
--- Everything else the samples draw with is roda's.
-
 -- Cairo's linear gradient from (0, 0) to (0, 256), white to black.
 Sky : Texture
     ⇒ LinearGradient ((0, 0), (0, 256)) → PadGradient →
       ApplyColorSpans (ColorSpan ((1, 1, 1, 1), (1, 0, 0, 0), 1))
 
--- Cairo's radial gradient runs between two circles; with one centre, that
--- is gezira's with the inner circle's share of the distance taken off first.
+-- A radial gradient's distance with the inner circle's share, r0, taken off first.
 FromInner (r0 : Real) : Real >> Real
     ∀ s
         >> (s - r0) / (1 - r0)
@@ -23,8 +18,6 @@ PaintSky (min, max : Point) : Bezier >> PaintedPixel
 PaintSun (min, max : Point) : Bezier >> PaintedPixel
     ⇒ ClipBeziers (min, max) → RasterizeParallel → ApplyTexture (Sun)
 
--- A shape's coverage: its beziers clipped to the page and rasterized, under
--- either fill rule.
 FillWinding (min, max : Point) : Bezier >> CoverageSpan
     ⇒ ClipBeziers (min, max) → RasterizeParallel
 

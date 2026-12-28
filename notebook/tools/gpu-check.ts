@@ -1,8 +1,4 @@
-// What the headless GPU checks share: a device or a plain refusal, an
-// offscreen texture and its readback, and the image comparison; the
-// coverage plan and comparison live with the scenarios (gpu-scenarios.ts).
-// Deno with WebGPU only; tsc skips notebook/tools, so `deno check
-// notebook/tools/*.ts` is their typecheck.
+// What the headless GPU checks share. Deno with WebGPU only.
 
 import { requestDevice } from '../../runtime/gpu/device.js';
 export { coverageDiff, coveragePlan } from './gpu-scenarios.js';
@@ -13,7 +9,6 @@ export async function requireDevice(): Promise<GPUDevice> {
   return device;
 }
 
-// A W × H rgba texture the presenter can draw into and a check can read.
 export const offscreenTexture = (device: GPUDevice, W: number, H: number): GPUTexture =>
   device.createTexture({
     size: { width: W, height: H },
@@ -21,9 +16,7 @@ export const offscreenTexture = (device: GPUDevice, W: number, H: number): GPUTe
     usage: GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.COPY_SRC,
   });
 
-// The texture's pixels, packed W × H × rgba as ImageData lays them out (the
-// copy needs 256-byte-aligned rows; the padding is stripped here). A fence,
-// so checks only: the browser path has none.
+// The texture's pixels, packed W × H × rgba as ImageData lays them out.
 export async function readTexture(device: GPUDevice, tex: GPUTexture, W: number, H: number): Promise<Uint8Array> {
   const rowBytes = Math.ceil((W * 4) / 256) * 256;
   const buf = device.createBuffer({ size: rowBytes * H, usage: GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST });
@@ -39,9 +32,7 @@ export async function readTexture(device: GPUDevice, tex: GPUTexture, W: number,
   return px;
 }
 
-// Two rgba images, both packed as ImageData, compared on r, g and b: the
-// largest and mean channel difference, how many pixels differ at all, how
-// many differ by more than `farThan`, and how many are not white in each.
+// Two rgba images compared on r, g, b: `far` counts differences over `farThan`, `inked` pixels not white.
 export function imageDiff(gpu: ArrayLike<number>, cpu: ArrayLike<number>, farThan = 48): { max: number; mean: number; differ: number; far: number; inked: { gpu: number; cpu: number } } {
   let max = 0;
   let sum = 0;

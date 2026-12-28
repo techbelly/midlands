@@ -1,14 +1,5 @@
 module Figure.Drag exposing (Drag, Msg, Point, handle, none, subscriptions, update)
 
-{-| Points in a picture that can be dragged, by mouse or by finger.
-
-A picture is an SVG with a viewBox, drawn at whatever size the page gives
-it. So when a point is taken, the event says how wide the picture is on the
-page just then; and from then the point goes as far from where it was as
-the pointer has gone from where it was, in the picture's own units.
-
--}
-
 import Browser.Events
 import Json.Decode as D
 import Svg
@@ -21,8 +12,7 @@ type alias Point =
     }
 
 
-{-| The point held, if one is: which, where it was when it was taken, where
-on the page the pointer was then, and the picture's units to a page pixel.
+{-| The point held, if one is; scale is the picture's units to a page pixel.
 -}
 type alias Drag id =
     Maybe
@@ -44,17 +34,13 @@ type Msg id
     | Released
 
 
-{-| Where on the page the pointer took a point, and how wide the picture
-was there.
--}
 type alias Taking =
     { pointer : Point
     , drawnWidth : Float
     }
 
 
-{-| What a picture says of itself: how wide its viewBox is, and where each
-of its points is now.
+{-| What a picture says of itself: how wide its viewBox is, and where each of its points is now.
 -}
 type alias Picture id =
     { width : Float
@@ -62,8 +48,7 @@ type alias Picture id =
     }
 
 
-{-| The drag after a message, and where the held point has been dragged to,
-if it has moved.
+{-| The drag after a message, and where the held point has been dragged to, if it has moved.
 -}
 update : Picture id -> Msg id -> Drag id -> ( Drag id, Maybe ( id, Point ) )
 update picture msg drag =
@@ -88,10 +73,6 @@ update picture msg drag =
             ( Nothing, Nothing )
 
 
-{-| The mouse is followed only while a point is held, wherever on the page
-it goes. (A finger's movements come to the point it first touched, so they
-need nothing here.)
--}
 subscriptions : Drag id -> Sub (Msg id)
 subscriptions drag =
     case drag of
@@ -117,27 +98,16 @@ handle id =
     ]
 
 
-
--- DECODE
-
-
-{-| Where on the page the mouse is, from any event of the mouse's.
--}
 mouse : D.Decoder Point
 mouse =
     D.map2 Point (D.field "pageX" D.float) (D.field "pageY" D.float)
 
 
-{-| Where on the page the first finger is.
--}
 finger : D.Decoder Point
 finger =
     D.at [ "touches", "0" ] mouse
 
 
-{-| The pointer, and the width on the page of the picture the element it
-took belongs to.
--}
 taking : D.Decoder Point -> D.Decoder Taking
 taking pointer =
     D.map2 Taking pointer (D.at [ "currentTarget", "ownerSVGElement", "clientWidth" ] D.float)

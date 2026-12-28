@@ -1,7 +1,3 @@
-// Starting points for the paint page. Each defines `Paint : Point >> Color`
-// using gezira's library (gradient, texture, compositor, filter .nl), or
-// kernels written right here. Colors are (alpha, red, green, blue).
-
 export const PRESETS: { name: string; source: string }[] = [
   {
     name: 'Linear gradient, reflected',

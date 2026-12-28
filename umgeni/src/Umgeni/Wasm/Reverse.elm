@@ -1,15 +1,9 @@
 module Umgeni.Wasm.Reverse exposing (reverse)
 
-{-| A Reverse, done where the stream lies: a buffer of tokens in memory,
-from `base` up to `top`, every token `tokenBytes` bytes.
--}
-
 import Umgeni.Wasm.Binary exposing (..)
 
 
-{-| reverse(base, top, tokenBytes): the first token changed places with the
-last, the second with the last but one, and so on to the middle, eight
-bytes at a time.
+{-| reverse(base, top, tokenBytes): the first token changed places with the last, and so on.
 -}
 reverse : Function
 reverse =
@@ -43,9 +37,6 @@ reverse =
     }
 
 
-{-| What reverse is called with: where the buffer starts,
-where it ends, and how many bytes a token is.
--}
 base : Local
 base =
     Arg 0

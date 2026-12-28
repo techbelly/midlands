@@ -1,6 +1,3 @@
-// The compiler's output across the corpus is what was recorded: a change to
-// the generated code fails here, library by library, until it is meant and
-// recorded with npm run corpus -- --record.
 import { describe, expect, it } from 'vitest';
 import { corpus, hashOf, recorded } from './corpus-sources.js';
 

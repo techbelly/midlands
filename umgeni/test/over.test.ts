@@ -1,12 +1,3 @@
-// roda/over.nl: a picture from its painted pixels, each laid over those
-// painted before it at the same pixel, said as a sum. It is held to the
-// plain way of saying it (fixtures/over-in-order.nl: the pieces at a pixel
-// brought together, and each laid over what is there), and that to its own
-// oracles: gezira's CompositeOver, one pair at a time, and the mixing
-// written out as a loop over an image, which is how a host did it before
-// this was Nile. The sum and the plain way do the same arithmetic in
-// another order, so they agree to the last place or two and not the last
-// bit.
 import { describe, expect, it } from 'vitest';
 import { compileLibrary } from '../../runtime/compile.js';
 import { run } from '../../runtime/cpu/runtime.js';
@@ -16,7 +7,7 @@ const sources = [gezira('types.nl'), gezira('texture.nl'), gezira('compositor.nl
 const js = compileLibrary(sources).api;
 const wasm = compileLibrary(sources, { target: 'wasm' }).api;
 const copy = (tokens: number[][]) => tokens.map((t) => [...t]);
-// Pieces are written here in the order they are painted, the last in front, and MixPainted takes them front first.
+// MixPainted's picture of pieces given in the order they are painted, the last in front.
 const mixedBy = (api: typeof js, pieces: number[][]) => run(api.MixPainted([]), copy(pieces).reverse());
 const mixed = (pieces: number[][]) => mixedBy(js, pieces);
 const plainlyBy = (api: typeof js, pieces: number[][]) => run(api.MixPixels([]), run(api.Covered([]), copy(pieces)));
@@ -26,17 +17,13 @@ const close = (got: number[][], want: number[][]) => {
   got.forEach((pixel, i) => pixel.forEach((value, j) => expect(Math.abs(value - want[i][j])).toBeLessThan(1e-12)));
 };
 
-// A painted pixel: a colour (its strength, then red, green and blue already
-// scaled by it), the pixel's middle, how much of the pixel is covered, and
-// how much is not.
+// A colour: its strength, then red, green and blue already scaled by it.
 type Colour = [number, number, number, number];
 const piece = ([a, r, g, b]: Colour, x: number, y: number, covered = 1) => [a, r, g, b, x + 0.5, y + 0.5, covered, 1 - covered];
 const blue: Colour = [1, 0, 0, 1];
 const halfRed: Colour = [0.5, 0.5, 0, 0];
 
-// The mixing as a host wrote it: every piece into an image, in the order
-// the pieces come. What it gives is every pixel with something in it, in
-// rows.
+// The mixing written out as a loop over an image: every pixel with something in it, in rows.
 function loop(pieces: number[][], width: number, height: number): number[][] {
   const light = new Float64Array(width * height * 4);
   for (const [a, r, g, b, x, y, c] of pieces) {
@@ -91,7 +78,6 @@ describe('one colour over another (roda/over.nl)', () => {
     expect(mixed([])).toEqual([]);
     const pixels = mixed(randomPieces(500, 12, 9));
     expect(new Set(pixels.map(([x, y]) => `${x},${y}`)).size).toBe(pixels.length);
-    // A piece with nothing in it is still a piece at a pixel; the plain way leaves that pixel out.
     expect(mixed([piece([0, 0, 0, 0], 3, 3)])).toEqual([[3.5, 3.5, 0, 0, 0, 0]]);
     expect(plainly([piece([0, 0, 0, 0], 3, 3)])).toEqual([]);
   });

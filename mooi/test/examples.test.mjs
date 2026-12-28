@@ -1,4 +1,3 @@
-// The examples in mooi/examples do what their comments say.
 import { describe, expect, it } from 'vitest';
 import { ask, hasElm } from '../../umgeni/umgeni.mjs';
 import { read } from '../../umgeni/test/sources.mjs';
@@ -12,7 +11,6 @@ const answers = (file, calls) => ask({ task: 'mooi', source: read(`mooi/examples
 
 describe.skipIf(!hasElm)('mooi/examples', () => {
   it('arithmetic.mooi: one tree, read with numbers, text, slopes and trees', () => {
-    // x * x + (3 + 1 * 0)
     const tree = add(mul(x, x), add(num(3), mul(num(1), num(0))));
     expect(answers('arithmetic.mooi', [['value', [tree, 5]], ['program', [tree]], ['slope', [tree, 5]], ['simpler', [tree]]])).toEqual([
       28,
@@ -23,7 +21,6 @@ describe.skipIf(!hasElm)('mooi/examples', () => {
   });
 
   it('stack.mooi: a tree compiled to a stack machine, tidied and run', () => {
-    // (2 + 3) * (4 + 1 * 6)
     const tree = mul(add(num(2), num(3)), add(num(4), mul(num(1), num(6))));
     const compiled = [push(2), push(3), { kind: 'add' }, push(4), push(1), push(6), { kind: 'mul' }, { kind: 'add' }, { kind: 'mul' }];
     expect(answers('stack.mooi', [['compile', [tree]], ['settle', [compiled]], ['value', [tree]], ['run', [[{ kind: 'add' }], [1]]]])).toEqual([

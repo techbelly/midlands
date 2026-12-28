@@ -1,6 +1,3 @@
-// Stroke demo: gezira's own stroke.nl — unmodified, higher-order (mid-stream
-// ⇒, recursive generators, DupCat, Reverse) — compiled by Umgeni.
-
 import { IDENTITY, strokeOutline } from './src/vector/draw.js';
 import { hexRGB, paintSpans } from './src/vector/spans.js';
 import { lineCubic } from './src/samples/path.js';
@@ -10,9 +7,6 @@ import { Resolution } from './src/resolution.js';
 import { Rasterizer } from './src/rasterizer.js';
 import { whitePage } from './src/page.js';
 
-// The Nile the page runs, quoted; said again when the rasterizer changes.
-// FillBeziers is ClipBeziers → Rasterize; with the exact rasterizer the page
-// runs those two stages itself, the second one swapped.
 const quote = () => {
   (document.getElementById('nile') as HTMLElement).textContent = quoteNile(
     sources,
@@ -27,18 +21,15 @@ const canvas = document.getElementById('view') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
 const statsEl = document.getElementById('stats')!;
 const perfEl = document.getElementById('perf')!;
-// The paths below are laid out for the canvas as declared, and scaled with
-// it when it is drawn at device resolution.
 
 const poly = (pts: number[][]): number[][] => pts.slice(0, -1).map((p, i) => lineCubic(p, pts[i + 1]));
 
-// Sample paths (device space), each one subpath.
 const paths: number[][][] = [
-  [[50, 110, 160, 10, 290, 200, 420, 90]], // one cubic: smooth offsets + caps
-  poly([[50, 300], [140, 215], [230, 300], [320, 215], [410, 300]]), // zigzag: joins
-  poly([[470, 50], [470, 150], [570, 150]]), // right angle
-  poly([[490, 210], [530, 340], [570, 210]]), // sharp V: miter ratio ≈ 3.4, so the limit decides
-  poly([[110, 360], [250, 360], [180, 420], [110, 360]]), // closed: a join where caps would be
+  [[50, 110, 160, 10, 290, 200, 420, 90]],
+  poly([[50, 300], [140, 215], [230, 300], [320, 215], [410, 300]]),
+  poly([[470, 50], [470, 150], [570, 150]]),
+  poly([[490, 210], [530, 340], [570, 210]]),
+  poly([[110, 360], [250, 360], [180, 420], [110, 360]]),
 ];
 
 const ui = { cap: -1, join: 'round', limit: 4, w: 22, outline: false };
@@ -63,7 +54,6 @@ function draw(): void {
   const ms = performance.now() - t0;
   ctx.putImageData(img, 0, 0);
 
-  // Faint centrelines so the cap/join geometry is legible.
   ctx.save();
   ctx.scale(k, k);
   ctx.strokeStyle = 'rgba(255,255,255,0.6)';
@@ -75,7 +65,6 @@ function draw(): void {
     ctx.stroke();
   }
   ctx.restore();
-  // The outline itself: every quadratic gezira emitted, endpoints dotted.
   if (ui.outline) {
     ctx.strokeStyle = '#c53030';
     ctx.fillStyle = '#c53030';

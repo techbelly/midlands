@@ -1,7 +1,3 @@
--- The text demo's Nile program: gezira's kernels, unmodified, plus the
--- demos' text and span stages, umgeni's scan-form rasterizer and roda's
--- exact one, which the page offers in its place.
--- One source per line, relative to this file.
 ../../gezira/types.nl
 ../../gezira/bezier.nl
 ../../gezira/rasterize.nl

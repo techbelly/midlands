@@ -1,20 +1,11 @@
 module Umgeni.Pass.Fold exposing (fold)
 
-{-| Folding: an operation on constants is the constant. A Bézier's midpoint
-divides by `1 / 2`; a guard on a literal is one of its branches.
-
-It runs before sharing, so that what is shared is what is left, and it
-works a constant out with the functions the interpreter uses
-(Umgeni.Scalar), so compiled code and interpreted agree to the last bit. A
-result that is not finite is left as written: the back ends spell NaN and
-infinity differently, or not at all.
-
--}
-
 import Umgeni.Ir as Ir exposing (Module, ScalarExpr(..))
 import Umgeni.Scalar as Scalar
 
 
+{-| An operation on constants becomes the constant, where that is finite.
+-}
 fold : Module -> Module
 fold =
     Ir.mapKernels

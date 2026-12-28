@@ -1,7 +1,3 @@
-// Differential test against the original system for gezira's higher-order
-// paint library: templates with process-typed parameters (Texture,
-// Compositor, ColorSpans) instantiated by closure inlining, and DupZip.
-// Scenes: fixtures/paint-scenes.nl, mirrored in tools/oracle/harness.c.
 import { describe, expect, it } from 'vitest';
 import { collect, paintOracle, paintSources } from './sources.js';
 import { compileLibrary, makeStreamer } from '../../runtime/compile.js';

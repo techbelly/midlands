@@ -1,12 +1,6 @@
-// mooi's grammar, written out in Ohm's notation (https://ohmjs.org). It is
-// an account of the syntax to read, and what the parser in Elm
-// (src/Mooi/Parse.elm) follows; nothing runs it.
 Mooi {
-  // A program is equations, one definition per paragraph: the preprocessor
-  // puts the separator ¶ before every line that starts at column 0.
+  // The preprocessor puts the separator ¶ before every line that starts at column 0.
   Program = "¶"? ListOf<Def, "¶"> "¶"?
-  // One clause, or several that share their patterns and differ in their
-  // guards, written `| guard = body` (one per line, by convention).
   Def = ident Pat* Body
   Body = Alt+       -- guarded
        | "=" Expr   -- plain
@@ -33,8 +27,7 @@ Mooi {
   Binding = Pat "=" Expr
   Seq = Seq ";" Pipe   -- seq
       | Pipe
-  // x |> f is f x. What follows an operator may also be a lambda, a let
-  // or an if, which then runs to the end of the expression.
+  // After an operator may also come a lambda, a let or an if, which runs to the expression's end.
   Pipe = Pipe "|>" Coal  -- pipe
        | Coal
   Coal = Coal "??" Or  -- coal
@@ -70,13 +63,10 @@ Mooi {
   FieldInit = "..." Expr     -- spread
             | name ":" Expr  -- field
 
-  // A node is written name{…} with no space (so `in {…}` is not a node).
   nodeOpen = name "{"
   ident = ~keyword name
   name = (letter | "_") (alnum | "_" | "'")*
   keyword = ("let" | "in" | "if" | "then" | "else" | literal) ~(alnum | "_" | "'")
-  // The language's own values: the one missing value (null, also written
-  // () where it is "nothing to pass"), and the booleans.
   literal = ("null" | "true" | "false") ~(alnum | "_" | "'")
   number = digit+ ("." digit+)?
   string = "\"" (~"\"" any)* "\""

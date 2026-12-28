@@ -1,20 +1,5 @@
 port module Main exposing (main)
 
-{-| The compiler as a program a host can ask things of. A request is plain
-data and so is its answer, and `respond` is the whole of it: a function
-from the one to the other.
-
-A host reaches `respond` one of two ways. Through the ports, a request
-comes in on `ask` and its answer goes out on `answer` a moment later. Or
-directly: umgeni.mjs takes `respond` out of the compiled file by its name
-(which must therefore stay `respond`, in this module), so that Node can
-ask and be answered at once.
-
-Nothing is worked out here. A request is read, handed to whoever does the
-work, and the answer written.
-
--}
-
 import Json.Decode as D
 import Json.Encode as E
 import Mooi exposing (Error(..), Value)
@@ -36,10 +21,6 @@ import Umgeni.Ir.Wire
 import Umgeni.Run
 
 
-
--- ENTRY POINT
-
-
 port ask : (D.Value -> msg) -> Sub msg
 
 
@@ -55,6 +36,8 @@ main =
         }
 
 
+{-| The answer to a request, both plain data; umgeni.mjs takes `respond` from the compiled file by name.
+-}
 respond : D.Value -> E.Value
 respond asked =
     D.decodeValue request asked
@@ -64,24 +47,19 @@ respond asked =
         |> result
 
 
-
--- TYPES
-
-
 type Request
-    = RunMooi { source : String, calls : List Mooi.Trial.Call } -- a mooi program, and calls of its definitions
-    | Parse (List String) -- Nile sources
+    = RunMooi { source : String, calls : List Mooi.Trial.Call }
+    | Parse (List String)
     | Elaborate Texts
     | Run Texts Running
     | Compile Texts Umgeni.Compile.Options
-    | Lower Texts Umgeni.Compile.Options (List Lowering) -- the pipelines of the library to lower for the GPU
-    | Textures Texts Umgeni.Compile.Options (List String) -- the processes of the library wanted as GPU textures
-    | Interpret Texts Reading (List Interpreting) -- the kernels to run by the equations
-    | Kernels Texts Umgeni.Elaborate.Wanted -- whether processes with a ⇒ mid-stream are wanted too
+    | Lower Texts Umgeni.Compile.Options (List Lowering)
+    | Textures Texts Umgeni.Compile.Options (List String)
+    | Interpret Texts Reading (List Interpreting)
+    | Kernels Texts Umgeni.Elaborate.Wanted
 
 
-{-| What most requests start from: Nile sources, and the equations that say
-what Nile means.
+{-| What most requests start from: Nile sources, and the equations that say what Nile means.
 -}
 type alias Texts =
     { nile : List String
@@ -89,8 +67,7 @@ type alias Texts =
     }
 
 
-{-| One of a library's processes to run as its IR stands, with its
-parameters and a stream for it.
+{-| One of a library's processes to run as its IR stands, with its parameters and a stream for it.
 -}
 type alias Running =
     { process : String
@@ -99,9 +76,7 @@ type alias Running =
     }
 
 
-{-| How the equations are to be read: with numbers, or with numbers and
-their derivatives along so many directions. And streams.mooi, if a run is
-to go by it.
+{-| How the equations are read: so many directions of derivative, and streams.mooi if a run goes by it.
 -}
 type alias Reading =
     { directions : Int
@@ -109,9 +84,7 @@ type alias Reading =
     }
 
 
-{-| A kernel to run on the interpreter: its name, its parameters and a
-stream for it, each as tokens hold them; and what is to say how the tokens
-follow one another.
+{-| A kernel to run by the equations, with its parameters and a stream for it as tokens hold them.
 -}
 type alias Interpreting =
     { process : String
@@ -121,14 +94,13 @@ type alias Interpreting =
     }
 
 
-type By
-    = ByTheInterpreter -- Umgeni.Concrete, in Elm
-    | ByTheEquations -- streams.mooi
-
-
-{-| A pipeline to lower, by name, with the grid and the sink to lower it
-for.
+{-| What says how a kernel's tokens follow one another: Umgeni.Concrete in Elm, or streams.mooi.
 -}
+type By
+    = ByTheInterpreter
+    | ByTheEquations
+
+
 type alias Lowering =
     { process : String
     , options : Umgeni.Gpu.Lower.Options
@@ -136,19 +108,15 @@ type alias Lowering =
 
 
 type Answer
-    = Called (List (Result Error (Value Int))) -- what each call came to, in the order asked
-    | Parsed (List Nile.Ast.Module) -- a syntax tree for each source
-    | Elaborated Umgeni.Elaborate.Outcome -- the IR, and what was left out of it
-    | Ran (List Umgeni.Run.Token) -- the stream the process made
-    | Compiled Umgeni.Compile.Compiled -- the generated code, and what it was generated from
-    | Lowered (List (Result String Umgeni.Gpu.Lower.Plan)) -- for each pipeline its plan, or why the GPU cannot run it
-    | Textured (List (Result String String)) -- for each process its WGSL, or why it is not a texture
-    | Interpreted (List (Result String Umgeni.Concrete.Ran)) -- for each kernel run the stream it made, or why it made none
-    | KernelsFound (List Umgeni.Concrete.KernelInfo) -- the program's kernels, in the order declared
-
-
-
--- LOGIC
+    = Called (List (Result Error (Value Int)))
+    | Parsed (List Nile.Ast.Module)
+    | Elaborated Umgeni.Elaborate.Outcome
+    | Ran (List Umgeni.Run.Token)
+    | Compiled Umgeni.Compile.Compiled
+    | Lowered (List (Result String Umgeni.Gpu.Lower.Plan))
+    | Textured (List (Result String String))
+    | Interpreted (List (Result String Umgeni.Concrete.Ran))
+    | KernelsFound (List Umgeni.Concrete.KernelInfo)
 
 
 run : Request -> Result String Answer
@@ -196,8 +164,6 @@ run asked =
                 |> Result.map KernelsFound
 
 
-{-| The kind of number to read the equations with.
--}
 numbers : Int -> Umgeni.Concrete.Numbers s
 numbers directions =
     if directions > 0 then
@@ -224,10 +190,6 @@ interpret library streams wanted =
 lower : Umgeni.Compile.Library -> Lowering -> Result String Umgeni.Gpu.Lower.Plan
 lower library wanted =
     Umgeni.Gpu.Lower.lower wanted.options library.ir wanted.process
-
-
-
--- DECODE
 
 
 request : D.Decoder Request
@@ -270,9 +232,6 @@ request =
             )
 
 
-{-| "sources", the Nile, and "mooi", the equations that say what Nile
-means, each file of them as text.
--}
 texts : D.Decoder Texts
 texts =
     D.map2 Texts
@@ -296,8 +255,6 @@ running =
         (D.field "input" (D.list (D.list D.float)))
 
 
-{-| "all", if every kernel is wanted; without it, not.
--}
 whichKernels : D.Decoder Umgeni.Elaborate.Wanted
 whichKernels =
     D.oneOf [ D.field "all" D.bool, D.succeed False ]
@@ -311,9 +268,6 @@ whichKernels =
             )
 
 
-{-| How to read the equations: "directions" if derivatives are wanted, and
-streams.mooi beside the other equations if any run is to go by it.
--}
 reading : D.Decoder Reading
 reading =
     D.map2 Reading
@@ -321,9 +275,6 @@ reading =
         (D.maybe (D.at [ "mooi", "streams" ] D.string))
 
 
-{-| A kernel to run: { process, params, input }, and "by": "streams" to
-have streams.mooi say how the tokens follow one another.
--}
 interpreting : D.Decoder Interpreting
 interpreting =
     let
@@ -346,9 +297,6 @@ byNamed name =
         D.fail ("nothing runs a kernel by '" ++ name ++ "'")
 
 
-{-| A pipeline to lower: its name, how many values each key of its grid
-has, and where its output goes.
--}
 lowering : D.Decoder Lowering
 lowering =
     D.map2 Lowering
@@ -360,9 +308,6 @@ lowering =
         )
 
 
-{-| "coverage", "spans", or { "appended": n } for tokens n wide put in a
-buffer.
--}
 sink : D.Decoder Umgeni.Gpu.Sink.Sink
 sink =
     D.oneOf
@@ -384,8 +329,6 @@ sinkNamed name =
             D.fail ("no sink '" ++ name ++ "'")
 
 
-{-| How to compile: each thing as the host says, or as `defaults` has it.
--}
 options : D.Decoder Umgeni.Compile.Options
 options =
     let
@@ -423,15 +366,9 @@ sources =
     D.field "sources" (D.list D.string)
 
 
-{-| A call is a name and its arguments, the two in a list.
--}
 call : D.Decoder Mooi.Trial.Call
 call =
     D.map2 Mooi.Trial.Call (D.index 0 D.string) (D.index 1 (D.list Mooi.Json.decoder))
-
-
-
--- ENCODE
 
 
 encode : Answer -> E.Value
@@ -475,8 +412,6 @@ encode said =
             E.list kernelFound kernels
 
 
-{-| A syntax tree as the plain data the equations read.
--}
 syntaxTree : Nile.Ast.Module -> E.Value
 syntaxTree tree =
     Mooi.Json.encode (Nile.Encode.module_ tree)
@@ -492,9 +427,6 @@ kernelFound kernel =
         ]
 
 
-{-| The stream a kernel made, and the most tokens that waited at once; or
-why it made none.
--}
 interpreted : Result String Umgeni.Concrete.Ran -> E.Value
 interpreted outcome =
     case outcome of
@@ -505,8 +437,6 @@ interpreted outcome =
             E.object [ ( "error", E.string why ) ]
 
 
-{-| What was made, or why it was refused.
--}
 orRefused : (a -> List ( String, E.Value )) -> Result String a -> E.Value
 orRefused fields outcome =
     case outcome of
@@ -517,8 +447,6 @@ orRefused fields outcome =
             E.object [ ( "refused", E.string reason ) ]
 
 
-{-| A texture's WGSL, or why the process is not a texture.
--}
 texture : Result String String -> E.Value
 texture outcome =
     case outcome of
@@ -529,15 +457,11 @@ texture outcome =
             E.object [ ( "ok", E.bool False ), ( "reason", E.string reason ) ]
 
 
-{-| A process that did not compile, and why.
--}
 refusal : { name : String, reason : String } -> E.Value
 refusal { name, reason } =
     E.object [ ( "name", E.string name ), ( "reason", E.string reason ) ]
 
 
-{-| What one call came to: its value, or why it has none.
--}
 cameTo : Result Error (Value Int) -> E.Value
 cameTo outcome =
     case outcome of
@@ -551,8 +475,6 @@ cameTo outcome =
             E.object [ ( "broken", E.string why ) ]
 
 
-{-| The answer, or why there is none, as the host is told it.
--}
 result : Result String E.Value -> E.Value
 result outcome =
     case outcome of

@@ -1,6 +1,4 @@
-// Runs GPU scenarios on a real device against the CPU, and with --record
-// writes the GPU's answers to notebook/test/fixtures/gpu-oracle.json for the
-// Node test to hold the CPU to. Deno with WebGPU only.
+// Runs GPU scenarios on a real device against the CPU, and with --record writes the GPU's answers down.
 
 import { requireDevice } from './gpu-check.js';
 import { ORACLE_FILE, pack, type Oracle, type Scenario } from './gpu-scenarios.js';

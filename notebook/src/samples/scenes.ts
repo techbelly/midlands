@@ -1,7 +1,4 @@
-// Cairo's samples (cairographics.org/samples, by Øyvind Kolås, public
-// domain), drawn by Nile: each one's C, verbatim, and the same picture made
-// with the Sheet (draw.ts), whose operations are compiled Nile. `nile` names
-// the definitions a page quotes beside the C.
+// Cairo's samples (cairographics.org/samples, by Øyvind Kolås, public domain) and their Sheet drawings.
 
 import type { Font } from '../text/ttf.js';
 import { path, type Path } from './path.js';
@@ -10,7 +7,7 @@ import { rotate, scale, translate, type Rgba, type Sheet } from './draw.js';
 import type { ImgLike } from '../vector/spans.js';
 
 export interface Scene {
-  id: string; // the anchor on cairographics.org/samples
+  id: string;
   title: string;
   cairo: string;
   nile: string[];
@@ -20,26 +17,21 @@ export interface Scene {
 const D = Math.PI / 180;
 const TAU = 2 * Math.PI;
 const BLACK: Rgba = [0, 0, 0, 1];
-const HELP: Rgba = [1, 0.2, 0.2, 0.6]; // the samples' "helping lines"
+const HELP: Rgba = [1, 0.2, 0.2, 0.6];
 const circle = (x: number, y: number, r: number): Path => path().arc(x, y, r, 0, TAU).build();
 
 const STROKE = ['StrokeOutline', 'StrokeBezierPath', 'FillWinding', 'RasterizeParallel', 'RasterizeBy', 'PaintSpans'];
 const FILL = ['FlattenCubics', 'FillWinding', 'RasterizeParallel', 'RasterizeBy', 'PaintSpans'];
 
-// The arc samples share their helping lines.
 function arcHelp(s: Sheet, xc: number, yc: number, r: number, a1: number, a2: number): void {
   s.fill(circle(xc, yc, 10), HELP);
   s.stroke(path().arc(xc, yc, r, a1, a1).lineTo(xc, yc).arc(xc, yc, r, a2, a2).lineTo(xc, yc).build(), HELP, { width: 6 });
 }
-// fill style: a rectangle with two circles cut by opposite windings.
 function fillStyle(dy: number): Path {
   return path().rectangle(12, 12 + dy, 232, 70).newSubPath().arc(64, 64 + dy, 40, 0, TAU).newSubPath().arcNegative(192, 64 + dy, 40, 0, -TAU).build();
 }
 const chevron = (y: number) => path().moveTo(76.8, y).relLineTo(51.2, -51.2).relLineTo(51.2, 51.2).build();
 
-// Cairo's examples index also lists "Bezier gradients": patches of colour
-// with curved sides (PDF's type 6 shading, cairo_pattern_create_mesh). A
-// twentieth card, in Cairo's own API, since the samples page has none.
 export const SCENES: Scene[] = [
   {
     id: 'arc', title: 'arc', nile: STROKE,
@@ -625,8 +617,6 @@ cairo_set_source (cr, pat);
 cairo_paint (cr);
 cairo_pattern_destroy (pat);`,
     draw(s) {
-      // The same patch as its four sides: top and bottom left to right,
-      // left and right top to bottom (Cairo's walks round the corners).
       const x0 = 25.6, x1 = 230.4, y0 = 25.6, y1 = 230.4, k = 60, m = 68;
       s.paintMesh([{
         T: [x0, y0, x0 + m, y0 - k, x1 - m, y0 + k, x1, y0],

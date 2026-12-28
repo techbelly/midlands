@@ -1,7 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { sortTokens, type Token } from '../../runtime/cpu/runtime.js';
 
-// Reference: a by-construction stable sort (decorate with index).
 function referenceSort(tokens: Token[], k: number): Token[] {
   return tokens
     .map((t, i) => ({ t, i }))
@@ -52,10 +51,8 @@ describe('sortTokens', () => {
   it('sorts by several keys, major first, exactly as successive stable sorts do', () => {
     const rand = lcg(3);
     const tokens: Token[] = Array.from({ length: 400 }, (_, i) => [Math.floor(rand() * 12) + 0.5, Math.floor(rand() * 30) + 0.5, i]);
-    // SortBy (@x) → SortBy (@y): by x, then stably by y.
     const twice = referenceSort(referenceSort(tokens, 0), 1);
     expect(sortTokens([...tokens], [1, 0])).toEqual(twice);
-    // Keys that fall back to the comparison sort, mixed with ones that bucket.
     const wide: Token[] = Array.from({ length: 200 }, (_, i) => [Math.floor(rand() * 3) * 5e9, Math.floor(rand() * 7) + rand() / 2, i]);
     expect(sortTokens([...wide], [0, 1])).toEqual(referenceSort(referenceSort(wide, 1), 0));
   });

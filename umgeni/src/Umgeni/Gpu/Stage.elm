@@ -1,23 +1,5 @@
 module Umgeni.Gpu.Stage exposing (Settings, Stages, stages)
 
-{-| The kernels of one pass, as WGSL functions.
-
-They are fused as the JavaScript back end fuses them. Stage j is a function
-of its token's numbers, `stj(a0, a1, …)`, and where the Nile says `>>` it
-calls `st(j+1)` with the numbers; the last stage's `>>` is the sink's.
-
-Every thread runs the whole chain by itself, so what a kernel keeps is the
-thread's own: its state `Sj`, and, if it feeds itself (`<<`), a list `Fj` of
-the tokens waiting, with `spj` the number of them. WGSL has no recursion
-and no growing arrays, so the list has a fixed size and the kernel's body
-runs in a loop until the list is empty. A list that is full sets the
-`OVERFLOW` word and drops the token; a loop that will not end is stopped
-after a million turns. Neither can hang the GPU.
-
-Not every kernel can run this way, and `admit` says which cannot and why.
-
--}
-
 import Umgeni.CLike.Statements exposing (Slots)
 import Umgeni.Gpu.Sink exposing (Sink)
 import Umgeni.Gpu.Wgsl as Wgsl
@@ -27,28 +9,27 @@ import Umgeni.Pass.Tail as Tail exposing (Looping(..))
 import Umgeni.Results as Results
 
 
+{-| `pipeline` names it in a refusal; `cap` is how many waiting tokens a thread's list holds.
+-}
 type alias Settings =
-    { pipeline : String -- its name, for a refusal to say
-    , cap : Int -- how many waiting tokens a thread's list holds
-    , sink : Sink -- where the last stage's `>>` goes
+    { pipeline : String
+    , cap : Int
+    , sink : Sink
     }
 
 
 {-| A pass's stages, as the pieces of a shader.
 -}
 type alias Stages =
-    { declarations : List String -- at the top: each stage's state, and its list if it has one
-    , functions : List String -- the stages and then the flushes, each after what it calls
-    , atStart : List String -- for a thread's start: state set, lists emptied
-    , atEnd : List String -- for a segment's end: the flushes, in order
-    , overflows : Bool -- some stage has a list, which can be full
+    { declarations : List String
+    , functions : List String
+    , atStart : List String
+    , atEnd : List String
+    , overflows : Bool
     }
 
 
-{-| The stages of a pass whose tokens are `width` numbers wide. In a pass
-over a grid's segments `majorKey` is the slot the grid's major key comes
-in by; it is followed from stage to stage, since a kernel that keeps state
-must keep it by that key.
+{-| A pass's stages, for tokens `width` wide; `majorKey` is the slot a grid's major key comes in by.
 -}
 stages : Settings -> Int -> Maybe Int -> List FusedStage -> Result String Stages
 stages settings width majorKey list =
@@ -60,8 +41,6 @@ stages settings width majorKey list =
             |> Result.map (\admitted -> together admitted.stages)
 
 
-{-| With no kernels, nothing stands between the tokens and the sink.
--}
 straightToSink : Settings -> Int -> Stages
 straightToSink settings width =
     { declarations = []
@@ -72,18 +51,12 @@ straightToSink settings width =
     }
 
 
-{-| The stages written so far, and the slot the major key leaves the last
-of them by.
--}
 type alias Admitted =
     { majorKey : Maybe Int
     , stages : List Written
     }
 
 
-{-| The next stage of so many: admitted, with the major key where it has
-got to, and written.
--}
 admitNext : Settings -> Int -> FusedStage -> Admitted -> Result String Admitted
 admitNext settings count stage soFar =
     let
@@ -100,10 +73,6 @@ admitNext settings count stage soFar =
         next
 
 
-{-| WGSL wants a function written before any that calls it. A stage calls
-the next, so the stages go last first; a flush calls the stage after its
-own, so the flushes go after them all.
--}
 together : List Written -> Stages
 together made =
     let
@@ -118,23 +87,7 @@ together made =
     }
 
 
-
--- WHICH KERNELS CAN RUN A THREAD TO A TOKEN, OR TO A SEGMENT
-
-
-{-| What a kernel must be to run this way, or the refusal that names what
-it is not.
-
-A prologue runs once for a stream, and here there is no once. A flush runs
-at the end of a stream, and so needs a segment to be the end of. A kernel
-that carries state from token to token needs the tokens in order, which
-only a segment gives; and then it must have declared a scan or a window by
-the grid's major key, which is what says the segments do not need one
-another.
-
-`majorKey` is the slot the major key comes into this kernel by (none, in a
-pass over tokens); the answer is the slot it leaves by, for the next stage.
-
+{-| The slot the major key leaves a kernel by, having come in by `majorKey`, or why it cannot run so.
 -}
 admit : String -> Maybe Int -> Kernel -> Result String (Maybe Int)
 admit pipeline majorKey kernel =
@@ -157,9 +110,6 @@ admit pipeline majorKey kernel =
         Result.mapError refusal admitted
 
 
-{-| A thread that has one token has no end of a stream and no token
-before.
--}
 withAToken : Kernel -> Result String (Maybe Int)
 withAToken kernel =
     if not (List.isEmpty kernel.flush) then
@@ -175,9 +125,6 @@ withAToken kernel =
         Ok Nothing
 
 
-{-| A thread that has a segment has its tokens in order. A kernel may keep
-state over them if it has declared that it keeps it by the major key.
--}
 withASegment : Int -> Kernel -> Result String (Maybe Int)
 withASegment majorKey kernel =
     let
@@ -225,13 +172,6 @@ keepsState kernel =
     List.any isSetState (Ir.allStatements (kernel.body ++ kernel.flush))
 
 
-
--- ONE STAGE
-
-
-{-| A stage with what writing it needs worked out once: its number as its
-names carry it (`S0`, `st0`, `F0`), how its body loops, and its slots.
--}
 type alias PassStage =
     { kernel : Kernel
     , number : String
@@ -258,8 +198,6 @@ stageAt settings position stage =
     Result.map2 numbered (parameters stage) (flushable stage.kernel)
 
 
-{-| A stage as the pieces of a shader.
--}
 type alias Written =
     { declarations : List String
     , atStart : List String
@@ -279,13 +217,6 @@ written settings stage =
     }
 
 
-{-| A stage's state, and its list if it has tokens waiting:
-
-    var<private> S0 : array<f32, 2>;
-    var<private> F0 : array<f32, 512>;
-    var<private> sp0 : u32;
-
--}
 declarations : Settings -> PassStage -> List String
 declarations settings stage =
     ("var<private> S" ++ stage.number ++ " : array<f32, " ++ String.fromInt (max 1 (List.length stage.kernel.stateInit)) ++ ">;")
@@ -295,14 +226,6 @@ declarations settings stage =
             ]
 
 
-{-| What a thread does for a stage before anything else: its state as it
-starts, and its list empty.
-
-    S0[0] = P[1u];
-    S0[1] = 0.0;
-    sp0 = 0u;
-
--}
 atStart : PassStage -> List String
 atStart stage =
     let
@@ -313,13 +236,6 @@ atStart stage =
         ++ when (stage.looping == Worklist) [ "  sp" ++ stage.number ++ " = 0u;" ]
 
 
-{-| A stage's flush, if it has one, and the call of it:
-
-    fn fl0() {
-      …the flush
-    }
-
--}
 flush : PassStage -> Maybe { call : String, function : String }
 flush stage =
     if stage.hasFlush then
@@ -332,9 +248,7 @@ flush stage =
         Nothing
 
 
-{-| What the pipeline gives the stage for its parameters, each as WGSL
-over the pipeline's own (`P`). They are worked out before any token, so
-they may read nothing else.
+{-| What the pipeline gives the stage for its parameters, each as WGSL over the pipeline's own (`P`).
 -}
 parameters : FusedStage -> Result String (List String)
 parameters stage =
@@ -346,8 +260,7 @@ parameters stage =
     Results.traverse overPipelines (List.concat stage.args)
 
 
-{-| Whether the kernel has a flush; one that reads the token is refused,
-since at the end of a segment there is none.
+{-| Whether the kernel has a flush; one that reads the token is refused.
 -}
 flushable : Kernel -> Result String Bool
 flushable kernel =
@@ -379,11 +292,6 @@ noMeaning what =
     what ++ " has no meaning here"
 
 
-{-| How a stage's slots are spelled, and what its `>>` and `<<` come to. A
-stage that feeds reads its token from `Tj`, which a tail feed overwrites;
-one that does not reads its arguments. `>>` calls the next stage, or is
-the sink's from the last. Its parameters are what the pipeline gave it.
--}
 stageSlots : Settings -> Position -> Looping -> FusedStage -> List String -> Slots
 stageSlots settings position looping stage given =
     let
@@ -414,9 +322,6 @@ stageSlots settings position looping stage given =
     }
 
 
-{-| The stage's function for a token, as its body loops (Umgeni.Pass.Tail
-says what the ways are).
--}
 function : Settings -> PassStage -> String
 function settings stage =
     case stage.looping of
@@ -430,13 +335,6 @@ function settings stage =
             worklist settings stage
 
 
-{-| A body that never feeds reads the token from its arguments:
-
-    fn st1(a0 : f32, a1 : f32) {
-      …the body
-    }
-
--}
 straight : PassStage -> String
 straight stage =
     ("fn st" ++ stage.number ++ "(" ++ floats (arguments stage.kernel.inputWidth) ++ ") {\n")
@@ -444,19 +342,6 @@ straight stage =
         ++ "\n}"
 
 
-{-| A body whose every feed is a tail feed. The token goes into `T0`; a
-tail feed writes the next token over it and goes round, and without one
-the body is done.
-
-    fn st0(a0 : f32, a1 : f32) {
-      var T0 : array<f32, 2>;
-      T0[0] = a0;
-      T0[1] = a1;
-      …the loop, with the body and then
-        break;
-    }
-
--}
 loop : PassStage -> String
 loop stage =
     let
@@ -470,24 +355,6 @@ loop stage =
         }
 
 
-{-| A body with a feed that something follows. The token goes onto the
-list; each turn takes the next off into `T0`, unless the turn before ended
-in a tail feed, which left it there.
-
-    fn st0(a0 : f32, a1 : f32) {
-      …a0 and a1 onto the list F0
-      var T0 : array<f32, 2>;
-      …the loop, each turn starting
-        if (!again) {
-          if (sp0 == 0u) { break; }
-          sp0 -= 1u;
-          for (var k = 0u; k < 2u; k += 1u) { T0[k] = F0[sp0 * 2u + k]; }
-        }
-        again = false;
-      and then the body
-    }
-
--}
 worklist : Settings -> PassStage -> String
 worklist settings stage =
     let
@@ -520,22 +387,7 @@ tokenDeclared stage =
     "  var T" ++ stage.number ++ " : array<f32, " ++ String.fromInt stage.kernel.inputWidth ++ ">;"
 
 
-{-| A stage whose body runs in a loop. The loop counts its turns and gives
-up past a million: a kernel that feeds without end must not hang the GPU.
-
-    fn st0(a0 : f32, a1 : f32) {
-      …what comes before the loop
-      var again = false;
-      var guard = 0u;
-      loop {
-        if (guard > 1000000u) { break; }
-        guard += 1u;
-        …what starts each turn
-        …the body
-        …what comes after it
-      }
-    }
-
+{-| A stage's function with its body in a loop, which gives up past a million turns.
 -}
 turning : PassStage -> { before : List String, eachTurn : List String, after : List String } -> String
 turning stage parts =
@@ -559,8 +411,7 @@ turning stage parts =
         )
 
 
-{-| `<<`: the token onto a stage's list of `cap` tokens, each `width` wide.
-A full list sets OVERFLOW and the token is lost.
+{-| `<<`: the token onto a stage's list of `cap` tokens; a full list sets OVERFLOW and loses the token.
 -}
 wait : { number : String, width : Int, cap : Int } -> String -> List String -> String
 wait { number, width, cap } indent values =
@@ -581,13 +432,7 @@ wait { number, width, cap } indent values =
         )
 
 
-{-| A tail feed: the new token is the next turn's. Its values are worked
-out first, since they read the old token, and then put in T. `again` tells
-a loop with a list not to take a token off it this turn.
-
-The values wait in `next0`, `next1`, … and not `f0`, `f1`, …: `f16` and
-`f32` are WGSL's own words, and a token can have that many fields.
-
+{-| A tail feed: the values become the stage's token and its loop goes round again.
 -}
 goRound : String -> String -> List String -> String
 goRound number indent values =
@@ -611,10 +456,6 @@ goRound number indent values =
         )
 
 
-
--- HELPERS
-
-
 {-| A token's numbers as a function takes them: a0, a1, …
 -}
 arguments : Int -> List String
@@ -622,8 +463,6 @@ arguments width =
     List.map (\i -> "a" ++ String.fromInt i) (List.range 0 (width - 1))
 
 
-{-| Names as a function's parameters, each a float.
--}
 floats : List String -> String
 floats names =
     String.join ", " (List.map (\name -> name ++ " : f32") names)

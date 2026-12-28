@@ -1,25 +1,11 @@
 module Umgeni.Pass.Fuse exposing (fuse)
 
-{-| Fusion: a pipeline with nothing left to look up. The pipelines it names
-are written out in place, and its kernels are gathered into runs. Within a
-run a kernel hands each token straight to the next as so many numbers, with
-no array made for it and no queue between them: that is where the time
-goes, and a back end makes one piece of code of each run.
-
-Two sorts in a row are one. `SortBy (@x) → SortBy (@y)` is two stable
-sorts, which leave the stream ordered by (y, x); one sort by both keys,
-the major first, gives the same order in one pass.
-
-A pipeline is left as it was, which stays correct, if a stage of it is not
-a kernel or a pipeline of this module, or if pipelines are nested more than
-eight deep.
-
--}
-
 import Dict exposing (Dict)
 import Umgeni.Ir as Ir exposing (FusedStage, Module, Pipeline, Process(..), Run(..), ScalarExpr(..), Stage(..))
 
 
+{-| Each pipeline with the pipelines it names written out in place and its kernels gathered into runs.
+-}
 fuse : Module -> Module
 fuse m =
     let
@@ -47,17 +33,14 @@ fusePipeline byName p =
             FusedProcess { name = p.name, paramWidth = p.paramWidth, runs = List.reverse (List.foldl gather [] steps) }
 
 
-{-| A stage with its name looked up: a kernel, or a stage that needs the
-whole stream.
+{-| A stage with its name looked up: a kernel, or a stage that needs the whole stream.
 -}
 type Step
     = Kernel FusedStage
     | Barrier Stage
 
 
-{-| The runs so far, latest first, and the next step: a kernel joins the
-run of kernels before it, a sort joins the sort before it, and anything
-else starts anew.
+{-| The runs, latest first, with a step added: a kernel joins the kernels before it, a sort the sort.
 -}
 gather : Step -> List Run -> List Run
 gather step runs =
@@ -75,9 +58,7 @@ gather step runs =
             Whole stage :: runs
 
 
-{-| The stages with every name looked up. A pipeline named is flattened in
-its turn, and what it says of its own parameters is said of this one's: the
-arguments it was given, put where it reads them.
+{-| The stages with every name looked up, unless one is no kernel or pipeline here, or is too deep.
 -}
 flatten : Dict String Process -> Int -> List Stage -> Maybe (List Step)
 flatten byName depth stages =
@@ -133,8 +114,6 @@ givenStage args stage =
             stage
 
 
-{-| An expression over a pipeline's parameters, with what each was given.
--}
 substitute : List ScalarExpr -> ScalarExpr -> ScalarExpr
 substitute args =
     Ir.mapLeaves

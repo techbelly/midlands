@@ -1,15 +1,5 @@
 module Page.Streams exposing (main)
 
-{-| A pipeline, looked into between its stages.
-
-`Rasterize` is four stages joined by arrows. This page runs the first so
-many of them over the shape (the pipeline cut short there, and run by
-Umgeni.Run) and draws the stream that comes out: Béziers as curves, edge
-samples as tinted pixels with a line through them in the order they came,
-spans as the picture. Beside it, the stream's first tokens as numbers.
-
--}
-
 import Browser
 import Figure.Choice as Choice
 import Figure.Curve as Curve exposing (Curve, Handle)
@@ -22,10 +12,6 @@ import Svg exposing (Svg)
 import Svg.Attributes as SA
 import Umgeni.Ir as Ir exposing (Process(..))
 import Umgeni.Run exposing (Token)
-
-
-
--- ENTRY POINT
 
 
 main : Program Flags Model Msg
@@ -47,15 +33,11 @@ init flags =
     }
 
 
-
--- TYPES
-
-
 type alias Model =
-    { library : Result String Ir.Module -- compiled once
+    { library : Result String Ir.Module
     , curve : Curve
     , drag : Drag Handle
-    , after : Int -- the stream shown is the one after this many stages
+    , after : Int
     }
 
 
@@ -72,8 +54,7 @@ type Kind
     | Spans
 
 
-{-| A place to look: after so many stages. What the stage before it is
-called in the Nile, what flows there, and a sentence about it.
+{-| A place to look: the stage before it as the Nile names it, what flows there, and a sentence about it.
 -}
 type alias Place =
     { stage : String
@@ -82,15 +63,7 @@ type alias Place =
     }
 
 
-
--- LOGIC
-
-
-{-| The pipeline, as gezira writes it:
-
-    Rasterize : Bezier >> CoverageSpan
-        ⇒ DecomposeBeziers → SortBy (@x) → SortBy (@y) → CombineEdgeSamples
-
+{-| The places to look along Rasterize, in order: before its first stage, then after each.
 -}
 places : List Place
 places =
@@ -116,9 +89,6 @@ update msg model =
             { model | after = after }
 
 
-{-| The stream after the first so many stages of `Rasterize`: the library
-with one more pipeline in it, `Rasterize` cut short, run over the shape.
--}
 streamAfter : Int -> Curve -> Ir.Module -> Result String (List Token)
 streamAfter count curve library =
     case Figure.Library.process "Rasterize" library of
@@ -131,10 +101,6 @@ streamAfter count curve library =
 
         _ ->
             Err "This library has no pipeline called Rasterize."
-
-
-
--- VIEW
 
 
 view : Model -> Html Msg
@@ -165,8 +131,6 @@ stageButton looking index place =
     Choice.button { chosen = index == looking, choose = Looked index } place.stage
 
 
-{-| A stream as a picture.
--}
 drawn : Kind -> List Token -> List (Svg msg)
 drawn kind stream =
     case kind of
@@ -180,8 +144,7 @@ drawn kind stream =
             List.map Curve.covered (List.filter Curve.covers (List.filterMap Curve.span stream))
 
 
-{-| An edge sample: the pixel its point is in, tinted by the area it says
-(one colour for an edge going down, another for one going up).
+{-| An edge sample as the pixel its point is in, tinted by the area it says.
 -}
 sample : Token -> Maybe (Svg msg)
 sample token =
@@ -209,8 +172,6 @@ order stream =
     Svg.polyline [ SA.class "order", SA.points (String.join " " (List.map centre stream)) ] []
 
 
-{-| A stream as numbers: its first tokens, a row each.
--}
 tokens : Kind -> List Token -> Html msg
 tokens kind stream =
     Html.div [ HA.class "stream" ]
@@ -226,8 +187,6 @@ shown =
     14
 
 
-{-| What a token's numbers are called, in order.
--}
 fields : Kind -> List String
 fields kind =
     case kind of
@@ -251,8 +210,6 @@ row token =
     Html.tr [] (List.map (\number -> Html.td [] [ Html.text (decimal 2 number) ]) token)
 
 
-{-| How many tokens a stream has, and how many of them are shown.
--}
 howMany : List Token -> String
 howMany stream =
     String.fromInt (List.length stream)

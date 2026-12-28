@@ -1,23 +1,3 @@
-// Writes notebook/tiger-simplified.svg: the tiger with its filled paths made
-// of fewer cubics, by the derivative of the rasterizer that draws them
-// (src/simplify/simplify.ts). The tiger page offers it beside the tiger as
-// drawn.
-//
-// Each path that is filled and not stroked (162 of the 240, with four
-// fifths of the cubics) is simplified by itself, against its own picture at
-// the size the page first shows it, 680 pixels across: an anchor is taken
-// away only if, the points about it refitted, no pixel of that path's
-// coverage differs by more than --worst, counting a pixel for as much of it
-// as shows through the paths painted afterwards (--all counts every pixel
-// whole). A path that shows nowhere is left out. The stroked paths are left
-// as they are. The paths are shared out among --jobs processes of this same tool.
-//
-// With --keep 0.5 each filled path is brought down to half its cubics (or
-// as near as it will go), the anchors that cost the picture least going
-// first, whatever pixels differ by then.
-//
-// Run: npx tsx notebook/tools/simplify-tiger.ts [--worst 0.04] [--keep 1] [--size 680] [--jobs 8] [--all] [--out file]
-
 import { spawn } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -36,9 +16,9 @@ const flag = (name: string, otherwise: string): string => {
 };
 const worst = Number(flag('worst', '0.04')), size = Number(flag('size', '680')), jobs = Number(flag('jobs', '8'));
 const out = flag('out', 'notebook/tiger-simplified.svg');
-const keep = Number(flag('keep', '1')); // the share of each filled path's cubics to come down to, whatever the picture
-const all = process.argv.includes('--all'); // hold every path's whole picture, shown or not
-const part = flag('part', ''); // "3/8 file.json": one share of the paths, for the process that asks
+const keep = Number(flag('keep', '1'));
+const all = process.argv.includes('--all');
+const part = flag('part', '');
 
 const source = read('notebook/tiger.svg');
 const plain = compileLibraryFile('notebook/nl/vector.nl-lib', { target: 'wasm' });
@@ -48,7 +28,6 @@ const view = fitView(size, size);
 interface Fitted { path: number; ring: Ring; tried: number; differs: number; worst: number }
 
 if (part) {
-  // One share: every filled, unstroked path whose number is mine.
   const [share, of] = part.split('/').map(Number);
   const DIRECTIONS = 32;
   const moving = compileLibraryFile('notebook/nl/vector.nl-lib', { directions: DIRECTIONS, target: 'wasm' });
@@ -76,13 +55,11 @@ if (part) {
   rmSync(dir, { recursive: true });
   const fitted = shares.flat().sort((a, b) => a.path - b.path);
 
-  // Only the paths that came out of fewer cubics are written again.
   const rings = new Map(fitted.filter((f) => f.ring.length / 3 < tiger.paths[f.path].cubics.length).map((f) => [f.path, f.ring]));
   const gone = fitted.filter((f) => f.ring.length === 0).length;
   const svg = withRings(source, tiger, view, rings);
   writeFileSync(new URL(out, ROOT), svg);
 
-  // What was made, read back as the page will read it.
   const simpler = parseSvg(svg, plain.api);
   const cubics = (s: Svg) => s.paths.reduce((n, p) => n + p.cubics.length, 0);
   const picture = (s: Svg, px: number) => {

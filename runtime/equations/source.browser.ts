@@ -1,4 +1,3 @@
-// Browser twin of source.ts: Nile's definition embedded at bundle time.
 // @ts-expect-error text imports resolved by esbuild
 import syntax from '../../umgeni/meaning/syntax.mooi';
 // @ts-expect-error

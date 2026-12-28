@@ -63,17 +63,6 @@ module Umgeni.Wasm.Binary exposing
     , unreachable
     )
 
-{-| A WebAssembly module, written out in the binary format with no
-assembler between: the instructions this compiler uses, a function as its
-instructions, and a module as its functions, globals and exports.
-
-Code is kept as a tree of pieces and made one list of bytes at the end. A
-local is written by name while a function is being put together, and given
-its number when the function is written out: that way whoever writes an
-expression need not know how many locals came before.
-
--}
-
 import Bitwise
 import Bytes exposing (Endianness(..))
 import Bytes.Decode
@@ -82,17 +71,12 @@ import Dict exposing (Dict)
 import Set exposing (Set)
 
 
-
--- A MODULE
-
-
-{-| One memory, one imported function (`env.drain`, function 0), and the
-module's own functions numbered from 1 in the order given.
+{-| One memory; `env.drain` is function 0, and its own functions are numbered from 1 as given.
 -}
 type alias Module =
     { functions : List Function
     , globals : List Global
-    , pages : Int -- the memory to start with, in pages of 64 KiB
+    , pages : Int
     , exports : List ( String, Export )
     }
 
@@ -100,13 +84,11 @@ type alias Module =
 type alias Function =
     { params : List Type
     , results : List Type
-    , locals : List ( Local, Type ) -- the locals it declares: numbered first, in this order
+    , locals : List ( Local, Type )
     , code : List Code
     }
 
 
-{-| A global is of a type and starts as a constant. All can be assigned.
--}
 type alias Global =
     { type_ : Type
     , start : Code
@@ -125,9 +107,6 @@ type Export
     | GlobalNumber Int
 
 
-{-| The module's bytes, section by section, each under the number the
-binary format knows it by.
--}
 encode : Module -> List Int
 encode module_ =
     let
@@ -138,20 +117,17 @@ encode module_ =
             unsigned (Maybe.withDefault 0 (indexOf wanted signatures))
     in
     List.concat
-        [ [ 0x00, 0x61, 0x73, 0x6D, 1, 0, 0, 0 ] -- "\0asm", version 1
-        , section 1 (vector (List.map functionType signatures)) -- types
-        , section 2 (vector [ string "env" ++ string "drain" ++ (0x00 :: typeOf drain) ]) -- imports
-        , section 3 (vector (List.map (\function -> typeOf (signature function)) module_.functions)) -- functions, by type
-        , section 5 (vector [ 0x00 :: unsigned module_.pages ]) -- memory
-        , section 6 (vector (List.map global module_.globals)) -- globals
-        , section 7 (vector (List.map export module_.exports)) -- exports
-        , section 10 (vector (List.map body module_.functions)) -- code
+        [ [ 0x00, 0x61, 0x73, 0x6D, 1, 0, 0, 0 ]
+        , section 1 (vector (List.map functionType signatures))
+        , section 2 (vector [ string "env" ++ string "drain" ++ (0x00 :: typeOf drain) ])
+        , section 3 (vector (List.map (\function -> typeOf (signature function)) module_.functions))
+        , section 5 (vector [ 0x00 :: unsigned module_.pages ])
+        , section 6 (vector (List.map global module_.globals))
+        , section 7 (vector (List.map export module_.exports))
+        , section 10 (vector (List.map body module_.functions))
         ]
 
 
-{-| What a function takes and what it gives back. The module lists each
-different signature once, and a function says which is its own.
--}
 type alias Signature =
     { params : List Type
     , results : List Type
@@ -163,8 +139,6 @@ signature function =
     { params = function.params, results = function.results }
 
 
-{-| The host's `drain` takes nothing and gives nothing back.
--}
 drain : Signature
 drain =
     { params = [], results = [] }
@@ -192,9 +166,6 @@ typeByte type_ =
             0x7C
 
 
-{-| A global's type, the byte that says it can be assigned, and the code
-that works out what it starts as.
--}
 global : Global -> List Int
 global { type_, start } =
     typeByte type_ :: 1 :: bytesOf Dict.empty start [ 0x0B ]
@@ -215,10 +186,6 @@ export ( name, what ) =
            )
 
 
-{-| A function's body: its locals' types, its code, and how long the two
-are. The locals it declares come first; any other local the code names is
-an f64, numbered as the code first uses it.
--}
 body : Function -> List Int
 body function =
     let
@@ -254,17 +221,12 @@ nameOf local =
             ""
 
 
-{-| The locals a function's code has named: which they are, to tell one
-that is new, and the order they were first used in, latest first.
--}
 type alias Named =
     { seen : Set String
     , latestFirst : List String
     }
 
 
-{-| The locals named so far, with any this code is first to use.
--}
 firstUses : Code -> Named -> Named
 firstUses code named =
     case code of
@@ -328,10 +290,6 @@ bytesOf numbers code rest =
             List.foldr (bytesOf numbers) rest parts
 
 
-
--- CODE
-
-
 type Code
     = Bytes (List Int)
     | Get Local
@@ -340,8 +298,6 @@ type Code
     | Seq (List Code)
 
 
-{-| A parameter, by its position; or a local, by a name.
--}
 type Local
     = Arg Int
     | ByName String
@@ -382,17 +338,11 @@ call function =
     Bytes (0x10 :: unsigned function)
 
 
-
--- constants
-
-
 i32 : Int -> Code
 i32 value =
     Bytes (0x41 :: signed value)
 
 
-{-| A 64-bit whole number, which may be as far from zero as -2^63.
--}
 i64 : Int -> Code
 i64 value =
     Bytes (0x42 :: signed value)
@@ -401,10 +351,6 @@ i64 value =
 f64 : Float -> Code
 f64 value =
     Bytes (0x44 :: float64 value)
-
-
-
--- memory: each reads or writes at the address on the stack plus an offset
 
 
 loadI32 : Int -> Code
@@ -466,12 +412,6 @@ memoryFill =
     Bytes [ 0xFC, 0x0B, 0x00 ]
 
 
-
--- control
-
-
-{-| An `if` that leaves nothing on the stack.
--}
 ifThen : List Code -> List Code -> Code
 ifThen condition then_ =
     Seq [ Seq condition, Bytes [ 0x04, 0x40 ], Seq then_, end ]
@@ -518,8 +458,6 @@ end =
     Bytes [ 0x0B ]
 
 
-{-| Leave so many blocks (or, of a loop, go round it again).
--}
 br : Int -> Code
 br depth =
     Bytes (0x0C :: unsigned depth)
@@ -543,10 +481,6 @@ drop =
 select : Code
 select =
     Bytes [ 0x1B ]
-
-
-
--- arithmetic
 
 
 i32Eqz : Code
@@ -584,7 +518,7 @@ i32DivU =
     Bytes [ 0x6E ]
 
 
-{-| What is on the stack, moved so many bits up: times two to that many.
+{-| The i32 on the stack, moved so many bits up: times two to that many.
 -}
 shiftLeft : Int -> Code
 shiftLeft bits =
@@ -656,12 +590,7 @@ i64ReinterpretF64 =
     Bytes [ 0xBD ]
 
 
-
--- NUMBERS AND NAMES AS BYTES
-
-
-{-| A whole number that is not negative, seven bits to a byte, the low
-bits first; every byte but the last has its top bit set (LEB128).
+{-| A whole number that is not negative, seven bits to a byte, the low bits first (LEB128).
 -}
 unsigned : Int -> List Int
 unsigned value =
@@ -679,9 +608,7 @@ unsigned value =
         (low + 128) :: unsigned rest
 
 
-{-| A whole number of either sign, the same way: it ends when what is left
-is all the sign. The arithmetic is done on Floats, which hold whole numbers
-exactly well past 32 bits, and -2^63 too, being a power of two.
+{-| A whole number of either sign, seven bits to a byte, the low bits first (LEB128).
 -}
 signed : Int -> List Int
 signed value =
@@ -699,8 +626,6 @@ signed value =
         (low + 128) :: signed rest
 
 
-{-| A Float's eight bytes, the low byte first.
--}
 float64 : Float -> List Int
 float64 value =
     let
@@ -746,8 +671,6 @@ indexOf item items =
         |> Maybe.map Tuple.first
 
 
-{-| Each different item once, in the order first met.
--}
 distinct : List a -> List a
 distinct items =
     let

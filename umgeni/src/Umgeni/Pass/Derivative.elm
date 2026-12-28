@@ -1,61 +1,5 @@
 module Umgeni.Pass.Derivative exposing (derivative)
 
-{-| A library as its own derivative.
-
-A kernel works numbers out of numbers. Move one of the numbers going in a
-little, and each number coming out moves so much for it: that is the
-kernel's derivative, and it can be worked out alongside the numbers
-themselves, an operation at a time. This pass rewrites every kernel to do
-that, in n directions at once. A direction is one way for the stream to
-move (a control point going right, say), and the host says what each one
-is by the derivatives it puts in the tokens it sends.
-
-So every expression becomes n + 1 expressions: its value, and how far the
-value moves along each direction. The rules are the ones in a calculus
-book, and there are six of them: + − × / negation and √. They are written
-once, in Umgeni.Dual, for the interpreter and for this pass alike: there a
-value is a number, and here it is an expression. Everything else stands
-still. A comparison, a truth value, ⌊ ⌋ and ⌈ ⌉ do not move
-wherever they have a derivative at all, and a choice moves as the branch
-that was taken moves.
-
-Where a function has no derivative the answer says so: √ at 0 of something
-that moves is ±∞, and what is worked out from that may be NaN. But √ of
-what does not move is still, even at 0.
-
-Much of a derivative is zero. A constant does not move, nor does a
-parameter (the derivative is with respect to the stream), nor anything
-made only of those. The rules leave out what would only add zero or
-multiply by it, and a local that does not move gets no locals for its
-derivatives.
-
-Everything a kernel holds is n + 1 times as wide, laid out the same way: a
-token's w values first, then each direction's w derivatives; state
-likewise; and a local `x` has beside it `x#d0`, `x#d1`, … for the
-directions it moves in. What each kind of statement becomes:
-
-    let x = e       let x = e's value, then a let for each derivative that is not zero
-    x' = e          each of the local's derivatives assigned, then the value
-    state = e       each direction's slot set, then the value's
-    >> and <<       the same, with a token as wide as said above
-    if              the same, on the same condition
-
-Since values keep their places in a token, a stage that only moves tokens
-about (SortBy, GroupBy, Reverse, DupCat) is untouched: a key is where it
-was. A ReduceBy that adds fields adds each direction's copy of them too,
-a sum's derivative being the sum of the derivatives.
-
-What comes out is ordinary IR, a kernel being a kernel however wide its
-tokens, so the passes and back ends take it as they take anything.
-
-Three things have no derivative here, and a process that uses one is
-listed as unsupported with the reason: a ReduceBy by anything but + (the
-derivative of a product or a minimum is not found field by field); DupZip
-(it joins two tokens end to end, which is not the layout above); and a
-process the host supplies (nobody knows its derivative).
-
--}
-
 import Dict exposing (Dict)
 import Set exposing (Set)
 import Umgeni.Dual as Dual
@@ -63,9 +7,7 @@ import Umgeni.Ir as Ir exposing (Kernel, Module, Process(..), Refusal, ScalarExp
 import Umgeni.Results as Results
 
 
-{-| The library in so many directions, and the processes left out of it.
-An error is a mistake in the compiler: IR that reads a local before
-binding it.
+{-| The library as its own derivative in so many directions, and the processes that have none.
 -}
 derivative : Int -> Module -> Result String { ir : Module, unsupported : List Refusal }
 derivative directions library =
@@ -133,17 +75,13 @@ refused taken =
             Just refusal
 
 
-{-| The processes that have derivatives, and those that have none.
--}
 type alias Derived =
     { processes : List Process
     , unsupported : List Refusal
     }
 
 
-{-| A pipeline is only as good as its stages: one that names a process
-with no derivative has none either, and so on outward until nothing more
-goes.
+{-| Without each pipeline that names a process with no derivative, until nothing more goes.
 -}
 dropUnmade : Derived -> Derived
 dropUnmade { processes, unsupported } =
@@ -164,8 +102,7 @@ dropUnmade { processes, unsupported } =
             }
 
 
-{-| A pipeline that names a process not among those there are, as the
-refusal of it.
+{-| The refusal of a pipeline that names a process not among those there are.
 -}
 missing : Set String -> Process -> Maybe Refusal
 missing have one =
@@ -199,12 +136,6 @@ stageNames =
     List.concatMap names
 
 
-
--- PIPELINES: tokens keep their layout, so most stages stand
-
-
-{-| The stages of a derivative pipeline, or why it has none.
--}
 stages : Int -> Set String -> List Stage -> Result String (List Stage)
 stages directions host =
     Results.traverse (stage directions host)
@@ -241,8 +172,6 @@ stage directions host original =
             Ok original
 
 
-{-| A reduction's operator that adds what there is so far to the newcomer.
--}
 isSum : ScalarExpr -> Bool
 isSum operator =
     case operator of
@@ -253,27 +182,21 @@ isSum operator =
             False
 
 
-{-| A sum's fields as they are in one copy of a token `width` wide: copy 0
-is the values and copy j direction j's derivatives, and each direction's
-copy of a field is added as the field is.
+{-| A sum's fields in one copy of a token: copy 0 is the values, copy j direction j's derivatives.
 -}
 inCopy : Int -> List ( Int, ScalarExpr ) -> Int -> List ( Int, ScalarExpr )
 inCopy width fields copy =
     List.map (\( index, operator ) -> ( copy * width + index, operator )) fields
 
 
-
--- KERNELS: every expression with its derivatives
-
-
-{-| What is known of the kernel being rewritten.
+{-| The kernel being rewritten: its widths as they were, and the locals assigned after they are bound.
 -}
 type alias Taking =
     { directions : Int
     , name : String
-    , inputWidth : Int -- of the kernel as it was: where a direction's copy of a token starts
+    , inputWidth : Int
     , stateWidth : Int
-    , written : Set String -- locals assigned after they are bound
+    , written : Set String
     }
 
 
@@ -318,23 +241,16 @@ assigned aStatement =
             Nothing
 
 
-{-| The locals bound so far, each with its derivatives.
--}
 type alias Bound =
     Dict String Dual
 
 
-{-| A block of statements. What a block binds is its own: a `let` inside a
-branch of an `if` is not known after it.
--}
 block : Taking -> Bound -> List Statement -> Result String (List Statement)
 block taking outer statements =
     Results.fold (next taking) { latestFirst = [], bound = outer } statements
         |> Result.map (\written -> List.reverse written.latestFirst)
 
 
-{-| A block as far as it is written, and what is bound by then.
--}
 type alias Written =
     { latestFirst : List Statement
     , bound : Bound
@@ -347,15 +263,12 @@ next taking original soFar =
         |> Result.map (\( new, bound ) -> { latestFirst = List.reverse new ++ soFar.latestFirst, bound = bound })
 
 
-{-| What a statement becomes, and what is bound after it.
--}
 statement : Taking -> Bound -> Statement -> Result String ( List Statement, Bound )
 statement taking bound original =
     let
         unchanged new =
             ( new, bound )
 
-        -- the derivatives first: they read the value as it was
         derivativesThenValue assignAlong assign value =
             dual taking bound value
                 |> Result.map (\x -> unchanged (List.indexedMap assignAlong x.derivatives ++ [ assign x.value ]))
@@ -385,12 +298,10 @@ statement taking bound original =
                 (block taking bound else_)
 
         Forward _ ->
-            -- a mid-stream ⇒ is compiled away before a kernel is done
             Ok (unchanged [ original ])
 
 
-{-| `let x = e`: the value, then a `let` for each of its derivatives. One
-that does not move, and never will, needs no local to say so.
+{-| `let x = e`: the value, then a `let` for each derivative that moves, and what is bound after.
 -}
 bind : Taking -> Bound -> String -> Dual -> ( List Statement, Bound )
 bind taking bound name x =
@@ -413,9 +324,7 @@ bind taking bound name x =
     )
 
 
-{-| The local that holds how `name` moves along direction j, and the state
-slot that holds how slot `index` does: each direction has a copy of the
-state after the values.
+{-| The local that holds how `name` moves along direction j.
 -}
 moving : String -> Int -> String
 moving name j =
@@ -427,8 +336,7 @@ movingSlot taking index j =
     (j + 1) * taking.stateWidth + index
 
 
-{-| So many scalars as a token, or as state, holds them: the values, then
-each direction's derivatives.
+{-| Scalars as a token, or state, holds them: the values, then each direction's derivatives.
 -}
 wide : Taking -> Bound -> List ScalarExpr -> Result String (List ScalarExpr)
 wide taking bound values =
@@ -436,17 +344,11 @@ wide taking bound values =
         |> Result.map (\duals -> List.map .value duals ++ List.concat (byDirection taking.directions duals))
 
 
-{-| Each direction's derivatives of every value, where what is to hand is
-each value's derivatives along every direction.
--}
 byDirection : Int -> List Dual -> List (List ScalarExpr)
 byDirection directions duals =
     List.foldr (\x rest -> List.map2 (::) x.derivatives rest) (List.repeat directions []) duals
 
 
-{-| An expression with its derivatives. A slot's derivatives are the slots
-its direction's copies are in; a local's are what was bound with it.
--}
 dual : Taking -> Bound -> ScalarExpr -> Result String Dual
 dual taking bound expression =
     let
@@ -482,20 +384,12 @@ dual taking bound expression =
             Result.map3 (rules taking.directions).select (dual taking bound condition) (dual taking bound then_) (dual taking bound else_)
 
 
-
--- THE RULES: Umgeni.Dual's, where a value is an expression
-
-
-{-| An expression and how far it moves along each direction: more
-expressions.
+{-| An expression and how far it moves along each direction: more expressions.
 -}
 type alias Dual =
     Dual.Dual ScalarExpr
 
 
-{-| The rules for an operator, a number and a choice (Umgeni.Dual), in so
-many directions.
--}
 rules : Int -> Dual.Arithmetic ScalarExpr
 rules directions =
     Dual.arithmetic directions expressions
@@ -508,10 +402,6 @@ still directions value =
     Dual.still directions expressions value
 
 
-{-| Expressions as what a dual is made of. One is known to be zero, before
-anything runs, if it is a literal 0, and the rules leave out what would
-only add that or multiply by it.
--}
 expressions : Dual.Base ScalarExpr
 expressions =
     { num = Const

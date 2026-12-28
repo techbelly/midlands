@@ -1,25 +1,12 @@
 module Umgeni.Ir.Read exposing (expr, stages, statements)
 
-{-| The IR, read from what the equations leave behind.
-
-When Nile's meaning is read with symbols (Umgeni.Staged), a number is not a
-number but a description of how to work one out, and a `>>` is not done but
-written down. The equations are mooi, so what they hand about and leave
-behind is mooi's data: an addition is the node `bin{op: "add", a: …, b: …}`,
-an emit is `emit{values: […]}`. This module makes of that data the types in
-Umgeni.Ir, and says so if it is not what it should be (which would be a
-mistake in the equations or in the host, not in the Nile).
-
+{-| The IR, read from the data the equations leave behind.
 -}
 
 import Mooi exposing (Value(..))
 import Mooi.Data as Data exposing (field)
 import Umgeni.Ir exposing (ForwardStage(..), ScalarExpr(..), Stage(..), Statement(..))
 import Umgeni.Results as Results
-
-
-
--- EXPRESSIONS
 
 
 expr : Value s -> Result String ScalarExpr
@@ -63,10 +50,6 @@ constant value =
     Result.fromMaybe ("a constant is " ++ Mooi.describe value) (Maybe.map Const (Data.number value))
 
 
-
--- STATEMENTS
-
-
 statements : List (Value s) -> Result String (List Statement)
 statements values =
     Results.traverse statement values
@@ -108,8 +91,7 @@ statement value =
             Err (misplaced value "a statement")
 
 
-{-| A feed marked `tail` is one that nothing follows, which the IR keeps as
-a statement of its own.
+{-| A feed marked `tail` is one that nothing follows, which the IR keeps as a statement of its own.
 -}
 feed : Value s -> List ScalarExpr -> Statement
 feed tail =
@@ -133,10 +115,6 @@ forwarded value =
 
         _ ->
             Err "a stage of a mid-stream ⇒ is neither a process nor (→)"
-
-
-
--- STAGES
 
 
 stages : Value s -> Result String (List Stage)
@@ -184,8 +162,7 @@ stage value =
             Err (misplaced value "a stage")
 
 
-{-| A field a reduction combines, by its slot in the token, with the
-operator that combines it.
+{-| A field a reduction combines, by its slot in the token, with the operator that combines it.
 -}
 reducedField : Value s -> Result String ( Int, ScalarExpr )
 reducedField value =
@@ -205,10 +182,6 @@ branches make value =
 
         _ ->
             Err "a stage that duplicates its input wants two branches"
-
-
-
--- NUMBERS, NAMES AND LISTS
 
 
 int : Value s -> Result String Int

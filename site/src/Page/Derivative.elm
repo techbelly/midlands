@@ -1,20 +1,5 @@
 module Page.Derivative exposing (main)
 
-{-| A rasterizer's derivative, which nobody wrote.
-
-The rasterizers are compiled here as their own derivative in six
-directions, one for each coordinate of the curve's three points
-(Umgeni.Pass.Derivative). Run over the shape, they give each span's
-coverage and, with it, how that coverage changes as each point moves. The
-picture shows one of the six: pixels that would gain cover in one colour,
-pixels that would lose it in the other.
-
-With a slope for every point, the curve can go downhill. `Find` moves the
-points, a little at a time, towards whatever makes its picture more like
-the grey shape's.
-
--}
-
 import Browser
 import Browser.Events
 import Dict exposing (Dict)
@@ -31,10 +16,6 @@ import Svg.Attributes as SA
 import Umgeni.Compile as Compile
 import Umgeni.Ir as Ir
 import Umgeni.Run exposing (Token)
-
-
-
--- ENTRY POINT
 
 
 main : Program Flags Model Msg
@@ -78,27 +59,21 @@ subscriptions model =
         ]
 
 
-
--- TYPES
-
-
 type alias Model =
-    { derivative : Result String Ir.Module -- the library as its own derivative, compiled once
+    { derivative : Result String Ir.Module
     , curve : Curve
     , drag : Drag Handle
     , rasterizer : Rasterizer
-    , direction : Direction -- the one the picture shows
-    , finding : Maybe Descent -- going downhill towards the grey shape, if it is
+    , direction : Direction
+    , finding : Maybe Descent
     }
 
 
 type Rasterizer
-    = Exact -- roda's: a curve cut where it meets the pixel grid, each piece the area under the curve itself
-    | Gezira -- gezira's: a cut moved onto the grid when it is near, each piece a straight line
+    = Exact
+    | Gezira
 
 
-{-| A way the curve can move: one of its points, along one axis.
--}
 type alias Direction =
     { point : Handle
     , axis : Axis
@@ -110,10 +85,7 @@ type Axis
     | Down
 
 
-{-| A number for each of the six directions, laid out as a curve is:
-`slopes.b.y` is the one for B going down. Mostly it is how fast something
-changes as the curve moves each way; it can also be how far the curve is to
-move each way.
+{-| A number for each of the six directions, laid out as a curve is: `slopes.b.y` is for B going down.
 -}
 type alias Slopes =
     { a : Point
@@ -122,8 +94,7 @@ type alias Slopes =
     }
 
 
-{-| How far the points move at a step, and how unlike the grey shape's
-picture this one was at the last.
+{-| How far the points move at a step, and how unlike the grey shape's picture this one was at the last.
 -}
 type alias Descent =
     { stride : Float
@@ -139,9 +110,6 @@ type Msg
     | Stepped
 
 
-{-| A pixel: how covered it is, and how that changes as the curve moves
-each way.
--}
 type alias Pixel =
     { coverage : Float
     , slopes : Slopes
@@ -152,20 +120,13 @@ type alias Picture =
     Dict ( Int, Int ) Pixel
 
 
-
--- LOGIC
-
-
-{-| The six directions, in the order the tokens have them: each point in
-turn, across and then down.
+{-| The six directions, in the order the tokens have them: each point in turn, across and then down.
 -}
 directions : List Direction
 directions =
     [ Direction A Across, Direction A Down, Direction B Across, Direction B Down, Direction C Across, Direction C Down ]
 
 
-{-| The shape the curve can be sent to find.
--}
 target : Curve
 target =
     { a = Point 8 20.5, b = Point 4.5 5, c = Point 20 9 }
@@ -217,20 +178,13 @@ update msg model =
                     model
 
 
-{-| The picture of a shape with its slopes: the derivative library run over
-its two Béziers, and the spans laid out pixel by pixel.
--}
 picture : Ir.Module -> Rasterizer -> Curve -> Result String Picture
 picture library rasterizer curve =
     Umgeni.Run.run library (process rasterizer) [] (beziers curve)
         |> Result.map (List.concatMap pixels >> Dict.fromList)
 
 
-{-| One step downhill. The slope of the unlikeness along each coordinate is
-twice the difference at each pixel times that pixel's slope, added up; the
-points move a stride against it. A stride that made things worse was too
-long: the next is half of it, and when strides are too short to matter the
-curve has arrived.
+{-| One step downhill, towards the grey shape; the finding stops when a stride is too short to matter.
 -}
 step : Ir.Module -> Descent -> Model -> Model
 step library descent model =
@@ -266,8 +220,7 @@ step library descent model =
             { model | finding = Nothing }
 
 
-{-| How unlike two pictures are: the differences in coverage, squared and
-added up.
+{-| How unlike two pictures are: the differences in coverage, squared and added up.
 -}
 unlikeness : Picture -> Picture -> Float
 unlikeness mine wanted =
@@ -310,17 +263,11 @@ within p =
     { x = clamp 0 Curve.side p.x, y = clamp 0 Curve.side p.y }
 
 
-{-| How the area covered changes along a direction, by the pixels: each
-pixel's slope, added up.
--}
 areaSlopeByPixels : Direction -> Picture -> Float
 areaSlopeByPixels direction pic =
     Dict.foldl (\_ p changing -> changing + along direction p.slopes) 0 pic
 
 
-{-| How the area changes along a direction, by the curve's formula: the
-area is a third of |AB × AC|, and this is that formula's derivative.
--}
 areaSlopeByFormula : Direction -> Curve -> Float
 areaSlopeByFormula direction { a, b, c } =
     let
@@ -341,10 +288,6 @@ areaSlopeByFormula direction { a, b, c } =
             }
     in
     sign * along direction slopes / 3
-
-
-
--- A NUMBER FOR EACH DIRECTION
 
 
 along : Direction -> Slopes -> Float
@@ -405,10 +348,6 @@ sum slopes =
     slopes.a.x + slopes.a.y + slopes.b.x + slopes.b.y + slopes.c.x + slopes.c.y
 
 
-
--- VIEW
-
-
 view : Model -> Html Msg
 view model =
     case model.derivative of
@@ -430,8 +369,6 @@ view model =
                 ]
 
 
-{-| Each pixel tinted, and over them the grid, the grey shape and the curve.
--}
 drawn : Model -> Picture -> Svg Msg
 drawn model pic =
     Curve.picture
@@ -440,8 +377,6 @@ drawn model pic =
         )
 
 
-{-| Which rasterizer, and which direction the picture shows.
--}
 choices : Model -> List (Html Msg)
 choices model =
     [ Choice.button { chosen = model.rasterizer == Exact, choose = Chose Exact } "roda's exact rasterizer"
@@ -501,9 +436,6 @@ signed x =
         decimal 3 x
 
 
-{-| A pixel tinted by its slope along the chosen direction: one colour
-where it would gain cover, the other where it would lose it.
--}
 tinted : Direction -> ( ( Int, Int ), Pixel ) -> Svg msg
 tinted direction ( place, pixel ) =
     let
@@ -521,16 +453,7 @@ greyShape =
     Curve.shape [ SA.class "wanted" ] target
 
 
-
--- DECODE / ENCODE
-
-
-{-| The shape as the derivative library reads it. A token is its six
-numbers and then, for each direction, how each of the six changes as the
-curve moves that way. Every one of the six is a sum of the curve's
-coordinates (the line back goes through the point half way from C to A,
-which is half of each). So how they change along a direction is what they
-would be for a curve that is one along it and nothing along the others.
+{-| The shape as the derivative library reads it: six numbers, then how each changes along each direction.
 -}
 beziers : Curve -> List Token
 beziers curve =
@@ -541,10 +464,7 @@ beziers curve =
     List.foldl withChangesAlong (Curve.beziers curve) directions
 
 
-{-| A span from the derivative library: x, y, c, l, and then for each
-direction how each of those four changes, which is four numbers laid out as
-a span's are. Its pixels, each with the coverage and how the coverage
-changes.
+{-| The pixels of a span from the derivative library, each with its coverage and how the coverage changes.
 -}
 pixels : Token -> List ( ( Int, Int ), Pixel )
 pixels token =

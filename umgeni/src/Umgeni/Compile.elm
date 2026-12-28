@@ -1,21 +1,5 @@
 module Umgeni.Compile exposing (Compiled, Library, Options, Target(..), compile, defaults, library)
 
-{-| The compiler, end to end:
-
-    Nile source
-        → syntax tree          Nile.Parse
-        → IR                   Umgeni.Elaborate, by the equations that say what Nile means
-        → its derivative       Umgeni.Pass.Derivative, if asked
-        → fused, folded, shared, pruned, tail feeds marked
-        → JavaScript           Umgeni.Js, with WebAssembly inside if asked
-
-What each step makes is plain data and is given back with the source, so
-that a host can show any of it. `library` stops at the IR, for the back
-ends that are not JavaScript (Umgeni.Gpu) and for running it as it stands
-(Umgeni.Run).
-
--}
-
 import Nile.Ast
 import Nile.Parse
 import Umgeni.Elaborate as Elaborate
@@ -31,23 +15,22 @@ import Umgeni.Pass.Tail as Tail
 
 type Target
     = JavaScript
-    | WebAssembly -- where it can be, and JavaScript for the rest
+    | WebAssembly
 
 
+{-| `directions` above 0 asks for the derivative in so many directions; `share` also folds and prunes.
+-}
 type alias Options =
     { target : Target
-    , directions : Int -- the library as its own derivative in so many directions; 0 for the library itself
+    , directions : Int
     , fuse : Bool
-    , share : Bool -- fold constants, share what repeats, prune what is not read
+    , share : Bool
     , tail : Bool
     , boolCond : Bool
     , countOps : Bool
     }
 
 
-{-| Every pass on. Measured on a paragraph of text, the scalar passes cut
-the IR operations done by about a quarter and fusion the time by a tenth.
--}
 defaults : Options
 defaults =
     { target = JavaScript
@@ -60,17 +43,15 @@ defaults =
     }
 
 
-{-| A library as IR, with every pass done: what each back end starts from.
--}
 type alias Library =
     { ir : Ir.Module
-    , unsupported : List Ir.Refusal -- processes that did not compile, and why
-    , templates : List String -- processes with process-typed parameters: instantiated where they are used
-    , modules : List Nile.Ast.Module -- a syntax tree for each source
+    , unsupported : List Ir.Refusal
+    , templates : List String
+    , modules : List Nile.Ast.Module
     }
 
 
-{-| The same, with the JavaScript generated from it.
+{-| A library with the JavaScript generated from it, in `source`.
 -}
 type alias Compiled =
     { source : String
@@ -81,9 +62,7 @@ type alias Compiled =
     }
 
 
-{-| Nile source to IR. JavaScript and WebAssembly are generated from this
-(`compile`), and so are a plan for the GPU (Umgeni.Gpu.Lower) and a texture
-(Umgeni.Gpu.Texture); Umgeni.Run runs it as it stands.
+{-| Nile sources to IR, by the equations, with the passes the options ask for done.
 -}
 library : Options -> Elaborate.Sources -> List String -> Result String Library
 library options equations sources =
@@ -99,8 +78,6 @@ compile options equations sources =
         |> Result.andThen (withJavaScript options)
 
 
-{-| The syntax trees as IR, by the equations, before any pass.
--}
 elaborate : Elaborate.Sources -> List Nile.Ast.Module -> Result String Library
 elaborate equations modules =
     let
@@ -114,9 +91,6 @@ elaborate equations modules =
     Result.map asLibrary (Elaborate.elaborate equations modules)
 
 
-{-| The library asked for: itself, or its derivative in so many directions,
-without the processes that have none.
--}
 derivativeIfAsked : Options -> Library -> Result String Library
 derivativeIfAsked options made =
     let
@@ -145,10 +119,6 @@ withJavaScript options made =
         |> Result.map compiled
 
 
-{-| In this order. Fusion first, since it is the only pass that moves
-kernels. Folding before sharing, so that what is shared is what is left;
-pruning after, since a shared `let` may be the last reader of a dead one.
--}
 passes : Options -> Ir.Module -> Ir.Module
 passes options =
     pass options.fuse Fuse.fuse

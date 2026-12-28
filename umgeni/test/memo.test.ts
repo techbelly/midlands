@@ -1,9 +1,3 @@
-// Work kept between runs (rt.memoPipeline): a fused pipeline run again over
-// the same array reuses what its barriers left, as far as the parameters
-// read before each barrier are unchanged. The text pipeline is the case:
-// Reverse → WordWidths → Reverse → LayoutGlyphs (w, lh) → TransformBeziers (M)
-// → ClipBeziers (min, max) → Rasterize. A new matrix starts after the second
-// Reverse; a new line width starts from the top; nothing new costs nothing.
 import { describe, expect, it } from 'vitest';
 import { gezira, roda } from './sources.js';
 import { compileLibrary, makeStreamer, type CompileOptions } from '../../runtime/compile.js';
@@ -11,8 +5,7 @@ import { collect } from './sources.js';
 
 const sources = () => [...['types.nl', 'bezier.nl', 'rasterize.nl'].map(gezira), roda('text.nl')];
 
-// A paragraph of made-up glyphs: (Z : Bezier, adv, first, kind, rest), ten
-// numbers, from a fixed generator so every test sees the same tokens.
+// n made-up glyph tokens (Z : Bezier, adv, first, kind, rest), the same at every call.
 function glyphs(n: number): number[][] {
   let seed = 12345;
   const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
@@ -41,7 +34,7 @@ describe('work kept between runs', () => {
     const before = lib.ops!();
     const again = lib.api.TextSpans(params).run(tokens);
     expect(lib.ops!() - before).toBe(0);
-    expect(again).toBe(first); // the kept array itself: a chain of runs keeps its identity
+    expect(again).toBe(first);
   });
 
   it('identity flows from one process to the next: a chain of runs costs nothing', () => {
@@ -70,15 +63,11 @@ describe('work kept between runs', () => {
     const partial = lib.ops!() - t1;
     expect(partial).toBeGreaterThan(0);
     expect(partial).toBeLessThan(full);
-    // The same as a run that remembers nothing: a fresh array.
     const fresh = lib.api.TextSpans(moved).run(tokens.map((t) => t.slice()));
     expect(got).toEqual(fresh);
   });
 
   it('a new line width starts at the layout too, saving exactly WordWidths', () => {
-    // Nothing before LayoutGlyphs reads a parameter, so the two Reverses
-    // and WordWidths are kept; what a remembered run saves is WordWidths'
-    // ops (a Reverse has none).
     const lib = compile();
     const tokens = glyphs(300);
     lib.api.TextSpans(params).run(tokens);
@@ -96,7 +85,6 @@ describe('work kept between runs', () => {
   });
 
   it('a parameter the first stage reads reruns everything', () => {
-    // FillPath (M, min, max): TransformCubics (M) → FlattenCubics → ClipBeziers → Rasterize.
     const lib = compileLibrary([...sources(), roda('vector.nl')], { countOps: true });
     const cubics = glyphs(100).map((t) => [...t.slice(0, 6), t[0] + 1, t[1] + 1]);
     const fill = { M: [40, 0, 0, 40, 0, 0], min: [0, 0], max: [100, 100] };
@@ -127,11 +115,11 @@ describe('work kept between runs', () => {
     const tokens = glyphs(100);
     lib.api.TextSpans(params).run(tokens);
     const op = lib.api.TextSpans(params);
-    op.pushAll!(tokens); // replayed whole from the memo
+    op.pushAll!(tokens);
     expect(() => op.pushAll!(tokens)).toThrow('one batch');
     const fresh = lib.api.TextSpans(params);
     fresh.pushAll!(tokens.map((t) => t.slice()));
-    fresh.pushAll!(tokens.map((t) => t.slice())); // nothing kept: two batches are one stream
+    fresh.pushAll!(tokens.map((t) => t.slice()));
     fresh.end();
   });
 

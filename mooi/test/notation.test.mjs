@@ -1,5 +1,3 @@
-// Notations: a file declares its letters and how it writes the language it
-// is about, and from then on writes that language between ⟦ and ⟧.
 import { describe, expect, it } from 'vitest';
 import { ask, hasElm } from '../../umgeni/umgeni.mjs';
 import { read } from '../../umgeni/test/sources.mjs';
@@ -97,13 +95,10 @@ between (low : Number) (high : Number) : Sum → Text
 
   it('refuses a heading whose kind is a letter or two from one the text sets out', () => {
     const legend = 'n ∈ Number\ne ∈ Expression\n\nExpression ::=\n  ⟦ n ⟧ = num{value: n}\n  ⟦ - e ⟧ = neg{of: e}\n';
-    // Mistyped, the kind would be one the text says nothing of, and the missing equation would pass.
     expect(refusal(`${legend}size : Expresion → Number\n  ⟦ n ⟧ = 1\n`)).toThrow(/the heading of 'size' says Expresion, and the kind set out here is Expression/);
     expect(refusal(`${legend}size : Number → Expressoin → Number\n  m ⟦ n ⟧ = 1\n`)).toThrow(/says Expressoin, and the kind set out here is Expression/);
-    // A plural is another kind, for the reader; so is a name that is not near.
     expect(refusal(`${legend}sizes : Expressions → Number\n  es = length es\n`)).not.toThrow();
     expect(refusal(`${legend}depth : Environment → Number\n  ρ = 1\n`)).not.toThrow();
-    // Spelled as it is set out, it is held to its ways of writing.
     expect(refusal(`${legend}size : Expression → Number\n  ⟦ n ⟧ = 1\n`)).toThrow(/'size' has no equation for ⟦ - e ⟧/);
   });
 

@@ -1,6 +1,3 @@
-// The tiger demo shell: zoom/pan state and canvas plumbing. The pipeline is
-// Umgeni-compiled (nl/vector.nl-lib).
-
 import { parseSvg, type Svg } from './src/vector/svg.js';
 import type { Api } from './src/vector/draw.js';
 import { paintPaths, tigerPaths, toBatches, type TigerPath } from './src/vector/tiger.js';
@@ -9,9 +6,6 @@ import { createPresenter, framePlan } from '../runtime/gpu/present.js';
 import { configureCanvas, gpuBuilt, showOnly, type GpuCanvas, whitePage } from './src/page.js';
 import { nile, nileWasm, sources, RasterizePixelsPlan, RasterizePixelsExactPlan } from './nl/vector.nl-lib';
 import svgSrc from './tiger.svg';
-// The tiger with its filled paths made of fewer cubics: to two tolerances,
-// and to half of each path's (tools/simplify-tiger.ts wrote them, by the
-// rasterizer's derivative).
 import within4 from './tiger-within-04.svg';
 import within25 from './tiger-within-25.svg';
 import half from './tiger-half.svg';
@@ -20,7 +14,6 @@ import { frameScheduler } from './src/schedule.js';
 import { Resolution } from './src/resolution.js';
 import { Rasterizer } from './src/rasterizer.js';
 
-// The Nile the page runs, quoted; said again when the rasterizer changes.
 const quote = () => {
   (document.getElementById('nile') as HTMLElement).textContent = quoteNile(
     sources,
@@ -28,7 +21,6 @@ const quote = () => {
   );
 };
 
-// The tiger as drawn, and each simpler one once it is asked for.
 const SOURCES: Record<string, string> = { drawn: svgSrc, '4': within4, '25': within25, half };
 const parsed = new Map<string, Svg>();
 const tigerOf = (which: string): Svg => {
@@ -41,19 +33,13 @@ const canvas = document.getElementById('view') as HTMLCanvasElement;
 const canvasGpu = document.getElementById('viewgpu') as HTMLCanvasElement;
 const modeEl = document.getElementById('mode') as HTMLSelectElement;
 const pathsEl = document.getElementById('paths') as HTMLSelectElement;
-// The menu says how many cubics each tiger is made of, counted here.
 for (const option of pathsEl.options) option.textContent += ` (${cubicsOf(tigerOf(option.value)).toLocaleString()} cubics)`;
 const statsEl = document.getElementById('stats')!;
 const perfEl = document.getElementById('perf')!;
-// The viewBox is 900 across: `base` fits it to the canvas as drawn (its
-// declared size, or device resolution; see draw).
+// The viewBox is 900 across: `base` fits it to the canvas as drawn.
 const base = () => Math.min(canvas.width, canvas.height) / 900;
 
-// A back end rasterizes and composites the paths, and resolves to its time
-// in ms. Each is built once from the compiled library and the canvas it
-// draws on — the same Nile either way: RasterizeParallel → PaintSpans as
-// JS for the CPU, RasterizePixels as WGSL lowered from its IR for the GPU
-// (or the exact rasterizer's two pipelines, when the page's option is on).
+// A back end rasterizes and composites the paths, and resolves to its time in ms.
 type BackEnd = (paths: TigerPath[]) => Promise<number>;
 
 function cpuBackEnd(nile: Api, ctx: CanvasRenderingContext2D): BackEnd {
@@ -67,17 +53,13 @@ function cpuBackEnd(nile: Api, ctx: CanvasRenderingContext2D): BackEnd {
   };
 }
 
-// The GPU's plan is built for the canvas's size: gpuFor below rebuilds the
-// back end when that changes, and disposes the old one.
 interface GpuBackEnd { run: BackEnd; dispose: () => void }
 function gpuBackEnd(plan: Plan, { device, context, format }: GpuCanvas): GpuBackEnd {
   const { width, height } = context.canvas;
-  const presenter = createPresenter(device, framePlan(plan, width, height), { format }); // WGSL lowered when the page was built
+  const presenter = createPresenter(device, framePlan(plan, width, height), { format });
   const run: BackEnd = async (paths) => {
     const t0 = performance.now();
     presenter.frame(toBatches(paths), context.getCurrentTexture().createView());
-    // The GPU runs after submit; wait for it, so the next frame starts on a
-    // free GPU and the figures add up to what a frame really takes.
     await device.queue.onSubmittedWorkDone();
     return performance.now() - t0;
   };
@@ -88,8 +70,6 @@ const ctx = canvas.getContext('2d')!;
 const cpu = cpuBackEnd(nile, ctx);
 const wasm = cpuBackEnd(nileWasm, ctx);
 
-// The GPU back end is built on first use, if WebGPU is there, and again
-// when the canvas changes size or the rasterizer changes.
 const gpuFor = gpuBuilt((device, key: { width: number; height: number; exact: boolean }) => {
   const target = configureCanvas(device, canvasGpu);
   return target && gpuBackEnd(key.exact ? RasterizePixelsExactPlan : RasterizePixelsPlan, target);
@@ -97,9 +77,7 @@ const gpuFor = gpuBuilt((device, key: { width: number; height: number; exact: bo
 const ensureGpu = async (): Promise<BackEnd | null> =>
   (await gpuFor({ width: canvasGpu.width, height: canvasGpu.height, exact: rasterizer.exact }))?.run ?? null;
 
-// What the renderer menu's entries mean: which Nile runs the front half,
-// which back end finishes the frame (null when this browser has no GPU),
-// on which canvas, and how the timings name them.
+// A renderer menu entry: which Nile runs the front half, which back end finishes (null with no GPU).
 interface Mode {
   front: Api;
   frontLabel: string;
@@ -113,7 +91,6 @@ const MODES: Record<string, Mode> = {
   gpu: { front: nile, frontLabel: 'JS', back: ensureGpu, backLabel: 'GPU', canvas: canvasGpu },
 };
 
-// View state: the viewBox point (fx, fy) sits at the canvas centre, scaled by z.
 let z = 1;
 let fx = 450;
 let fy = 450;
@@ -123,14 +100,12 @@ const viewMatrix = (): number[] => {
   return [s, 0, 0, s, canvas.width / 2 - s * fx, canvas.height / 2 - s * fy];
 };
 
-// The front half (geometry, compiled Nile on the CPU) is the same in every
-// mode; only the back end — rasterize and composite — differs.
 async function draw(): Promise<void> {
   resolution.fit(canvas);
   resolution.fit(canvasGpu);
   let mode = MODES[modeEl.value];
   let backEnd = await mode.back();
-  if (!backEnd) { // the fallback when WebGPU is unavailable
+  if (!backEnd) {
     modeEl.value = 'cpu';
     mode = MODES.cpu;
     backEnd = cpu;
@@ -156,11 +131,7 @@ const rasterizer = new Rasterizer(() => {
 });
 quote();
 
-// View controls, attached to BOTH canvases (only one is visible at a time;
-// the GPU canvas needs its own listeners too). Double-click cycles the zoom
-// 100% → 200% → 400% → 100%, anchored at the click point; drag pans.
-// Pinch-zoom is disabled (trackpad pinch arrives as ctrl+wheel, which we
-// swallow; touch pinch is already suppressed by `touch-action: none`).
+// Double-click cycles the zoom 100% → 200% → 400% → 100%, anchored at the click point; drag pans.
 function addViewControls(el: HTMLCanvasElement): void {
   el.addEventListener('dblclick', (e) => {
     e.preventDefault();
@@ -177,7 +148,7 @@ function addViewControls(el: HTMLCanvasElement): void {
     scheduleDraw();
   });
   el.addEventListener('wheel', (e) => {
-    if (e.ctrlKey) e.preventDefault(); // trackpad pinch: do nothing, quietly
+    if (e.ctrlKey) e.preventDefault();
   }, { passive: false });
 
   let dragging = false;

@@ -33,7 +33,6 @@ describe('generated kernels', () => {
   });
 
   it('selects per component when a guard condition is record-valued', () => {
-    // max via ▷ lifted over Point: each component picks independently.
     const src = [
       'Point <: (x, y : Real)',
       '(a : Real) ▷ (b : Real) : Real',
@@ -50,7 +49,6 @@ describe('generated kernels', () => {
   it('runs a prologue-seeded generator (RectangleSpans)', () => {
     const library = compileLibrary([gezira('types.nl'), gezira('rasterize.nl')]);
     const s = makeStreamer(library, 'RectangleSpans', [0, 0, 2, 2]);
-    // Seed (0.5, 0.5); each row emits a span and feeds the next row down.
     expect(s.end()).toEqual([
       [0.5, 0.5, 1, 2],
       [0.5, 1.5, 1, 2],
@@ -62,13 +60,11 @@ describe('generated kernels', () => {
     const s = makeStreamer(library, 'DecomposeBeziers');
     const out = [...s.push([0, 0, 1, 2, 2, 0]), ...s.end()];
     expect(out.length).toBeGreaterThan(2);
-    // Every edge sample lands on a pixel centre with |area| ≤ 1.
     for (const [x, y, a] of out) {
       expect(x - Math.floor(x)).toBeCloseTo(0.5, 12);
       expect(y - Math.floor(y)).toBeCloseTo(0.5, 12);
       expect(Math.abs(a)).toBeLessThanOrEqual(1.000001);
     }
-    // A path returning to y=0 has zero net winding in h.
     const hSum = out.reduce((n, t) => n + t[3], 0);
     expect(hSum).toBeCloseTo(0, 9);
   });
@@ -77,31 +73,28 @@ describe('generated kernels', () => {
     const library = compileLibrary([gezira('types.nl'), gezira('bezier.nl')]);
     const s = makeStreamer(library, 'CalculateBounds');
     s.push([1, 2, 3, 9, 5, 4]);
-    s.push([0, 7, 0, 7, 0, 7]); // horizontal: ignored by the ¬(…) guard
+    s.push([0, 7, 0, 7, 0, 7]);
     expect(s.end()).toEqual([[1, 2, 5, 9]]);
   });
 
   it('exposes the generated JS source as an inspectable artifact', () => {
     const library = compileLibrary([gezira('types.nl'), gezira('rasterize.nl')]);
     expect(library.source).toContain('R["DecomposeBeziers"]');
-    expect(library.source).toContain('rt.sortBy([1, 0])'); // SortBy (@x) → SortBy (@y), fused: one sort by (y, x)
+    expect(library.source).toContain('rt.sortBy([1, 0])');
   });
 
   it('compiles all of stroke.nl: mid-stream ⇒, generators, DupCat, Reverse', () => {
     const library = compileLibrary(strokeSources());
     expect(library.unsupported).toEqual([]);
-    expect(('StrokeBezierPath' in library.api)).toBe(true); // checked vs the original in stroke-oracle.test.ts
+    expect(('StrokeBezierPath' in library.api)).toBe(true);
   });
 
   it('reports unsupported constructs honestly instead of miscompiling', () => {
-    // The gezira corpus has none left; a scan clause on a window arm (an
-    // Umgeni-extension combination) is still unimplemented.
     const scanWindow = 'Pick : Point >> Real\n    ∀ p ∷ q with H = +[ p.x ] by @y\n        >> H\n';
     const library = compileLibrary([gezira('types.nl'), gezira('texture.nl'), scanWindow]);
     expect(library.unsupported.map((u) => u.name)).toEqual(['Pick']);
-    // Everything else in the same library still compiles.
     expect(('RepeatTexture' in library.api)).toBe(true);
-    expect(library.templates).toContain('CompositeTextures'); // process-typed: instantiated at use
+    expect(library.templates).toContain('CompositeTextures');
   });
 });
 
@@ -134,14 +127,13 @@ describe('patterns', () => {
   it('binds tuple patterns in statements, prologue state, and primed updates', () => {
     const src = [
       'Fib : Real >> Real',
-      '    (a, b) = (0, 1)', // prologue: two state slots
+      '    (a, b) = (0, 1)',
       '    ∀ _',
       "        (s, d) = (a + b, b - a)",
       "        (a', b') = (b, s)",
       '        >> d',
       '',
     ].join('\n');
-    // d = b - a before each step: 1, 0, 1, 1, 2
     expect(run(src, 'Fib', [[0], [0], [0], [0], [0]]).flat()).toEqual([1, 0, 1, 1, 2]);
   });
 
@@ -165,7 +157,7 @@ describe('named parameters', () => {
 
   it('takes parameters by name, the same as flat', () => {
     expect(run({ M })).toEqual(run(M));
-    expect(run({ M: [[2, 0], [0, 3], [10, 20]] })).toEqual(run(M)); // nested arrays flatten
+    expect(run({ M: [[2, 0], [0, 3], [10, 20]] })).toEqual(run(M));
   });
 
   it('takes none by name, for a process that has none', () => {
@@ -221,7 +213,6 @@ describe('the library API', () => {
 });
 
 describe('processes the host supplies', () => {
-  // Declared by signature alone, with parameters: the host defines it.
   const src = [
     'Scale :: (k : Real) : Real >> Real',
     'Twice : Real >> Real',
@@ -247,7 +238,7 @@ describe('processes the host supplies', () => {
     library.api.provide('Scale', scale);
     expect(library.api.Twice().run([[1], [2]])).toEqual([[6], [12]]);
     expect(library.api.Both({ d: 1 }).run([[1], [2]])).toEqual([[20], [30]]);
-    expect(library.api.Scale({ k: 4 }).run([[2]])).toEqual([[8]]); // its parameters by name, too
+    expect(library.api.Scale({ k: 4 }).run([[2]])).toEqual([[8]]);
     expect(() => library.api.provide('Shift', scale)).toThrow(/not a process the host supplies/);
   });
 });

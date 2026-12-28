@@ -1,8 +1,3 @@
-// Paint: the Umgeni compiler running in the browser. Your Nile text plus
-// gezira's library is parsed, elaborated, optimized and turned into JS on
-// every edit; three shapes are then rasterized and painted with `Paint` —
-// on the CPU, or on the GPU with `Paint` lowered to a WGSL function.
-
 import { compileLibrary, type CompiledLibrary, type LoweredTexture } from '../runtime/compile.js';
 import { createPresenter, framePlan, type Presenter, pathBatch } from '../runtime/gpu/present.js';
 import type { Plan } from '../runtime/gpu/plan.js';
@@ -22,7 +17,7 @@ import { sources } from './nl/paint.nl-lib';
 const editor = document.getElementById('src') as HTMLTextAreaElement;
 const presetEl = document.getElementById('preset') as HTMLSelectElement;
 const modeEl = document.getElementById('mode') as HTMLSelectElement;
-const statusEl = document.getElementById('perf')!; // the live line: compile and frame times, or the error
+const statusEl = document.getElementById('perf')!;
 const statsEl = document.getElementById('stats')!;
 const shaderEl = document.getElementById('shader')!;
 const canvas = document.getElementById('view') as HTMLCanvasElement;
@@ -30,21 +25,16 @@ const canvasGpu = document.getElementById('viewgpu') as HTMLCanvasElement;
 const ctx = canvas.getContext('2d')!;
 
 let library: CompiledLibrary | null = null;
-// The editor's Paint as a WGSL function, or why it is not one; and the
-// library's rasterizer as passes for the GPU, lowered when first wanted.
-// Both are asked of the compiler once for each compile.
 let paintTexture: LoweredTexture = { ok: false, reason: 'nothing compiled yet' };
 let rasterPlan: Plan | null = null;
-let compileNote = ''; // how long the compile took
-let compileStats = ''; // what it produced
+let compileNote = '';
+let compileStats = '';
 
 function compile(): boolean {
   const t0 = performance.now();
   try {
     const p = compileLibrary([...sources, editor.value, PAINT_GLUE]);
     const ms = performance.now() - t0;
-    // The library compiles completely, so anything unsupported is from the
-    // editor (or depends on something there that is).
     if (p.unsupported.length > 0 || !('PaintBeziers' in p.api)) {
       const why = p.unsupported.map((u) => `${u.name}: ${u.reason}`).join('\n');
       statusEl.textContent = why || 'Define `Paint : Point >> Color`.';
@@ -65,12 +55,8 @@ function compile(): boolean {
   }
 }
 
-// --- GPU: RasterizeParallel lowered from source; paint() lowered from your Nile ---
-
-// The presenter for a paint() at a size: rebuilt when either changes. The
-// rasterizer it lowers is the library's, the same whatever the paint.
 interface GpuPaint { width: number; height: number; presenter: Presenter; context: GPUCanvasContext; dispose(): void }
-let paintPlan: Plan; // the library's rasterizer, set before gpuFor asks
+let paintPlan: Plan;
 const gpuFor = gpuBuilt((device, { paint, width, height }: { paint: string; width: number; height: number }): GpuPaint | null => {
   const target = configureCanvas(device, canvasGpu);
   if (!target) return null;
@@ -82,8 +68,7 @@ function gpuPaint(p: CompiledLibrary, paint: string, width: number, height: numb
   return gpuFor({ paint, width, height });
 }
 
-// Where this frame paints: on the GPU with this presenter, or on the CPU,
-// and if the menu asked for the GPU, why not.
+// Where a frame paints: on the GPU with this presenter, or on the CPU, with why if the GPU was asked.
 type Where = { gpu: GpuPaint } | { why: string };
 async function whereToPaint(p: CompiledLibrary, tex: LoweredTexture, W: number, H: number): Promise<Where> {
   if (modeEl.value !== 'gpu') return { why: '' };

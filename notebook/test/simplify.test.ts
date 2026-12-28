@@ -1,6 +1,3 @@
-// A filled path made of fewer cubics by the derivative of the rasterizer
-// that draws it (src/simplify), and the simpler tigers the tiger page
-// offers, which tools/simplify-tiger.ts made with it.
 import { describe, expect, it } from 'vitest';
 import { compileLibraryFile, read } from '../src/sources.js';
 import { cubicsOf, simplify, type Ring } from '../src/simplify/simplify.js';
@@ -16,7 +13,6 @@ const tools = { plain: plain.api, moving: moving.api, directions: DIRECTIONS };
 const tiger = parseSvg(read('notebook/tiger.svg'), plain.api);
 const view = fitView(680, 680);
 
-// A ring's picture, by the plain rasterizer, in a square of `size` pixels.
 const coverage = (ring: Ring, size: number): Float64Array => {
   const c = new Float64Array(size * size);
   for (const s of plain.api.RasterizeExact().run(plain.api.FlattenCubics().run(cubicsOf(ring)))) {
@@ -26,7 +22,6 @@ const coverage = (ring: Ring, size: number): Float64Array => {
 };
 const apart = (a: Float64Array, b: Float64Array) => a.reduce((most, v, i) => Math.max(most, Math.abs(v - b[i])), 0);
 
-// A circle of n cubics, and a polygon with each side drawn as `pieces` straight cubics.
 const circle = (n: number, cx: number, cy: number, r: number): Ring => {
   const k = (4 / 3) * Math.tan(Math.PI / (2 * n)) * r;
   const at = (i: number) => { const a = (2 * Math.PI * i) / n; return { p: [cx + r * Math.cos(a), cy + r * Math.sin(a)], t: [-Math.sin(a), Math.cos(a)] }; };
@@ -35,6 +30,7 @@ const circle = (n: number, cx: number, cy: number, r: number): Ring => {
     return [a.p, [a.p[0] + k * a.t[0], a.p[1] + k * a.t[1]], [b.p[0] - k * b.t[0], b.p[1] - k * b.t[1]]];
   }).flat();
 };
+// A polygon with each side drawn as `pieces` straight cubics.
 const polygon = (corners: number[][], pieces: number): Ring =>
   corners.flatMap((a, i) => {
     const b = corners[(i + 1) % corners.length];
@@ -62,7 +58,6 @@ describe('a filled path made of fewer cubics, by the derivative of the rasterize
     const made = simplify(tools, round, { worst: 0.04 });
     expect(made.ring.length / 3).toBeLessThanOrEqual(4);
     expect(made.worst).toBeLessThanOrEqual(0.04);
-    // … which is the picture's own account of it, drawn again here.
     expect(apart(coverage(made.ring, 80), coverage(round, 80))).toBeCloseTo(made.worst, 9);
   });
 
@@ -72,9 +67,6 @@ describe('a filled path made of fewer cubics, by the derivative of the rasterize
     expect(made.worst).toBeGreaterThan(0.04);
   });
 
-  // Where a path is covered its outline is free: a point the square
-  // sticks out to under something else can go, where in the open it
-  // cannot; and a square wholly under is no path.
   it('counts a difference only for as much of the pixel as shows', () => {
     const pointed = polygon([[10.3, 12.7], [44.6, 15.2], [56.3, 33.1], [45.1, 51.4], [8.9, 47.8]], 1);
     expect(simplify(tools, pointed, { worst: 0.04 }).ring.length / 3).toBe(5);
@@ -106,15 +98,12 @@ describe('the tiger\'s paths, to and from rings', () => {
     const rings = ringsFitted(tiger, view);
     const shows = showing(plain.api, tiger, view, 680, rings);
     const last = rings.map((r, i) => (r ? i : -1)).filter((i) => i >= 0).pop()!;
-    // Everything shows outside the picture, and somewhere a path is under another.
     expect(shows[last]!(-50, -50)).toBe(1);
     const seen = rings.flatMap((r, i) => (r ? r.filter((_, k) => k % 3 === 0).map(([x, y]) => shows[i]!(Math.floor(x), Math.floor(y))) : []));
     expect(seen.some((v) => v === 0)).toBe(true);
     expect(seen.some((v) => v === 1)).toBe(true);
   });
 
-  // A ring written into the SVG reads back as the same cubics, to the
-  // hundredth of a unit it is written to, with none added to close it.
   it('writes a ring as a path that reads back the same', () => {
     const rings = ringsFitted(tiger, view);
     const written = parseSvg(withRings(read('notebook/tiger.svg'), tiger, view, new Map([[128, rings[128]!], [14, []]])), plain.api);
@@ -161,9 +150,6 @@ describe('the simpler tigers the page offers', () => {
     for (const s of simpler) expect(stroked(s)).toEqual(stroked(tiger));
   });
 
-  // The whole tiger, painted at the size it was simplified for. The first
-  // is the tiger to within a few pixels' faint difference; the last is not,
-  // and is not meant to be.
   it('are the picture as nearly as each was asked to be', () => {
     const [near, nearish, half] = simpler.map(differs);
     expect(near.most).toBeLessThanOrEqual(40);

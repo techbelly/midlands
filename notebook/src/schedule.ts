@@ -1,7 +1,4 @@
-// Redraw on animation frames, one draw in flight at a time: requests that
-// arrive while a draw is running (a drag, a slider) coalesce into one more
-// draw of the latest state, so frames never pile up behind a slow one and
-// async GPU work never overlaps itself.
+// Redraw on animation frames, one draw in flight at a time: requests during a draw make one more.
 export function frameScheduler(draw: () => void | Promise<void>): () => void {
   let pending = false;
   let running = false;

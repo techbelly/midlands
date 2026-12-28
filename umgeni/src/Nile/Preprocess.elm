@@ -1,21 +1,14 @@
 module Nile.Preprocess exposing (Prepared, dedent, eol, indent, isMark, preprocess)
 
-{-| Nile's layout made plain for the grammar: physical lines are joined into
-logical ones (inside brackets, or after a line that ends with →), `--`
-comments go, and indentation becomes three marks: the end of a logical line,
-an indent and a dedent.
--}
 
-
-{-| The text the grammar reads, and where in the source each of its logical
-lines starts: the number of its first physical line, for each in order.
--}
 type alias Prepared =
     { text : String
     , lineStarts : List Int
     }
 
 
+{-| A source with its lines joined into logical ones, its comments gone and its indentation as marks.
+-}
 preprocess : String -> Result String Prepared
 preprocess source =
     logicalLines source
@@ -24,10 +17,6 @@ preprocess source =
                 marked lines
                     |> Result.map (\text -> { text = text, lineStarts = List.map .line lines })
             )
-
-
-
--- THE MARKS
 
 
 eol : Char
@@ -45,8 +34,7 @@ dedent =
     '\u{0003}'
 
 
-{-| No source may hold a mark, nor the null character, which is what the
-grammar sees past the end of its text.
+{-| Whether a character is a mark or the null character, none of which a source may hold.
 -}
 isMark : Char -> Bool
 isMark char =
@@ -58,10 +46,6 @@ marks count mark =
     String.repeat count (String.fromChar mark)
 
 
-
--- LOGICAL LINES
-
-
 type alias Logical =
     { indent : Int
     , text : String
@@ -69,17 +53,13 @@ type alias Logical =
     }
 
 
-{-| A line of the source without its comment or the spaces at its end, and
-its number.
--}
 type alias Physical =
     { number : Int
     , text : String
     }
 
 
-{-| The lines read so far: those that are whole, latest first, and the one
-still being joined, with how many brackets are open in it.
+{-| The whole lines, latest first, and the one still being joined, with how many brackets it has open.
 -}
 type alias Joining =
     { current : Maybe Logical
@@ -96,9 +76,6 @@ logicalLines source =
         |> Result.andThen joined
 
 
-{-| The lines read so far, once one more physical line is read. A blank
-line between logical lines is passed over.
--}
 join : Physical -> Joining -> Result String Joining
 join physical joining =
     let
@@ -118,8 +95,7 @@ join physical joining =
         Ok (withLine (extended physical joining.current) depth joining)
 
 
-{-| The line being joined, with a physical line on its end. If none is
-being joined the physical line starts one, indented as it is.
+{-| The line being joined, with a physical line on its end; if none is, the physical line starts one.
 -}
 extended : Physical -> Maybe Logical -> Logical
 extended physical current =
@@ -135,9 +111,7 @@ extended physical current =
             { unfinished | text = unfinished.text ++ " " ++ text }
 
 
-{-| The lines read so far, given the line being joined as it is now and how
-many brackets are open in it. That line is whole unless a bracket is open
-or it ends with →.
+{-| The lines read so far, given the line being joined as it is now and how many brackets it has open.
 -}
 withLine : Logical -> Int -> Joining -> Joining
 withLine line depth joining =
@@ -198,12 +172,7 @@ trimRight text =
     String.reverse (trimLeft (String.reverse text))
 
 
-
--- INDENTATION
-
-
-{-| The text so far, and the indentation of each block open at its end,
-innermost first. The margin is always open.
+{-| The text so far, and the indentation of each block open at its end, innermost first.
 -}
 type alias Marking =
     { text : String
@@ -211,8 +180,7 @@ type alias Marking =
     }
 
 
-{-| The lines as one text: each ends with an end of line mark, an indent
-mark comes where a block opens and a dedent mark for each that closes.
+{-| The lines as one text, with a mark at each end of line, each block opened and each block closed.
 -}
 marked : List Logical -> Result String String
 marked lines =
@@ -242,17 +210,11 @@ markLine line marking =
         Ok { text = marking.text ++ marks closed dedent ++ line.text ++ marks 1 eol, open = stillOpen }
 
 
-
--- HELPERS
-
-
 atLine : Int -> String -> String
 atLine number complaint =
     "line " ++ String.fromInt number ++ ": " ++ complaint
 
 
-{-| A fold that stops at the first step that cannot be taken.
--}
 foldOrStop : (a -> b -> Result e b) -> b -> List a -> Result e b
 foldOrStop step state items =
     case items of

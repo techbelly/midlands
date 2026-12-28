@@ -1,10 +1,4 @@
-// Regenerate test/fixtures/chari-oracle.json: chari (the earlier,
-// tiger-validated closure compiler for Nile) run on test/fixtures/
-// chari-kernels.nl. Needs a chari checkout (default: a sibling of midlands).
-//   CHARI=/path/to/chari npx tsx umgeni/tools/oracle/gen-chari-fixtures.ts
-//
-// chari nests records (a Bezier is [[x,y],[x,y],[x,y]]); umgeni flattens
-// (6 numbers). Cases are recorded flat. -0 is kept (as "-0"): the check is bitwise.
+// Regenerates test/fixtures/chari-oracle.json; needs a chari checkout (CHARI, default a sibling).
 import { readFileSync, writeFileSync } from 'node:fs';
 
 type ChariToken = number | ChariToken[];
@@ -29,14 +23,12 @@ function nest(flat: number[], nesting: Nesting): ChariToken {
 const flatten = (t: ChariToken): number[] => (typeof t === 'number' ? [t] : t.flatMap(flatten));
 const POINT = [1, 1], BEZIER = [2, 2, 2], CUBIC = [2, 2, 2, 2], FLAT4 = [1, 1, 1, 1];
 
-// Deterministic pseudo-random inputs (LCG).
 function randomTokens(count: number, width: number, scale: number, seed: number): number[][] {
   let s = seed >>> 0;
   const rand = () => (s = (s * 1664525 + 1013904223) >>> 0) / 2 ** 32;
   return Array.from({ length: count }, () => Array.from({ length: width }, () => Math.round(rand() * scale * 100) / 100));
 }
 
-// A small closed path (a triangle) as cubics, for the end-to-end pipelines.
 function trianglePath(): number[][] {
   const pts: [number, number][] = [[1, 1], [7, 2], [4, 6]];
   return pts.map((a, i) => {
@@ -45,7 +37,7 @@ function trianglePath(): number[][] {
   });
 }
 
-const M = [1.25, 0.1, -0.15, 1.1, 0.5, 0.25]; // a mild affine map
+const M = [1.25, 0.1, -0.15, 1.1, 0.5, 0.25];
 const samples = randomTokens(30, 4, 6, 4)
   .map((t) => [Math.floor(t[0]) + 0.5, Math.floor(t[1]) + 0.5, t[2] / 6 - 0.5, t[3] / 6 - 0.5])
   .sort((a, b) => (a[1] !== b[1] ? a[1] - b[1] : a[0] - b[0]));

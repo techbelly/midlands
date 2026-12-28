@@ -18,16 +18,6 @@ module Umgeni.Elaborate.Declared exposing
     , typesInOrder
     )
 
-{-| What a program declares: its types, operators and processes, by name.
-
-Declarations are gathered first, all of them, so that a definition can name
-anything in the program wherever it is written. Then there are the
-questions the rest of elaboration asks of what was gathered: the shape of a
-type, a process's stream types and parameters, and what kind of process a
-definition is.
-
--}
-
 import Dict exposing (Dict)
 import Mooi exposing (Error(..))
 import Nile.Ast as A
@@ -37,21 +27,17 @@ import Umgeni.Results as Results
 import Umgeni.Shape as Shape exposing (ParamGroup, Shape(..), Stream)
 
 
+{-| What a program declares, by name; `streams` has Nothing for what is not a plain stream.
+-}
 type alias Declared =
     { types : Dict String Shape
     , ops : Dict String OpEntry
-    , streams : Dict String (Maybe Stream) -- every process and process type; Nothing: not a plain stream
+    , streams : Dict String (Maybe Stream)
     , processes : Dict String A.Process
-    , generators : Set String -- no ∀: emit a finite sequence, then pass input through
+    , generators : Set String
     }
 
 
-
--- GATHERING
-
-
-{-| Types first, since everything else is written in terms of them.
--}
 declare : List A.TopLevel -> Result String Declared
 declare declarations =
     Results.fold declareType Dict.empty declarations
@@ -123,8 +109,7 @@ opKey definition =
             definition.op ++ "_" ++ Maybe.withDefault "" close
 
 
-{-| Generators: no ∀ and no flush body, substituting only into generators.
-The greatest such set, so that generators that call one another qualify.
+{-| Generators have no ∀ and no flush body, and substitute only into generators.
 -}
 classifyGenerators : Declared -> Declared
 classifyGenerators declared =
@@ -158,17 +143,12 @@ callingOnlyOneAnother processes candidates =
         callingOnlyOneAnother processes kept
 
 
-
--- TYPES AND SIGNATURES
-
-
 shapeOf : Declared -> A.Type -> Result String Shape
 shapeOf declared type_ =
     resolve declared.types Nothing type_
 
 
-{-| A type's shape. A type being declared gives its name to the record it
-is; any other record or tuple has none.
+{-| A type's shape; a type being declared gives its name to the record it is.
 -}
 resolve : Dict String Shape -> Maybe String -> A.Type -> Result String Shape
 resolve types name type_ =
@@ -208,7 +188,7 @@ streamOf declared type_ =
             Ok (Maybe.withDefault Nothing (Dict.get name declared.streams))
 
 
-{-| The stream types a process must have to be elaborated.
+{-| The stream types a process must have to be elaborated, or a complaint that it has none.
 -}
 plainStream : Declared -> String -> A.ProcessType -> Result String Stream
 plainStream declared name type_ =
@@ -216,8 +196,6 @@ plainStream declared name type_ =
         |> Result.andThen (Result.fromMaybe ("'" ++ name ++ "' does not have a plain stream type"))
 
 
-{-| A process type names a process: the parameter that makes a template.
--}
 isProcessType : Declared -> A.Type -> Bool
 isProcessType declared type_ =
     case type_ of
@@ -233,8 +211,7 @@ paramGroup declared group =
     shapeOf declared group.type_ |> Result.map (ParamGroup group.names)
 
 
-{-| A kernel's parameters, by group, with their shapes. A parameter that
-is a process makes a template, which is no kernel.
+{-| A kernel's parameters, by group, with their shapes; a parameter that is a process is an Err.
 -}
 paramGroups : Declared -> A.Process -> Result String (List ParamGroup)
 paramGroups declared process =
@@ -256,22 +233,14 @@ paramGroups declared process =
     Results.traverse valueGroup (Maybe.withDefault [] process.params)
 
 
-{-| A complaint about the program, not about the compiler: the process is
-left out, with the reason, and the rest of the library compiles.
+{-| A complaint about the program, not about the compiler: the process is left out, with the reason.
 -}
 refused : Result String a -> Result Error a
 refused =
     Result.mapError Refused
 
 
-
--- WHAT KIND OF PROCESS
-
-
-{-| What a process definition is, from its shape. A template takes a
-process-typed parameter and is instantiated where it is used; a pipeline
-definition's whole body is `⇒ …`; a family has a ⇒ anywhere else, so it is
-compiled with everything it can become; a kernel is the rest.
+{-| A template takes a process; a pipeline's whole body is `⇒ …`; a family has a ⇒ anywhere else.
 -}
 type Kind
     = Template
@@ -303,7 +272,7 @@ isTemplate declared process =
     List.any (\group -> isProcessType declared group.type_) (Maybe.withDefault [] process.params)
 
 
-{-| A body that is just `⇒ pipeline` is a pipeline definition: that pipeline.
+{-| The pipeline of a body that is just `⇒ pipeline`.
 -}
 pipelineBody : A.Process -> Maybe (List A.PipelineElem)
 pipelineBody process =
@@ -372,10 +341,6 @@ forwardTargets statements =
                     _ ->
                         Nothing
             )
-
-
-
--- IN THE ORDER WRITTEN
 
 
 processesInOrder : List A.TopLevel -> Declared -> List A.Process

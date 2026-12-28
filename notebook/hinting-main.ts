@@ -1,11 +1,3 @@
-// Hinting: a paragraph of small text finds the pixel grid by the derivative
-// of the rasterizer that draws it. The Nile is nl/hinting.nl-lib, which is
-// the rasterizers and nothing of the page's own; the page compiles it a
-// second time here, in the browser, as its own derivative (umgeni's
-// Pass/Derivative.elm), a direction to each knot a letter lies among of a
-// warp of each axis of its line, and src/hinting/hint.ts slides the knots
-// to make the picture less grey.
-
 import { compileLibrary, type CompiledLibrary } from '../runtime/compile.js';
 import { createHint, directionsFor, grey, ink, setLines, type Hint, type Line } from './src/hinting/hint.js';
 import { parseTrueType } from './src/text/ttf.js';
@@ -14,17 +6,16 @@ import { sources } from './nl/hinting.nl-lib';
 // Source Serif 4: SIL OFL 1.1 (fonts/OFL.txt)
 import sourceSerif from './fonts/SourceSerif4.ttf';
 
-const WIDTH = 380;    // the paragraph's measure, in pixels
+const WIDTH = 380;
 const STEPS = 300;
-const LENS = 64;      // how many pixels across the large pictures show
+const LENS = 64;
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 el('nile').textContent = quoteNile(sources, ['RasterizeExact', 'RasterizeBy', 'EdgeSums', 'MonotoneBeziers', 'DecomposeExact', 'WindScan', 'SpansOf']);
 
-// The same sources as their own derivative, in enough directions for the
-// knots any one letter lies among: compiled when first wanted, and kept.
 interface Compiled { library: CompiledLibrary; directions: number; note: string }
 const compiled = new Map<number, Compiled>();
+// The sources as their own derivative, in enough directions for n knots: compiled once and kept.
 function derivative(n: number): Compiled {
   const directions = 12 * Math.ceil(n / 12);
   const have = compiled.get(directions);
@@ -33,7 +24,7 @@ function derivative(n: number): Compiled {
   for (const target of ['wasm', 'js'] as const) {
     try {
       const library = compileLibrary(sources, { directions, target });
-      library.api.RasterizeExact().run([]); // a module that will not instantiate says so now
+      library.api.RasterizeExact().run([]);
       const made = { library, directions, note: `${directions} directions, compiled in your browser in ${(performance.now() - t0).toFixed(0)} ms to ${target === 'wasm' ? 'WebAssembly' : 'JavaScript'}` };
       compiled.set(directions, made);
       return made;
@@ -45,14 +36,12 @@ function derivative(n: number): Compiled {
 }
 const font = parseTrueType(sourceSerif as Uint8Array);
 
-// --- the paragraph, and its looking ---
-
 let lines: Line[] = [];
 let hints: Hint[] = [];
 let using: Compiled;
-let at = [0.37, 0.41];   // where within a pixel the first line is set down
+let at = [0.37, 0.41];
 let stepMs = 0;
-let next = 0;            // the line whose turn it is
+let next = 0;
 let lens = { line: 0, from: 0 };
 
 const text = el<HTMLTextAreaElement>('text');
@@ -75,8 +64,6 @@ function start(): void {
   el('even-said').textContent = Number(even.value) === 0 ? 'not at all' : even.value;
   schedule();
 }
-
-// --- drawing ---
 
 const scratch = document.createElement('canvas');
 const scratchCtx = scratch.getContext('2d')!;
@@ -109,14 +96,12 @@ function paragraph(canvas: HTMLCanvasElement, of: (hint: Hint) => Float64Array):
       }
     }
   });
-  // Each pixel of the picture as so many of the screen's across.
   const ratio = window.devicePixelRatio || 1, by = Number(times.value);
   canvas.width = width;
   canvas.height = height;
   canvas.style.width = `${(width * by) / ratio}px`;
   canvas.style.height = `${(height * by) / ratio}px`;
   canvas.getContext('2d')!.drawImage(pixels(c, width, height), 0, 0);
-  // Where the large pictures are looking.
   const line = lines[lens.line], mark = canvas.nextElementSibling as HTMLElement;
   if (!line) return void (mark.style.display = 'none');
   const k = by / ratio;
@@ -127,8 +112,7 @@ function paragraph(canvas: HTMLCanvasElement, of: (hint: Hint) => Float64Array):
   mark.style.height = `${line.height * k}px`;
 }
 
-// Part of one line, large, with the pixel grid, the outlines, and (for the
-// picture that has moved) how far each knot there has slid.
+// Part of one line, large, with the pixel grid, the outlines and, given a hint, each knot's slide.
 function large(canvas: HTMLCanvasElement, c: Float64Array, line: Line, beziers: number[][], colour: string, hint: Hint | null): void {
   const k = 26, across = Math.min(LENS, line.width), from = lens.from;
   canvas.width = across * k;
@@ -155,8 +139,6 @@ function large(canvas: HTMLCanvasElement, c: Float64Array, line: Line, beziers: 
     ctx.stroke();
   }
   if (!hint) return;
-  // Each knot's slide, along the top and down the left: a stroke from its
-  // pixel line to where it has gone.
   ctx.strokeStyle = ctx.fillStyle = colour;
   ctx.lineWidth = 3;
   const stroke = (x0: number, y0: number, x1: number, y1: number) => {
@@ -203,8 +185,6 @@ function draw(): void {
     `of which no letter lies among more than ${directionsFor(lines)} · set down ${at[0].toFixed(2)}, ${at[1].toFixed(2)} px off the grid`;
 }
 
-// --- the loop: each line a step in turn, as many as a frame has time for ---
-
 let scheduled = false;
 function frame(): void {
   scheduled = false;
@@ -222,8 +202,6 @@ function frame(): void {
     if (stepped > 0) stepMs = ((performance.now() - t0) / stepped) * hints.length;
     draw();
   } catch (e) {
-    // Nothing here should throw; if something does, say so and stop, where
-    // a loop that died quietly would look like a paragraph that had settled.
     el('perf').textContent = `Stopped: ${String((e as Error).message ?? e)}`;
     el('perf').className = 'perf err';
     return;
@@ -235,8 +213,6 @@ function schedule(): void {
   scheduled = true;
   requestAnimationFrame(frame);
 }
-
-// --- the interface ---
 
 for (const input of [text, size, keep, even]) input.addEventListener('input', start);
 el('outlines').addEventListener('change', schedule);
@@ -255,7 +231,6 @@ el('held').addEventListener('click', () => {
   start();
 });
 
-// Pointing at either paragraph turns the large pictures to what is there.
 for (const id of ['before', 'after']) {
   const canvas = el<HTMLCanvasElement>(id);
   canvas.addEventListener('pointermove', (e) => {

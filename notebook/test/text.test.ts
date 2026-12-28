@@ -11,7 +11,6 @@ function coverage(text: string, size: number, width: number, height: number, mar
   return paintCoverage(spans, width, height);
 }
 
-// Count runs of covered pixels in one row (e.g. the two stems of an H).
 function runsInRow(buf: Float64Array, width: number, y: number, threshold = 0.5): number {
   let runs = 0;
   let inRun = false;
@@ -31,18 +30,14 @@ describe('the text pipeline (roda/text.nl)', () => {
   });
 
   it('LayoutGlyphs advances the pen and wraps in Nile', () => {
-    // Wrap width 3em, line height 1em; two glyphs of advance 2em: the second
-    // would end at 4em > 3em, so it wraps to (0, 1).
     const s = streamer(library.api.LayoutGlyphs([3, 1]));
     const z = [0.1, 0.2, 0.3, 0.4, 0.5, 0.6];
-    expect(s.push([...z, 2, 1, 0, 0])).toEqual([z]); // first glyph at the origin
+    expect(s.push([...z, 2, 1, 0, 0])).toEqual([z]);
     expect(s.push([...z, 2, 1, 0, 0])).toEqual([[0.1, 1.2, 0.3, 1.4, 0.5, 1.6]]);
-    // A non-first token of the same glyph places at the same pen position.
     expect(s.push([...z, 2, 0, 0, 0])).toEqual([[0.1, 1.2, 0.3, 1.4, 0.5, 1.6]]);
   });
 
-  // Unit-advance glyphs: (kind, x placed, y placed) per glyph, through the
-  // whole TextLayout (Reverse → WordWidths → Reverse → LayoutGlyphs).
+  // Where TextLayout of width `w` places unit-advance glyphs of these kinds: [x, y] for each.
   const layout = (w: number, kinds: number[]) => {
     const z = [0, 0, 0, 0, 0, 0];
     const out = run(library.api.TextLayout([w, 1]), kinds.map((k) => [...z, 1, 1, k, 0]));
@@ -50,10 +45,7 @@ describe('the text pipeline (roda/text.nl)', () => {
   };
 
   it('wraps whole words (word widths computed in Nile, backwards)', () => {
-    // "ab cd" at width 4: 'c' alone would fit at x=3, but the word "cd"
-    // would not, so the whole word moves to the next line.
     expect(layout(4, [0, 0, 1, 0, 0])).toEqual([[0, 0], [1, 0], [2, 0], [0, 1], [1, 1]]);
-    // At width 5 everything fits on one line.
     expect(layout(5, [0, 0, 1, 0, 0]).map((p) => p[1])).toEqual([0, 0, 0, 0, 0]);
   });
 
@@ -63,7 +55,6 @@ describe('the text pipeline (roda/text.nl)', () => {
   });
 
   it('lets a space hang past the margin rather than start a line', () => {
-    // "ab cd" at width 2: the space after "ab" overflows but stays on line 0.
     expect(layout(2, [0, 0, 1, 0, 0])).toEqual([[0, 0], [1, 0], [2, 0], [0, 1], [1, 1]]);
   });
 
@@ -71,19 +62,19 @@ describe('the text pipeline (roda/text.nl)', () => {
     const W = 20;
     const H = 16;
     const buf = coverage('H', 16, W, H);
-    expect(runsInRow(buf, W, 4)).toBe(2); // upper cap: two stems
-    expect(runsInRow(buf, W, 8)).toBe(1); // crossbar row: one solid run
-    expect(runsInRow(buf, W, 11)).toBe(2); // lower: two stems again
+    expect(runsInRow(buf, W, 4)).toBe(2);
+    expect(runsInRow(buf, W, 8)).toBe(1);
+    expect(runsInRow(buf, W, 11)).toBe(2);
   });
 
   it('renders an O with a counter (hole)', () => {
     const W = 20;
     const H = 16;
     const buf = coverage('O', 16, W, H);
-    const mid = buf[8 * W + 6]; // glyph centre: x spans 2..10px, so 6 is mid
+    const mid = buf[8 * W + 6];
 
-    expect(mid).toBeLessThan(0.15); // the hole
-    expect(runsInRow(buf, W, 8)).toBe(2); // ring walls either side of it
+    expect(mid).toBeLessThan(0.15);
+    expect(runsInRow(buf, W, 8)).toBe(2);
   });
 
   it('a space advances the pen without marking pixels', () => {
@@ -104,14 +95,12 @@ describe('the text pipeline (roda/text.nl)', () => {
     const H = 40;
     const { spans } = renderText(library, 'HHHH', { size: 12, width: W, height: H, margin: 2 });
     const ys = spans.filter((s) => Math.abs(s[2]) > 0.5).map((s) => s[1]);
-    // Glyphs land on (at least) two distinct line bands.
     expect(Math.max(...ys) - Math.min(...ys)).toBeGreaterThan(12);
   });
 
   it('space and unknown glyphs still produce well-formed tokens', () => {
     const tokens = textTokens(library.api, 'A ~');
     for (const t of tokens) expect(t).toHaveLength(10);
-    // The space is a single degenerate bezier carrying its advance.
     const spaceToken = tokens.find((t) => t.slice(0, 6).every((v) => v === 0));
     expect(spaceToken).toBeDefined();
     expect(spaceToken![6]).toBeGreaterThan(0);

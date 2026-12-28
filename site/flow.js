@@ -1,15 +1,8 @@
-// A paint's stream taken through Nile processes by name: what host.js does
-// for the picture page, apart from it so that a test can do the same
-// without a browser.
-//
-// `nile` is a compiled library's processes (runtime/cpu/api.ts). A paint is
-// { parts, each, then }, and a stage is { process, params }.
+// Takes a paint's stream through a compiled library's processes by name; needs no browser.
 
 const throughIn = (nile) => (tokens, stage) => nile[stage.process](stage.params).run(tokens);
 
-// A paint's stream, stage by stage, as far as asked. Its parts go through
-// the `each` stages one by one (a stroke's subpaths: the stroker caps a
-// path where its stream ends) and are joined for the `then` stages.
+// A paint's tokens after so many of its stages, and their count before the first stage and after each.
 export function flow(nile, { parts, each, then }, stages = each.length + then.length) {
   const through = throughIn(nile);
   const counts = [parts.reduce((sum, part) => sum + part.length, 0)];
@@ -26,12 +19,7 @@ export function flow(nile, { parts, each, then }, stages = each.length + then.le
   return { tokens, counts };
 }
 
-// Pixels mixed as they are painted: `take` hands over a paint's pixels,
-// and `end` gives what they come to. The `mix` stages take pixels front
-// first, so what is in front must be taken first. Nothing is held between
-// one `take` and the next but what the stages themselves keep. (The pixels
-// are pushed one by one: a process handed a whole array remembers its
-// answer for that array, and this is a stream that comes in parts.)
+// Pixels mixed as they are painted: `take` a paint's pixels, front first; `end` gives what they come to.
 export function mixing(nile, mix) {
   const ops = mix.map((stage) => nile[stage.process](stage.params));
   const pixels = [];
@@ -47,8 +35,7 @@ export function mixing(nile, mix) {
   };
 }
 
-// A layer's paints are listed as they are painted, the last in front: so
-// the last is taken first.
+// `flows` are a layer's paints as they are painted, the last in front.
 export function takeFrontFirst(taking, flows) {
   for (let i = flows.length - 1; i >= 0; i--) taking.take(flows[i].tokens);
 }

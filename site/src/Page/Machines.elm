@@ -1,19 +1,5 @@
 module Page.Machines exposing (main)
 
-{-| One rasterizer, on four machines.
-
-When the page opens, the Nile is compiled here four ways: left as IR, to
-be run statement by statement in Elm; to JavaScript; to JavaScript with
-WebAssembly inside; and to WGSL passes for the GPU. Each time the curve
-moves, each machine is given the same two Béziers. The picture is the
-chosen machine's; so is the code beside it; and the page says how far
-apart the four pictures are.
-
-Elm cannot run the code it generates, so it asks the page to
-(site/host.js), through two ports.
-
--}
-
 import Browser
 import Dict exposing (Dict)
 import Figure.Choice as Choice
@@ -35,10 +21,6 @@ import Umgeni.Gpu.Wire
 import Umgeni.Ir as Ir exposing (Process(..))
 import Umgeni.Run exposing (Token)
 import Umgeni.Wasm
-
-
-
--- ENTRY POINT
 
 
 main : Program Flags Model Msg
@@ -68,12 +50,7 @@ init flags =
         }
 
 
-
--- TYPES
-
-
-{-| The interpreter runs the IR as it stands, here in Elm. The others run
-code Elm has generated and cannot run, so the page runs it.
+{-| The interpreter runs the IR as it stands, here in Elm; the others run generated code, on the page.
 -}
 type Machine
     = Interpreter
@@ -90,25 +67,24 @@ type Hosted
 -}
 type alias Made =
     { ir : Ir.Module
-    , javascript : String -- the generated source
-    , withWasm : String -- the same, with WebAssembly inside
-    , wasmBytes : List Int -- the module for the pipeline shown, to be looked at
+    , javascript : String
+    , withWasm : String
+    , wasmBytes : List Int
     , plan : Result String Plan
     }
 
 
 type alias Model =
     { made : Result String Made
-    , nile : String -- the pipeline's Nile, to read
+    , nile : String
     , curve : Curve
     , drag : Drag Handle
-    , looking : Machine -- whose picture and code are shown
-    , work : List Work -- each machine's
+    , looking : Machine
+    , work : List Work
     }
 
 
-{-| A machine's work: the last picture it made, and the curve it is working
-on now, if it is. (The interpreter never is: it answers at once.)
+{-| A machine's work: the last picture it made, and the curve it is working on now, if it is.
 -}
 type alias Work =
     { machine : Machine
@@ -117,8 +93,7 @@ type alias Work =
     }
 
 
-{-| What a machine made of a curve: each covered pixel, or why there are
-none; and how long it took (which the interpreter does not say).
+{-| What a machine made of a curve: each covered pixel, or why there are none; and how long it took.
 -}
 type alias Picture =
     { curve : Curve
@@ -147,10 +122,6 @@ type Msg
     | Looked Machine
     | Answered Hosted (Result String Drawing)
     | Ignored
-
-
-
--- LOGIC
 
 
 {-| The pipeline every machine runs: curves to pixels.
@@ -187,8 +158,6 @@ make flags =
         (compile Compile.WebAssembly)
 
 
-{-| The pipeline's WebAssembly module, byte by byte.
--}
 wasmOf : Ir.Module -> List Int
 wasmOf ir =
     case Figure.Library.process pipeline ir of
@@ -221,8 +190,6 @@ update msg model =
             ( model, Cmd.none )
 
 
-{-| Every machine set to work on the curve as it now is.
--}
 askAll : Model -> ( Model, Cmd Msg )
 askAll model =
     case model.made of
@@ -234,13 +201,10 @@ askAll model =
                 ( work, asking ) =
                     List.unzip (List.map (ask made model.curve) model.work)
             in
-            -- Elm sends a batch to a port last first. Turned round, the page is asked in the machines' order.
             ( { model | work = work }, Cmd.batch (List.reverse asking) )
 
 
-{-| A machine set to work on a curve, unless it is busy (it will be asked
-again when it answers) or its picture is of that curve already. The
-interpreter answers at once.
+{-| A machine set to work on a curve, unless it is busy or its picture is of that curve already.
 -}
 ask : Made -> Curve -> Work -> ( Work, Cmd Msg )
 ask made curve work =
@@ -256,9 +220,6 @@ ask made curve work =
                 askThePage made hosted curve work
 
 
-{-| The page asked to run a hosted machine. If what it would run could not
-be made, the reason is the machine's picture.
--}
 askThePage : Made -> Hosted -> Curve -> Work -> ( Work, Cmd Msg )
 askThePage made hosted curve work =
     case request made hosted curve of
@@ -275,8 +236,7 @@ interpreted ir curve =
         |> Result.map (List.filterMap point)
 
 
-{-| A hosted machine's work once the page has answered for it: a picture of
-the curve it was busy with.
+{-| A hosted machine's work once the page has answered for it: a picture of the curve it was busy with.
 -}
 answered : Hosted -> Result String Drawing -> Work -> Work
 answered hosted said work =
@@ -291,9 +251,7 @@ answered hosted said work =
             work
 
 
-{-| How far apart the machines' pictures of this curve are: the largest
-difference in any pixel's coverage, between any machine and the first.
-Nothing, until every machine has answered for this curve.
+{-| How far apart the machines' pictures are at their worst pixel; Nothing until all have answered.
 -}
 apart : Model -> Maybe Float
 apart model =
@@ -313,8 +271,6 @@ apart model =
             Nothing
 
 
-{-| The pixels a machine covered, if its picture is of this curve.
--}
 pixelsOf : Curve -> Work -> Maybe (List Pixel)
 pixelsOf curve work =
     case work.picture of
@@ -329,8 +285,7 @@ pixelsOf curve work =
             Nothing
 
 
-{-| The largest difference in any pixel's coverage between two pictures. A
-pixel that only one of them has is not covered in the other.
+{-| The largest difference in any pixel's coverage between two pictures.
 -}
 difference : List Pixel -> List Pixel -> Float
 difference one other =
@@ -346,10 +301,6 @@ difference one other =
 coverageByPlace : List Pixel -> Dict ( Int, Int ) Float
 coverageByPlace pixels =
     Dict.fromList (List.map (\p -> ( ( p.x, p.y ), p.coverage )) (List.filter (\p -> p.coverage > 0) pixels))
-
-
-
--- VIEW
 
 
 view : Model -> Html Msg
@@ -376,8 +327,6 @@ view model =
                 ]
 
 
-{-| A machine to choose, with how long its last picture took.
--}
 choice : Machine -> Work -> Html Msg
 choice looking work =
     let
@@ -408,8 +357,6 @@ label machine =
             "WGSL, on the GPU"
 
 
-{-| The chosen machine's last picture, if it has made one.
--}
 chosen : Model -> Maybe Picture
 chosen model =
     List.filter (\work -> work.machine == model.looking) model.work
@@ -445,7 +392,7 @@ caption model =
                     [ Html.text "Drawing…" ]
 
 
-{-| What a hosted machine is given to run.
+{-| The code shown for a hosted machine: its JavaScript, its module's bytes or its WGSL passes.
 -}
 code : Made -> Hosted -> String
 code made hosted =
@@ -499,13 +446,6 @@ toHex n =
         toHex (n // 16) ++ digit (modBy 16 n)
 
 
-
--- DECODE / ENCODE
-
-
-{-| What the page is asked, for a hosted machine to draw a curve; or why
-there is nothing to ask it to run.
--}
 request : Made -> Hosted -> Curve -> Result String E.Value
 request made hosted curve =
     case hosted of
@@ -519,8 +459,6 @@ request made hosted curve =
             Result.map (\plan -> toRender plan curve) made.plan
 
 
-{-| Generated JavaScript, to be run over the curve some times and timed.
--}
 toRun : Hosted -> String -> Curve -> E.Value
 toRun hosted source curve =
     E.object
@@ -534,8 +472,6 @@ toRun hosted source curve =
         ]
 
 
-{-| A plan for the GPU, to be rendered for the curve.
--}
 toRender : Plan -> Curve -> E.Value
 toRender plan curve =
     E.object
@@ -547,9 +483,6 @@ toRender plan curve =
         ]
 
 
-{-| What the page answers: whose answer it is, and the drawing, or why
-there is none.
--}
 answer : D.Decoder Msg
 answer =
     D.map2 Answered
@@ -561,8 +494,7 @@ answer =
         )
 
 
-{-| Tokens from a run on the CPU, or a grid of coverage from the GPU; and
-the time.
+{-| Tokens from a run on the CPU, or a grid of coverage from the GPU; and the time.
 -}
 drawing : D.Decoder Drawing
 drawing =
@@ -575,8 +507,7 @@ drawing =
         (D.field "ms" D.float)
 
 
-{-| A hosted machine's name on the wire. The page sends it back with the
-answer.
+{-| A hosted machine's name on the wire; the page sends it back with the answer.
 -}
 idOf : Hosted -> String
 idOf hosted =

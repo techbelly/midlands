@@ -1,20 +1,10 @@
--- A language of sums and products of x, and what it means.
---
--- `x * x + 3` is a tree:
---
---   add{left: mul{left: x{}, right: x{}}, right: num{value: 3}}
---
--- These four equations say what such a tree comes to. They do
--- not say what a number is, or what adding does: that is left
--- to `d`, the reader.
-
+-- What a tree comes to, for the reader `d`: `d` says what a number is and what adding does.
 eval num{value} d       = d.num value
 eval x{} d              = d.x
 eval add{left, right} d = d.add (eval left d) (eval right d)
 eval mul{left, right} d = d.mul (eval left d) (eval right d)
 
 -- Read with numbers, the equations are an interpreter.
-
 numbers x =
   { num: \n -> n
   , x:   x
@@ -22,27 +12,20 @@ numbers x =
   , mul: \a b -> a * b }
 
 -- Read with text, they are a compiler: out comes a program.
-
 text =
   { num: \n -> str n
   , x:   "x"
   , add: \a b -> "(" ++ a ++ " + " ++ b ++ ")"
   , mul: \a b -> a ++ " * " ++ b }
 
--- Read with pairs, a value and how fast it changes as x does,
--- they are the derivative. Nobody differentiated anything: the
--- rule for a sum and the rule for a product are all there is
--- to say.
-
+-- Read with pairs, a value and how fast it changes as x does, they are the derivative.
 slopes x =
   { num: \n -> [n, 0]
   , x:   [x, 1]
   , add: \[a, da] [b, db] -> [a + b, da + db]
   , mul: \[a, da] [b, db] -> [a * b, a * db + da * b] }
 
--- Read with trees, they are a simplifier: out comes the tree
--- again, with what could be worked out already worked out.
-
+-- Read with trees, they are a simplifier.
 trees =
   { num: \n -> num{value: n}
   , x:   x{}
@@ -60,8 +43,6 @@ times e num{value: 0}             = num{value: 0}
 times num{value: 1} e             = e
 times e num{value: 1}             = e
 times a b                         = mul{left: a, right: b}
-
--- The four readings of a tree.
 
 value e x = eval e (numbers x)
 program e = eval e text

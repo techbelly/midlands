@@ -1,14 +1,6 @@
 module Umgeni.Elaborate.Host exposing (fieldNames, forPipelines, programInfo)
 
-{-| What the equations ask of the program.
-
-The equations do not hold the program. When they need to know something
-about it (the shape of a type, a process's stream types, a template's
-body) they call a function they were given, and these are those functions.
-What the equations pass and take back is mooi's data, so each function
-here reads its arguments into the compiler's own types, asks
-Umgeni.Elaborate.Declared, and writes the answer out as data again.
-
+{-| The functions the equations are given to call when they ask about the program.
 -}
 
 import Dict exposing (Dict)
@@ -24,13 +16,6 @@ import Umgeni.Shape as Shape exposing (Shape(..))
 import Umgeni.Staged as Staged exposing (Semantics, Staging, V)
 
 
-
--- FOR NILE.MOOI
-
-
-{-| What nile.mooi may ask, whoever reads it (Umgeni.Meaning writes it out
-for the equations).
--}
 programInfo : Declared -> Meaning.ProgramInfo
 programInfo declared =
     { resolve = Declared.shapeOf declared
@@ -45,10 +30,6 @@ paramShapes : Declared -> A.Process -> Result String (List Shape)
 paramShapes declared process =
     Declared.paramGroups declared process
         |> Result.map (List.concatMap (\group -> List.map (always group.shape) group.names))
-
-
-
--- FOR SUGAR.MOOI
 
 
 {-| The field names of a record type, for sugar's patterns.
@@ -74,16 +55,7 @@ namesOf shape =
             []
 
 
-
--- FOR PIPELINES.MOOI
-
-
-{-| What pipelines.mooi is given: the program to ask about (`P`), and
-environments for the names in scope and for the processes a template was
-handed. A template's process argument is always written out where the
-pipeline is built, so it is a closure (the argument's pipeline and the
-caller's scope) and a use of the parameter splices that pipeline in. No
-process is a value at run time.
+{-| What pipelines.mooi is given: the program (`P`), and environments for names and for processes.
 -}
 forPipelines : Declared -> Semantics -> Dict String V
 forPipelines declared semantics =
@@ -146,8 +118,7 @@ realField shape name what =
     Shape.realField shape name what |> Result.map (\offset -> Num (toFloat offset))
 
 
-{-| An answer worked out apart from what is running (from nothing, for its
-value alone), handed back into it.
+{-| An answer worked out apart from what is running, handed back into it.
 -}
 workedOutApart : Result Error a -> Mooi.M s a
 workedOutApart result state =
@@ -166,8 +137,7 @@ stream declared name =
             Null
 
 
-{-| A template by name, as syntax to be written out where it is used; the
-missing value for any other name.
+{-| A template by name, as syntax to write out where it is used; the missing value for any other name.
 -}
 template : Declared -> String -> V
 template declared name =

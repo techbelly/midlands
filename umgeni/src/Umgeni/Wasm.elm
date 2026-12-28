@@ -1,39 +1,5 @@
 module Umgeni.Wasm exposing (Layout, Pipeline, compilePipeline, crosses, inWasm)
 
-{-| WebAssembly: a whole fused pipeline as one module, so that a token
-does not leave the module's memory until it is output.
-
-    a kernel               a function of its token's numbers, each an f64
-    `>>`                   a call of the next kernel's function with the numbers
-    `>>` from the last     the numbers stored in the output buffer, which the
-      kernel                 host empties (it is told when the buffer is full)
-    `<<`                   the token put on the kernel's worklist, last in
-                             first out; the kernel works until the list is empty.
-                             A tail feed (Umgeni.Pass.Tail) is the loop going
-                             round again
-    SortBy, GroupBy,       the kernels before it leave their tokens in a
-      Reverse, ReduceBy      buffer instead; at the end of the stream the buffer
-                             is sorted, reversed or reduced where it lies
-                             (Umgeni.Wasm.Sort, Reverse and Reduce) and read out
-                             to the kernels after
-    state, arguments       globals, each an f64
-
-A module's memory, from the bottom: the pipeline's parameters; the output
-buffer; a buffer the host can leave many tokens in at once; a worklist for
-each kernel that needs one; and then the heap, where the buffers before
-sorts and the like grow, and memory with them. An instance is used again
-for the next run, so a run allocates nothing.
-
-All the arithmetic is f64, as JavaScript's is, and each whole-stream stage
-leaves the order the JavaScript runtime leaves. So a module's output is
-bit for bit what the JavaScript back end's is, and that is the test of it.
-
-Not here yet: DupCat, DupZip, and a kernel with a prologue. A pipeline
-that uses one keeps its other runs of kernels in WebAssembly and that run
-in JavaScript (`inWasm` says which; Umgeni.Js does the choosing).
-
--}
-
 import Umgeni.Ir exposing (FusedStage, Run(..), Stage(..), Statement(..))
 import Umgeni.Lists as Lists exposing (mapThrough)
 import Umgeni.Pass.Tail as Tail exposing (Looping(..))
@@ -44,9 +10,6 @@ import Umgeni.Wasm.Reverse as Reverse
 import Umgeni.Wasm.Sort as Sort
 
 
-{-| Where a module's output and input buffers sit in its memory, and how
-wide their tokens are: what a host must know to drive it.
--}
 type alias Layout =
     { outBase : Int
     , outWidth : Int
@@ -62,10 +25,6 @@ type alias Pipeline =
     }
 
 
-{-| What is compiled to WebAssembly: runs of kernels with no prologue,
-whose tokens can be handed to a function, and the stages that work on a
-whole stream in place.
--}
 inWasm : Run -> Bool
 inWasm run =
     case run of
@@ -82,21 +41,14 @@ inWasm run =
             True
 
 
-{-| Whether a token so wide can be handed to a kernel. It goes as the
-parameters of the kernel's function, a number each, and an engine allows a
-function 1,000 parameters. A library compiled as its derivative in many
-directions has tokens wider than that.
+{-| Whether a token so wide can be handed to a kernel: a function may have 1,000 parameters.
 -}
 crosses : Int -> Bool
 crosses tokenWidth =
     tokenWidth <= 1000
 
 
-{-| The runs (each of them `inWasm`) as a module: its bytes, and where its
-buffers are. A host drives the module by what it exports: `init()` before
-a run; `push(a0, …)` for a token, or `pushAll(n)` for n tokens left in the
-input buffer; `end()` at the end of the stream; `out`, the global that
-says how far the output buffer is filled; and `memory`.
+{-| The runs (each of them `inWasm`) as a module: its bytes, and where its buffers are.
 -}
 compilePipeline : List Run -> Int -> Int -> Pipeline
 compilePipeline runs inputWidth pipelineParams =
@@ -134,19 +86,12 @@ compilePipeline runs inputWidth pipelineParams =
     }
 
 
-
--- SECTIONS: kernels, and what is done to their output before the next read it
-
-
-{-| A run of kernels, and the whole-stream stages applied to what they
-leave before the next section reads it (the last section has none). A
-pipeline that starts or ends with such a stage has a section with no
-kernels there.
+{-| A run of kernels, and the whole-stream stages (barriers) done to what they leave.
 -}
 type alias Section =
     { stages : List FusedStage
     , inputWidth : Int
-    , outputWidth : Int -- what the kernels leave: how wide the buffer's tokens are
+    , outputWidth : Int
     , barriers : List Stage
     }
 
@@ -164,9 +109,6 @@ partition runs inputWidth =
         List.reverse (noKernels atEnd.width :: atEnd.filling :: atEnd.filled)
 
 
-{-| The sections as far as the runs have been read: the one being filled,
-those before it (the latest first), and how wide the stream is by now.
--}
 type alias Partition =
     { filling : Section
     , filled : List Section
@@ -179,10 +121,6 @@ noKernels width =
     { stages = [], inputWidth = width, outputWidth = width, barriers = [] }
 
 
-{-| Kernels join the section being filled, unless it has barriers already:
-then they start a new one, which reads what the barriers leave. A
-whole-stream stage is one more barrier.
--}
 addRun : Run -> Partition -> Partition
 addRun run soFar =
     let
@@ -227,34 +165,21 @@ addKernels stages soFar =
         }
 
 
-
--- PLACES: where everything is, in the module and in its memory
-
-
-{-| A module's functions and globals are known by number, and a function
-may call one that is written after it. So, before any code, everything is
-given its number and its place in memory. Function 0 is the host's
-`drain`, which the module calls when the output buffer is full.
+{-| From outBase, addresses (and pages); from outPointer, globals' numbers; from ensure, functions'.
 -}
 type alias Places =
     { parts : List Part
     , inputWidth : Int
     , outputWidth : Int
-
-    -- memory
     , outBase : Int
     , outLimit : Int
     , inBase : Int
     , heapStart : Int
     , pages : Int
-
-    -- globals
-    , outPointer : Int -- how far the output buffer is filled
-    , heap : Int -- where the heap now ends
-    , limit : Int -- where memory ends
-
-    -- functions
-    , ensure : Int -- ensure(bytes): there is so much room above the heap, memory grown if need be
+    , outPointer : Int
+    , heap : Int
+    , limit : Int
+    , ensure : Int
     , sort : Int
     , reverse : Int
     , init : Int
@@ -264,9 +189,7 @@ type alias Places =
     }
 
 
-{-| A section's place: its kernels' slots; its entry, which takes a token
-in; its emit, which its last kernel calls; and, unless it is the last
-section, the buffer its output goes to.
+{-| A section's place; entry and emit are functions' numbers, and the last section has no `out`.
 -}
 type alias Part =
     { inputWidth : Int
@@ -278,10 +201,7 @@ type alias Part =
     }
 
 
-{-| A kernel's place: its worklist's stretch of memory; the globals that
-hold where the worklist is filled to, its arguments and its state; its
-function for a token and its function for the end of the stream; and the
-function its `>>` calls.
+{-| A kernel's place: its worklist's memory, and the numbers of its globals and its functions.
 -}
 type alias Slot =
     { stage : FusedStage
@@ -289,16 +209,15 @@ type alias Slot =
     , stackBase : Int
     , stackEnd : Int
     , stackPointer : Int
-    , args : Int -- the first of its arguments' globals
-    , state : Int -- the first of its state's globals
+    , args : Int
+    , state : Int
     , body : Int
     , flush : Int
     , next : Int
     }
 
 
-{-| A buffer on the heap: the globals that hold where it starts and where
-it is filled to, and what is done to it at the end of the stream.
+{-| A buffer on the heap: base and top are the globals that hold where it starts and is filled to.
 -}
 type alias Buffer =
     { base : Int
@@ -307,14 +226,15 @@ type alias Buffer =
     }
 
 
+{-| What is done to a buffer at the end of the stream; Reduced carries its function's number.
+-}
 type Barrier
-    = SortedBy (List Int) -- the keys' fields, the first the major one
+    = SortedBy (List Int)
     | Backwards
-    | Reduced Int Reduce.Reduction -- by the function of this number
+    | Reduced Int Reduce.Reduction
 
 
-{-| The next function's number, the next global's, and the first byte of
-memory not yet given to anything.
+{-| The next function's number, the next global's, and the first byte of memory not yet given.
 -}
 type alias Free =
     { function : Int
@@ -328,8 +248,6 @@ page =
     65536
 
 
-{-| How many tokens the output buffer holds, and the host's input buffer.
--}
 outTokens : Int
 outTokens =
     256
@@ -340,10 +258,6 @@ inTokens =
     256
 
 
-{-| A worklist is 32 KiB, or room for 64 tokens if they are wide: a
-library compiled as its derivative has tokens many times as wide, and ten
-of them is not a worklist.
--}
 stackBytes : Int -> Int
 stackBytes tokenWidth =
     max (2 ^ 15) (64 * 8 * tokenWidth)
@@ -361,7 +275,6 @@ place sections { params, inputWidth, outputWidth } =
         inBase =
             outLimit
 
-        -- global 0 is the output pointer and function 1 is ensure
         ( parts, free ) =
             mapThrough placePart
                 (Lists.mapWithPosition (\position section -> { isLast = position.isLast, section = section }) sections)
@@ -418,8 +331,6 @@ placePart { isLast, section } free =
     )
 
 
-{-| A buffer's two globals, and a function for each ReduceBy done to it.
--}
 placeBuffer : List Stage -> Free -> ( Buffer, Free )
 placeBuffer barriers free =
     let
@@ -468,17 +379,13 @@ placeSlot stage free =
     )
 
 
-{-| Each kernel's `>>` calls the kernel after it; the last calls the
-section's emit.
+{-| Each kernel's `>>` calls the kernel after it; the last calls the section's emit.
 -}
 chain : Int -> List Slot -> List Slot
 chain emit slots =
     List.map2 (\slot next -> { slot | next = next }) slots (List.drop 1 (List.map .body slots) ++ [ emit ])
 
 
-{-| A ReduceBy has a function of its own, since its operators are its own;
-a sort or a reversal calls the one function there is for it.
--}
 placeBarrier : Stage -> Free -> ( List Barrier, Free )
 placeBarrier stage free =
     case stage of
@@ -486,7 +393,6 @@ placeBarrier stage free =
             ( [ SortedBy keys ], free )
 
         GroupBy keys _ ->
-            -- key order is all GroupBy promises, and a sort gives it
             ( [ SortedBy keys ], free )
 
         Reverse ->
@@ -499,10 +405,6 @@ placeBarrier stage free =
 
         _ ->
             ( [], free )
-
-
-
--- GLOBALS
 
 
 globals : Places -> List (Numbered Global)
@@ -549,10 +451,6 @@ numbers first count =
     List.map (\i -> { number = first + i, item = { type_ = F64, start = f64 0 } }) (List.range 0 (count - 1))
 
 
-
--- FUNCTIONS
-
-
 functions : Places -> List (Numbered Function)
 functions places =
     List.concat
@@ -591,8 +489,6 @@ slotFunctions slot =
     ]
 
 
-{-| The function that reduces a buffer, if that is what is done to it.
--}
 reduction : Buffer -> Barrier -> Maybe (Numbered Function)
 reduction buffer barrier =
     case barrier of
@@ -603,8 +499,7 @@ reduction buffer barrier =
             Nothing
 
 
-{-| ensure(bytes): the heap has so many bytes free above it, memory grown
-by whole pages if it has not.
+{-| ensure(bytes): the heap has so many bytes free above it, memory grown if it has not.
 -}
 ensure : Places -> Function
 ensure places =
@@ -628,11 +523,6 @@ ensure places =
     }
 
 
-{-| What a section's last kernel calls with a token. Before a whole-stream
-stage, the token goes on the end of the section's buffer, which is the top
-of the heap. From the last section it goes in the output buffer, and when
-that is full the host is called to empty it.
--}
 partEmit : Places -> Part -> Function
 partEmit places part =
     let
@@ -662,9 +552,6 @@ drain =
     0
 
 
-{-| What takes a token into a section: its first kernel, or its emit if it
-has no kernels.
--}
 partEntry : Part -> Function
 partEntry part =
     let
@@ -678,9 +565,6 @@ partEntry part =
     }
 
 
-{-| init(): the heap and the output buffer empty again, and each kernel as
-it starts.
--}
 init : Places -> Function
 init places =
     { params = []
@@ -696,10 +580,6 @@ init places =
     }
 
 
-{-| A kernel as it starts: its worklist empty; its arguments worked out
-from the pipeline's parameters, which the host has left at the bottom of
-memory; and its state, which may read its arguments.
--}
 kernelStart : Slot -> Code
 kernelStart slot =
     let
@@ -725,18 +605,14 @@ kernelStart slot =
         ]
 
 
-{-| A buffer opens at the top of the heap: empty, and above everything
-there so far.
+{-| A buffer opens at the top of the heap: empty, and above everything there so far.
 -}
 open : Places -> Buffer -> Code
 open places buffer =
     Seq [ globalGet places.heap, globalSet buffer.base, globalGet places.heap, globalSet buffer.top ]
 
 
-{-| end(): each section finished in turn. Its kernels flush; then what is
-in its buffer is sorted, reversed or reduced, and read out token by token
-to the next section. It gives back how far the output buffer is filled, so
-that the host need not ask.
+{-| end(): each section finished in turn; it gives back how far the output buffer is filled.
 -}
 endOfStream : Places -> Function
 endOfStream places =
@@ -747,15 +623,11 @@ endOfStream places =
     }
 
 
-{-| The local that goes along a buffer, token by token.
--}
 cursor : Local
 cursor =
     ByName "cursor"
 
 
-{-| A section finished, with the sections that follow it to hand on to.
--}
 finish : Places -> Part -> List Part -> Code
 finish places part following =
     let
@@ -770,9 +642,7 @@ finish places part following =
             Seq flushed
 
 
-{-| What is in a section's buffer, its tokens `width` numbers each, sorted,
-reversed or reduced and then read out to the next section. The next
-section's buffer starts at the top of the heap, above this one.
+{-| What is in a section's buffer, sorted, reversed or reduced, then read out to the next section.
 -}
 handOn : Places -> Int -> Buffer -> Part -> List Code
 handOn places width buffer next =
@@ -796,7 +666,6 @@ barrierCode places width buffer how =
     in
     case how of
         SortedBy keys ->
-            -- a sort by each key, the least first: each keeps the order the one before left
             Seq (List.map (\key -> Seq (wholeBuffer ++ [ i32 (8 * key), call places.sort ])) (List.reverse keys))
 
         Backwards ->
@@ -806,8 +675,6 @@ barrierCode places width buffer how =
             call function
 
 
-{-| push(a0, …): a token into the first section.
--}
 push : Places -> Function
 push places =
     { params = List.repeat places.inputWidth F64
@@ -817,8 +684,7 @@ push places =
     }
 
 
-{-| pushAll(n): the n tokens the host left in the input buffer, into the
-first section.
+{-| pushAll(n): the n tokens the host left in the input buffer, into the first section.
 -}
 pushAll : Places -> Function
 pushAll places =
@@ -851,8 +717,7 @@ firstEntry places =
     Maybe.withDefault 0 (Maybe.map .entry (List.head places.parts))
 
 
-{-| The tokens from one address to another, `stride` bytes apart: the first
-`width` numbers of each handed to the function `into`.
+{-| The tokens between two addresses, `stride` bytes apart, each handed to the function `into`.
 -}
 stream : { from : Code, to : Code, stride : Int, width : Int, into : Int } -> Code
 stream { from, to, stride, width, into } =
@@ -860,8 +725,7 @@ stream { from, to, stride, width, into } =
         (List.map (\i -> Seq [ get cursor, loadF64 (8 * i) ]) (List.range 0 (width - 1)) ++ [ call into ])
 
 
-{-| A token's numbers stored at the address a global holds, and the global
-moved past them: a token put on a worklist, or on the end of a buffer.
+{-| A token's numbers stored at the address a global holds, and the global moved past them.
 -}
 append : Int -> List Code -> Code
 append pointer values =
@@ -878,13 +742,6 @@ arguments count =
     List.map (\i -> get (Arg i)) (List.range 0 (count - 1))
 
 
-
--- A KERNEL
-
-
-{-| A kernel's function for a token: its body, as it loops
-(Umgeni.Pass.Tail says what the ways are).
--}
 kernelBody : Slot -> Function
 kernelBody slot =
     { params = List.repeat slot.stage.kernel.inputWidth F64
@@ -903,10 +760,6 @@ kernelBody slot =
     }
 
 
-{-| The body's statements. Straight through, the token is read from the
-function's parameters. A kernel that feeds itself reads it from locals
-instead, since a tail feed writes the next token over them.
--}
 body : Slot -> List Code
 body slot =
     let
@@ -925,10 +778,6 @@ token i =
     ByName ("token " ++ String.fromInt i)
 
 
-{-| A kernel whose feeds are all tail feeds loops over its one token with
-no list: the token into the locals, and the body, which a tail feed sends
-round again.
--}
 roundOneToken : Slot -> List Code
 roundOneToken slot =
     List.concat
@@ -939,10 +788,6 @@ roundOneToken slot =
         ]
 
 
-{-| With a worklist, the token is put on the list and taken off again;
-then the body runs, and at the bottom the next token is taken off, until
-the list is empty. That goes depth first, as the JavaScript does.
--}
 untilListIsEmpty : Slot -> List Code
 untilListIsEmpty slot =
     let
@@ -974,8 +819,6 @@ untilListIsEmpty slot =
         ]
 
 
-{-| A kernel's function for the end of the stream. There is no token then.
--}
 kernelFlush : Slot -> Function
 kernelFlush slot =
     { params = []
@@ -988,9 +831,7 @@ kernelFlush slot =
     }
 
 
-{-| How an expression reads a kernel's slots: its arguments and its state
-are globals, a Nile local is a local of the function, by its name, and the
-token is read as said.
+{-| How an expression reads a kernel's slots, the token read as said.
 -}
 reading : Slot -> (Int -> Code) -> Slots
 reading slot input =
@@ -1001,13 +842,13 @@ reading slot input =
     }
 
 
-{-| What is around a statement in a kernel's function.
+{-| Around a statement: `ifsAround`, how far a tail feed must jump; `path`, which statement it is.
 -}
 type alias Surroundings =
-    { slot : Slot -- the kernel's place
-    , reads : Slots -- how an expression there reads the kernel's slots: in a flush there is no token to read
-    , ifsAround : Int -- how far a tail feed must jump to reach the loop round the body
-    , path : String -- which statement of the body this is, so that each tail feed has locals no other has
+    { slot : Slot
+    , reads : Slots
+    , ifsAround : Int
+    , path : String
     }
 
 
@@ -1048,13 +889,9 @@ statement surroundings aStatement =
             branches surroundings (Expression.truth surroundings.reads condition) then_ else_
 
         Forward _ ->
-            -- a mid-stream ⇒ is compiled away before a kernel is done
             Seq []
 
 
-{-| `<<`: the token onto the kernel's worklist. A list with no room for it
-stops the module, before anything is written past the list's end.
--}
 feed : Slot -> List Code -> Code
 feed slot values =
     let
@@ -1067,11 +904,6 @@ feed slot values =
         ]
 
 
-{-| A tail feed. The new token is worked out whole, since its numbers read
-the old one's; then it is put in the old one's locals, and the body goes
-round again. A tail feed is only ever in a body that loops (Pass.Tail marks
-none anywhere else), so the token is always in locals here.
--}
 tailFeed : Surroundings -> List Code -> Code
 tailFeed surroundings values =
     let
@@ -1085,9 +917,6 @@ tailFeed surroundings values =
         ]
 
 
-{-| An `if`. Its branches are one block further from the loop round the
-body.
--}
 branches : Surroundings -> Code -> List Statement -> List Statement -> Code
 branches surroundings holds then_ else_ =
     let
@@ -1101,20 +930,12 @@ branches surroundings holds then_ else_ =
         ifElse [ holds ] (inside "t" then_) (inside "e" else_)
 
 
-
--- HELPERS
-
-
-{-| A function or a global of the module, with the number it is known by.
--}
 type alias Numbered a =
     { number : Int
     , item : a
     }
 
 
-{-| Things by number, in the order of their numbers.
--}
 inOrder : List (Numbered a) -> List a
 inOrder items =
     List.map .item (List.sortBy .number items)

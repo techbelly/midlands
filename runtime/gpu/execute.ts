@@ -1,10 +1,6 @@
-// Running a plan (plan.ts): buffers by role, a bind group per pass, and the
-// dispatches. Nothing here knows which Nile it is running.
-
 import { bandSegments, META_BYTES, WORKGROUP_SIZE, type Band, type Binding, type Plan } from './plan.js';
 
-// The host's buffers for a dispatch. `inputSize` bounds the input's dynamic
-// binding (every offset binds this many bytes).
+// The host's buffers for a dispatch; inputSize is how many bytes of the input every offset binds.
 export interface Resources {
   meta: GPUBuffer;
   input?: GPUBuffer;
@@ -13,9 +9,7 @@ export interface Resources {
   sink: Record<string, GPUBuffer>;
 }
 
-// One dispatch of the plan: n input tokens, over a band of the grid (the
-// same band META was written with), with META and INBUF at these offsets
-// when the executor binds them dynamically.
+// One dispatch: n input tokens over a band of the grid, the same band META was written with.
 export interface Dispatch {
   n: number;
   band: Band;
@@ -25,17 +19,15 @@ export interface Dispatch {
 
 export interface Executor {
   readonly plan: Plan;
-  readonly grids: GPUBuffer[]; // plan.grids, cells × 4 bytes each
+  readonly grids: GPUBuffer[];
   readonly overflow: GPUBuffer;
   bind(res: Resources): GPUBindGroup[];
   encode(enc: GPUCommandEncoder, groups: GPUBindGroup[], dispatch: Dispatch): void;
-  /** Clear the grids' cells [from, from + count). */
   clearGrids(enc: GPUCommandEncoder, from: number, count: number): void;
   dispose(): void;
 }
 
-// `dynamic`: META and INBUF bind with per-dispatch offsets (a presenter encoding
-// many paths into one submission); otherwise they bind whole.
+// dynamic: META and INBUF bind with per-dispatch offsets; otherwise they bind whole.
 export function createExecutor(device: GPUDevice, plan: Plan, opts: { dynamic?: boolean } = {}): Executor {
   const dynamic = opts.dynamic ?? false;
   const isDynamic = (b: Binding) => dynamic && (b.role === 'meta' || b.role === 'input');

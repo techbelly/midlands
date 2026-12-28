@@ -1,9 +1,3 @@
-// syntax.mooi says how Nile's equations write Nile: each piece between
-// ⟦ and ⟧ stands for a node of the syntax tree. What it says must be true:
-// each piece of Nile it shows must be the node it gives. And the stages
-// Nile has of its own are written there too, so pipelines that use them
-// oddly are held to what the equations said of them when they were
-// written with the nodes' names (the snapshot).
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { ask, hasElm } from '../umgeni.mjs';
@@ -11,8 +5,6 @@ import { gezira, mooi, read } from './sources.mjs';
 
 const hashOf = (source) => createHash('sha256').update(source).digest('hex').slice(0, 16);
 
-// Pipelines the equations refuse, and some they take that are written
-// oddly: Nile's own stages with the wrong things between their brackets.
 const ODD = [
   'P : Real >> Real\n    ⇒ SortBy → K\n',
   'P : Real >> Real\n    ⇒ SortBy (@x, @y) → K\n',
@@ -47,8 +39,7 @@ describe.skipIf(!hasElm)("Nile's own stages, written oddly", () => {
   });
 });
 
-// Each line of a legend, `⟦ Nile ⟧ = node{field: …}`, with the node's kind
-// and the fields it gives outright: null, true, false or a name in quotes.
+// A .mooi file's `⟦ Nile ⟧ = node{…}` lines: as written, the kind, and the fields given outright.
 const legend = (file) =>
   [...read(`umgeni/meaning/${file}.mooi`).matchAll(/^\s*⟦([^⟧]*)⟧\s*=\s*(\w+)\{([^\n]*)\}/gm)].map(([, written, kind, fields]) => ({
     written: written.trim().split(/\s+/).join(' '),
@@ -56,9 +47,7 @@ const legend = (file) =>
     fixed: Object.fromEntries([...fields.matchAll(/(\w+): (null|true|false|"[^"]*")/g)].map(([, field, value]) => [field, JSON.parse(value)])),
   }));
 
-// A piece of real Nile for each entry, and where in its syntax tree the
-// piece is. A statement is tried as the first of a ∀'s body, an expression
-// as what a `>>` sends, a stage as the first of a ⇒.
+// The node a piece of Nile parses to: a ∀'s first statement, what a >> sends, a ⇒'s first stage.
 const statement = (nile) => (kernel) => parsedKernel(`    ∀ v\n        ${nile.split('\n').join('\n        ')}\n`).forAlls[0].body[0];
 const expression = (nile) => () => parsedKernel(`    ∀ v\n        >> ${nile}\n`).forAlls[0].body[0].exprs[0];
 const stage = (nile) => () => parsedKernel(`    ⇒ ${nile}\n`).prologue[0].pipeline[0];

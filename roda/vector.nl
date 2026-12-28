@@ -1,6 +1,6 @@
 Cubic <: (A, B, C, D : Point)
 
--- Affine maps compose: (M ∘ N) ⊗ P = M ⊗ (N ⊗ P).
+-- (M ∘ N) ⊗ P = M ⊗ (N ⊗ P).
 (M : Matrix) ∘ (N : Matrix) : Matrix
     (M.a × N.a + M.c × N.b, M.b × N.a + M.d × N.b, M.a × N.c + M.c × N.d, M.b × N.c + M.d × N.d, M.a × N.e + M.c × N.f + M.e, M.b × N.e + M.d × N.f + M.f)
 
@@ -8,14 +8,10 @@ Cubic <: (A, B, C, D : Point)
 ∆(M : Matrix) : Real
     M.a × M.d - M.b × M.c
 
--- The map that undoes M: (⁻¹ M) ⊗ (M ⊗ P) = P. The adjugate, over the
--- determinant (a scalar divides every field).
 ⁻¹(M : Matrix) : Matrix
     (M.d, -M.b, -M.c, M.a, M.c × M.f - M.d × M.e, M.b × M.e - M.a × M.f) / ∆ M
 
--- Maps composed in the order given, the first to be applied last: Cairo's
--- translate, then rotate, then scale, as one matrix. The host hands over
--- the list and receives the product.
+-- Maps composed in the order given, the first to be applied last.
 Compose : Matrix >> Matrix
     M = (1, 0, 0, 1, 0, 0) : Matrix
     ∀ N

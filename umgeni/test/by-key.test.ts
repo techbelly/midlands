@@ -1,12 +1,3 @@
-// A stretch of a pipeline that works key by key is written without its
-// sort: GroupBy, kernels that keep nothing or keep it by the key, ReduceBy
-// (Umgeni.ByKey says when, Umgeni.Js writes it, rt.byKey runs it). It must
-// give what the sort would have, to the last bit. So each such pipeline is
-// run here beside the same stages put together by hand from the runtime's
-// own sort and reduction, on keys that make a grid and on keys that do not;
-// and pipelines that only look like one are shown to keep their sort.
-// Kernels just before the GroupBy that keep nothing and hand the key on
-// are part of the stretch too.
 import { describe, expect, it } from 'vitest';
 import { compileLibrary } from '../../runtime/compile.js';
 import { groupBy, pipeline, reduceBy, run, type Op } from '../../runtime/cpu/runtime.js';
@@ -82,7 +73,6 @@ const same = (got: number[][], want: number[][]) => {
 let seed = 7;
 const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
 const colour = () => [random(), random(), random(), random()];
-// Pixels (x, y, colour), with what an x and a y may be said by the caller.
 const pixels = (count: number, x: () => number, y: () => number): number[][] => Array.from({ length: count }, () => [x(), y(), ...colour()]);
 const within = (n: number) => () => Math.floor(random() * n);
 const streams: [string, () => number[][]][] = [
@@ -123,7 +113,6 @@ describe('a stretch by key gives what its sort would', () => {
   });
 
   it('takes in a kernel before the grouping that keeps nothing and hands the key on, and leaves one that keeps something', () => {
-    // Covered is before the GroupBy, and its tokens go to their cells without being a stream.
     expect(written('MixPainted')).toContain('by key: Covered, then Showing, then ReduceBy');
     expect(written('CountedFirst')).toContain('run: Counted');
     expect(written('CountedFirst')).toContain('by key: Showing, then ReduceBy');
@@ -152,8 +141,6 @@ describe('a stretch by key gives what its sort would', () => {
     }
   });
 
-  // The stage holds a row for each key and never the stream, so a stream
-  // may come in as many parts as it likes.
   describe('a stream that comes a part at a time', () => {
     const inParts = (name: string, parts: number[][][]): number[][] => {
       const op = api[name]([]);
@@ -188,7 +175,6 @@ describe('a stretch by key gives what its sort would', () => {
     });
 
     it('whose keys spread out as it goes: downwards, upwards, and across', () => {
-      // A small patch first, then rows above and below it and columns either side, then the whole.
       const patch = pixels(60, () => 40.5 + within(3)(), () => 40.5 + within(3)());
       const above = pixels(200, () => 30.5 + within(25)(), () => 5.5 + within(30)());
       const below = pixels(200, () => 35.5 + within(10)(), () => 44.5 + within(60)());

@@ -1,22 +1,11 @@
 module Picture.Host exposing (Answer(..), Box, Painted, Place, Whole, answer, fontAsked, key, layerAsked, streamAsked, wholeKey)
 
-{-| What the picture's figure asks its host and what the host answers
-(site/host.js says what it does for each).
-
-A figure asks through one port and is answered through another, and an
-answer carries only the id of what was asked. So what was asked is a type
-here, and its id is made and read back in one place.
-
--}
-
 import Json.Decode as D
 import Json.Encode as E
 import Picture.Painting as Painting exposing (Extent, Font, Glyph, Painting, Token)
 
 
-{-| What can be asked for: the letters of a layer's text; a layer painted,
-in one painting of the whole picture or another; a stream of the layer
-being looked at.
+{-| What can be asked for: a layer's letters, a layer painted in a round, or a stream at a place.
 -}
 type Asked
     = FontFor Int
@@ -38,10 +27,7 @@ type Answer
     | StreamRead Place (Result String (List Token))
 
 
-{-| What the host says of a layer it has painted: the box its pixels are
-in, and for each painting how many tokens there were before the first
-stage and after each one. With the last layer of a round it says what the
-whole picture came to as well.
+{-| A layer the host painted: counts are each painting's tokens before its first stage and after each.
 -}
 type alias Painted =
     { box : Box
@@ -51,8 +37,7 @@ type alias Painted =
     }
 
 
-{-| The whole picture, mixed from its layers' pixels as they were painted:
-its box, and how many pixels it has.
+{-| The whole picture, mixed from its layers' pixels: its box, and how many pixels it has.
 -}
 type alias Whole =
     { box : Box
@@ -68,24 +53,12 @@ type alias Box =
     }
 
 
-
--- ASKING
-
-
 fontAsked : Int -> { file : String, text : String } -> E.Value
 fontAsked layer { file, text } =
     asked "glyphs" (FontFor layer) [ ( "font", E.string file ), ( "text", E.string text ) ]
 
 
-{-| A layer's pixels are what its paintings' pixels are mixed to. The host
-keeps them under the layer's key, and a `<nile-layer>` with that key shows
-them.
-
-The layer's pixels go into the whole picture too, which the host mixes
-from each layer's as it paints them and keeps under `wholeKey`. For that
-the layers of a round are asked for front first, and `last` says which is
-the one at the back.
-
+{-| A layer to paint and keep under its key; a round's layers are asked front first, `last` at the back.
 -}
 layerAsked : { layer : Int, round : Int, last : Bool } -> String -> Extent -> List Painting -> E.Value
 layerAsked { layer, round, last } source extent paintings =
@@ -109,7 +82,7 @@ wholeKey =
     "whole"
 
 
-{-| No more of the stream's tokens are wanted than the most that are drawn.
+{-| The stream at a place, asked for: its first tokens, up to so many.
 -}
 streamAsked : Place -> String -> Extent -> Painting -> Int -> E.Value
 streamAsked place source extent painting most =
@@ -169,12 +142,7 @@ whoseId id =
             Nothing
 
 
-
--- ANSWERS
-
-
-{-| An answer to something this figure asked. (Other figures' answers
-would not read as one; there are none on the picture's page.)
+{-| An answer to something this figure asked; another figure's would not read as one.
 -}
 answer : D.Decoder Answer
 answer =

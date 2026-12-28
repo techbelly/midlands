@@ -1,18 +1,12 @@
 module Figure.Curve exposing (Curve, Handle(..), Msg, Span, Tint(..), area, beziers, bySign, covered, covers, grid, handles, name, outline, picture, pixel, point, put, shape, side, span, start, update)
 
-{-| The shape several pages draw: a quadratic Bézier and the straight line
-back to its start, on a small grid of pixels, with its three points to
-drag. And the pieces of its picture.
--}
-
 import Figure.Drag as Drag exposing (Drag, Point)
 import Svg exposing (Svg)
 import Svg.Attributes as SA
 import Umgeni.Run exposing (Token)
 
 
-{-| A quadratic Bézier, in pixels: it starts at a, ends at c, and is pulled
-towards b.
+{-| A quadratic Bézier, in pixels: it starts at a, ends at c, and is pulled towards b.
 -}
 type alias Curve =
     { a : Point
@@ -31,8 +25,7 @@ type alias Msg =
     Drag.Msg Handle
 
 
-{-| So many pixels of one row, from the one whose centre is (x, y)
-rightwards, each covered this much (0 to 1).
+{-| Pixels of one row, from the one whose centre is (x, y) rightwards, each covered this much (0 to 1).
 -}
 type alias Span =
     { x : Float
@@ -42,9 +35,6 @@ type alias Span =
     }
 
 
-{-| What a pixel is filled with: the picture's ink, or one of two colours
-for a number above zero and a number below.
--}
 type Tint
     = Covered
     | Plus
@@ -63,9 +53,6 @@ start =
     { a = Point 3.25 18.5, b = Point 10.5 1.5, c = Point 20.75 16.25 }
 
 
-{-| The curve and the drag after a message: a held point follows the
-pointer, and stays in the picture.
--}
 update : Msg -> ( Curve, Drag Handle ) -> ( Curve, Drag Handle )
 update msg ( curve, drag ) =
     let
@@ -82,8 +69,6 @@ update msg ( curve, drag ) =
     )
 
 
-{-| One of a curve's three points.
--}
 point : Handle -> Curve -> Point
 point which curve =
     case which of
@@ -97,8 +82,6 @@ point which curve =
             curve.c
 
 
-{-| The curve with one of its points put somewhere else.
--}
 put : Handle -> Point -> Curve -> Curve
 put which p curve =
     case which of
@@ -112,8 +95,6 @@ put which p curve =
             { curve | c = p }
 
 
-{-| What a point is called.
--}
 name : Handle -> String
 name which =
     case which of
@@ -127,42 +108,28 @@ name which =
             "C"
 
 
-{-| The area between the curve and the line back, as the curve's formula
-has it: a third of |AB × AC|.
+{-| The area between the curve and the line back.
 -}
 area : Curve -> Float
 area { a, b, c } =
     abs ((b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)) / 3
 
 
-{-| A span that covers nothing is not drawn.
--}
 covers : Span -> Bool
 covers s =
     s.coverage > 0 && s.length > 0
 
 
-
--- THE PICTURE'S PIECES
-
-
-{-| The picture: these, drawn one over another on a square of as many
-units each way as there are pixels.
--}
 picture : List (Svg msg) -> Svg msg
 picture drawn =
     Svg.svg [ SA.class "pixels", SA.viewBox ("0 0 " ++ String.fromFloat side ++ " " ++ String.fromFloat side) ] drawn
 
 
-{-| A span's pixels, as dark as they are covered.
--}
 covered : Span -> Svg msg
 covered s =
     filled Covered { left = s.x - 0.5, top = s.y - 0.5, width = s.length } s.coverage
 
 
-{-| The pixel in a column and a row, filled so strongly (0 to 1).
--}
 pixel : Tint -> ( Int, Int ) -> Float -> Svg msg
 pixel tint ( column, row ) strength =
     filled tint { left = toFloat column, top = toFloat row, width = 1 } strength
@@ -181,8 +148,6 @@ filled tint pixels strength =
         []
 
 
-{-| The stylesheet's name for a tint.
--}
 classOf : Tint -> String
 classOf tint =
     case tint of
@@ -196,8 +161,6 @@ classOf tint =
             "minus"
 
 
-{-| The tint for a number that may be above zero or below it.
--}
 bySign : Float -> Tint
 bySign number =
     if number < 0 then
@@ -207,8 +170,6 @@ bySign number =
         Plus
 
 
-{-| The pixels' edges.
--}
 grid : Svg msg
 grid =
     let
@@ -218,8 +179,7 @@ grid =
     Svg.path [ SA.class "grid", SA.d (String.concat (List.map line (List.range 0 (round side)))) ] []
 
 
-{-| The curve as the browser draws it, the line back, and the lines to the
-point that pulls it.
+{-| The curve as the browser draws it, the line back, and the lines to the point that pulls it.
 -}
 outline : Curve -> Svg msg
 outline curve =
@@ -229,15 +189,11 @@ outline curve =
         ]
 
 
-{-| A curve and the line back, as the browser draws them.
--}
 shape : List (Svg.Attribute msg) -> Curve -> Svg msg
 shape attributes curve =
     Svg.path (attributes ++ [ SA.d ("M" ++ at curve.a ++ "Q" ++ at curve.b ++ " " ++ at curve.c ++ "Z") ]) []
 
 
-{-| The three points, to be taken and dragged.
--}
 handles : Curve -> Svg Msg
 handles curve =
     Svg.g [] [ handle A curve.a, handle B curve.b, handle C curve.c ]
@@ -256,12 +212,7 @@ at p =
     String.fromFloat p.x ++ " " ++ String.fromFloat p.y
 
 
-
--- DECODE / ENCODE
-
-
-{-| The shape as a rasterizer reads it: two Béziers, the curve and the
-line back (a Bézier whose middle point is half way along it).
+{-| The shape as a rasterizer reads it: two Béziers, the curve and the line back.
 -}
 beziers : Curve -> List Token
 beziers { a, b, c } =

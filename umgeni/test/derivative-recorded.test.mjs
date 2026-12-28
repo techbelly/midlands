@@ -1,8 +1,3 @@
-// A library compiled as its own derivative (Umgeni.Pass.Derivative): the
-// generated JavaScript is held to hashes recorded here (they were the
-// TypeScript compiler's too, while there was one), and what has no
-// derivative is refused by name, with the reason. That the derivative is
-// right is umgeni/test/derivative-pass.test.ts's business.
 import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { ask, hasElm } from '../umgeni.mjs';
@@ -10,9 +5,6 @@ import { library, mooi } from './sources.mjs';
 
 const hashOf = (source) => createHash('sha256').update(source).digest('hex').slice(0, 16);
 
-// The two libraries the demos compile as derivatives, each in a few
-// directions and in many, and one with processes that have none: the
-// generated JavaScript's hash.
 const RECORDED = [
   ['derivative.nl-lib', 2, '6f13a364a52ec0c9'],
   ['derivative.nl-lib', 8, 'eb37d6b651387832'],
@@ -30,8 +22,6 @@ describe.skipIf(!hasElm)('a library as its own derivative', () => {
     });
   }
 
-  // Each thing with no derivative, and a pipeline that uses one, and a
-  // pipeline that uses that; the rest compiles.
   it('refuses what has no derivative, by name and with the reason', () => {
     const sources = [`Point <: (x, y : Real)
 Pair <: (p, q : Point)

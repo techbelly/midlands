@@ -1,10 +1,4 @@
-// The sizes the READMEs quote, counted the same way every time: lines of
-// source, blank lines and comments included (a comment is part of what a
-// reader reads). Run: npm run sizes [-- --files]
-//
-// Tests, tools, generated files and the notebook's TypeScript are not
-// counted. Elm is counted as elm-format lays it out, which is long: a
-// `case` with four branches is a dozen lines.
+// The sizes the READMEs quote, in lines of source, blank ones included: npm run sizes [-- --files]
 
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';

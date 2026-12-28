@@ -1,10 +1,6 @@
 port module PictureCheck exposing (main)
 
-{-| The picture page's plan for a picture, without the page: the file read,
-the Nile written for its gradients, and each shape's paintings as the
-figure would ask its host for them. The test beside this (picture.test.ts)
-runs the plan with the compiled Nile, so that what the page does is tested
-short of the browser's part.
+{-| The picture page's plan for a picture, without the page: what the figure would ask its host for.
 -}
 
 import Json.Encode as E
@@ -17,9 +13,6 @@ import Picture.Texture as Texture
 port planned : E.Value -> Cmd msg
 
 
-{-| The SVG file's text, and the outlines of the letters of each line of
-text in it, which a figure asks its host for.
--}
 type alias Flags =
     { svg : String
     , fonts : List { text : String, ascent : Float, glyphs : List Glyph }
@@ -50,9 +43,6 @@ plan flags =
                 ]
 
 
-{-| A layer as the host is asked to paint it, at a pixel to each of the
-drawing's units, with the layer's name beside what is asked.
--}
 layer : Flags -> Scene -> Int -> Scene.Shape -> E.Value
 layer flags scene index shape =
     let

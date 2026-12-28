@@ -1,6 +1,3 @@
-// The IR run as it stands (Umgeni.Run) against the code generated from it:
-// the same curves through the same rasterizers, the same spans. The three
-// rasterizers between them use every kind of stage but Reverse and the Dups.
 import { describe, expect, it } from 'vitest';
 import { compileLibrary } from '../../runtime/compile.ts';
 import { ask, hasElm } from '../umgeni.mjs';

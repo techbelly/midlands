@@ -1,36 +1,30 @@
 module Picture.Scene exposing (Cap(..), Color, Gradient, Join(..), Outline(..), Paint(..), Point, Reach(..), Scene, Shape, Stroke, Words, read)
 
-{-| A picture as an SVG file says it, read into what the page draws: a
-list of shapes, back to front, each an outline with a paint for its inside
-and perhaps a line along its edge.
-
-This is a small part of SVG. A shape is a `path`, `circle`, `ellipse`,
-`rect`, `line` or one line of `text`; a paint is a colour written `#rrggbb`
-or a gradient in the drawing's own units; nothing is grouped or transformed.
-
--}
-
 import Dict exposing (Dict)
 import Picture.Path as Path exposing (Command)
 import Picture.Xml as Xml
 
 
+{-| A picture read from an SVG file: shapes back to front, gradients by the name the shapes use.
+-}
 type alias Scene =
-    { title : String -- what the picture is of
+    { title : String
     , width : Float
     , height : Float
-    , gradients : Dict String Gradient -- by the name the shapes use
-    , shapes : List Shape -- back to front
-    , definitions : List Xml.Node -- the gradients as the file writes them, for the browser
+    , gradients : Dict String Gradient
+    , shapes : List Shape
+    , definitions : List Xml.Node
     }
 
 
+{-| name is its `<title>`; written is the element as the file writes it, for the browser to draw.
+-}
 type alias Shape =
-    { name : String -- what a person would call it: its <title>
+    { name : String
     , outline : Outline
     , fill : Maybe Paint
     , stroke : Maybe Stroke
-    , written : Xml.Node -- as the file writes it, for the browser to draw
+    , written : Xml.Node
     }
 
 
@@ -50,7 +44,7 @@ type alias Words =
 
 type Paint
     = Flat Color
-    | Graded String -- by a gradient of this name
+    | Graded String
 
 
 type alias Stroke =
@@ -96,13 +90,11 @@ type alias Gradient =
     }
 
 
+{-| Where a gradient runs: along from one point to another, or around a centre out to a radius.
+-}
 type Reach
-    = Along Point Point -- from one point to another
-    | Around Point Float -- out from a centre to a radius
-
-
-
--- READING
+    = Along Point Point
+    | Around Point Float
 
 
 read : String -> Result String Scene
@@ -148,9 +140,6 @@ each readOne items =
     List.foldr (\item rest -> Result.map2 (::) (readOne item) rest) (Ok []) items
 
 
-{-| A shape painted with a gradient the file does not define is a mistake
-in the file.
--}
 paintsDefined : Scene -> Result String Scene
 paintsDefined picture =
     let
@@ -176,8 +165,7 @@ paintsDefined picture =
             Ok picture
 
 
-{-| The attributes this page reads as numbers must be plain numbers: not
-`26px`, not `50%`.
+{-| The attributes this page reads as numbers must be plain numbers: not `26px`, not `50%`.
 -}
 plainNumbers : Xml.Node -> Result String ()
 plainNumbers node =
@@ -202,10 +190,6 @@ plainNumbers node =
             Ok ()
 
 
-
--- SHAPES
-
-
 shape : ( String, Xml.Node ) -> Result String Shape
 shape ( kind, node ) =
     plainNumbers node
@@ -220,8 +204,7 @@ shape ( kind, node ) =
         |> Result.andThen strokeable
 
 
-{-| A line along an edge is drawn a stretch at a time, so each stretch of
-its path must say where it starts. Text has no line round it here.
+{-| A shape with a line along it must say where each stretch of its path starts, and must not be text.
 -}
 strokeable : Shape -> Result String Shape
 strokeable drawn =
@@ -240,7 +223,7 @@ strokeable drawn =
             Ok drawn
 
 
-{-| What an element's `<title>` says it is, if it has one.
+{-| What an element's `<title>` says it is, or the given name if it has none.
 -}
 titleOf : String -> Xml.Node -> String
 titleOf untitled node =
@@ -312,9 +295,7 @@ edge node =
         |> Result.map (Maybe.map (\with -> { paint = with, width = width, join = join, cap = cap }))
 
 
-{-| What a shape's inside or its edge is painted with: `fill` or `stroke`.
-A colour is as strong as `fill-opacity` or `stroke-opacity` says, if the
-file gives one; a gradient's stops say how strong it is themselves.
+{-| What `fill` or `stroke` paints with; `unsaid` is what the file means when it does not say.
 -}
 paint : String -> Maybe String -> Xml.Node -> Result String (Maybe Paint)
 paint part unsaid node =
@@ -366,10 +347,6 @@ color alpha written =
 hex : Char -> Int
 hex digit =
     String.indexes (String.fromChar digit) "0123456789abcdef" |> List.head |> Maybe.withDefault 0
-
-
-
--- GRADIENTS
 
 
 gradient : ( String, Xml.Node ) -> Result String ( String, Gradient )

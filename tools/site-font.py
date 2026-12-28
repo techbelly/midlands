@@ -1,18 +1,5 @@
 #!/usr/bin/env python3
-# The site's font for code: JuliaMono, cut down to the characters the site
-# shows in code (Nile, mooi, the equations, generated code), and renamed,
-# as JuliaMono's licence asks of a changed copy.
-#
-# Most monospace fonts have no ⟦ or ⟧, and without them the columns of
-# Nile's equations do not line up. JuliaMono has them, and Nile's other
-# signs, at one width.
-#
-#   python3 tools/site-font.py path/to/JuliaMono-Regular.woff2
-#
-# needs fonttools and brotli (pip install fonttools brotli). The font is
-# from https://github.com/cormullion/juliamono (SIL Open Font Licence 1.1,
-# site/fonts/OFL.txt). Run it again when the site shows a character it has
-# not shown before; it says which characters it kept.
+# The site's code font: python3 tools/site-font.py path/to/JuliaMono-Regular.woff2
 import glob, sys
 from fontTools import subset
 from fontTools.ttLib import TTFont
@@ -35,7 +22,7 @@ kept = sorted(c for c in wanted if ord(c) in had)
 
 options = subset.Options()
 options.flavor = 'woff2'
-options.layout_features = []          # no ligatures: code is shown as it is written
+options.layout_features = []
 options.name_IDs = [0, 1, 2, 3, 4, 5, 6, 13, 14]
 options.notdef_outline = True
 subsetter = subset.Subsetter(options)

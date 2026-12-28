@@ -1,11 +1,5 @@
 module Mooi.Prelude exposing (prelude)
 
-{-| The prelude: plain list functions, curried by arity like every mooi
-function. Hosts add their own primitives beside these. `fail` refuses the
-program with a message; `must x msg` is x, or that refusal when x is
-missing.
--}
-
 import Dict exposing (Dict)
 import Mooi exposing (M, Value(..), andThen, apply, broken, call, fn1, fn2, fn3, isNull, map, pure1, refuse, same, succeed, toStr, traverse, truthy)
 
@@ -66,17 +60,11 @@ must value message =
         succeed value
 
 
-{-| What is at a place in a list, counting from 0, or the missing value if
-the list does not reach so far.
--}
 itemAt : List (Value s) -> Int -> Value s
 itemAt values index =
     Maybe.withDefault Null (List.head (List.drop index values))
 
 
-{-| Where in a list a value first is, or the missing value if it is not
-there.
--}
 indexOf : Value s -> List (Value s) -> Value s
 indexOf value values =
     case List.filter (\( _, item ) -> same value item) (List.indexedMap Tuple.pair values) of
@@ -117,8 +105,7 @@ number value =
             broken ("a number was wanted, not " ++ Mooi.describe value)
 
 
-{-| A whole number: mooi's numbers are all floats, and one that counts
-things or says where in a list is rounded.
+{-| A whole number, rounded: mooi's numbers are all floats.
 -}
 count : Value s -> M s Int
 count value =
@@ -139,8 +126,6 @@ foldRight function start values =
     Mooi.fold (\soFar value -> call function [ value, soFar ]) start (List.reverse values)
 
 
-{-| A list of lists, flattened once: what is not a list stays as it is.
--}
 flattened : List (Value s) -> Value s
 flattened values =
     List (List.concatMap flat values)
@@ -161,16 +146,12 @@ zipWith function these those =
     zipped these those |> andThen (traverse (call function)) |> map List
 
 
-{-| Two lists, paired item by item: each pair the two arguments for a
-function of two.
--}
 zipped : Value s -> Value s -> M s (List (List (Value s)))
 zipped these those =
     map2 paired (list these) (list those)
 
 
-{-| Pairs, as far as the first list goes: where the second has run out its
-part is missing.
+{-| Pairs, as far as the first list goes: where the second has run out its part is missing.
 -}
 paired : List (Value s) -> List (Value s) -> List (List (Value s))
 paired these those =
@@ -203,8 +184,6 @@ negated test =
     fn1 (\value -> apply test value |> map (\passes -> Bool (not (truthy passes))))
 
 
-{-| The first that passes a test, asking no further.
--}
 firstWhere : Value s -> List (Value s) -> M s (Maybe (Value s))
 firstWhere test values =
     case values of
@@ -223,22 +202,17 @@ firstWhere test values =
                     )
 
 
-{-| Whether any passes a test, asking no further than the first that does.
--}
 anyWhere : Value s -> List (Value s) -> M s Bool
 anyWhere test values =
     firstWhere test values |> map (\found -> found /= Nothing)
 
 
-{-| Whether all pass a test, asking no further than the first that does not.
--}
 allWhere : Value s -> List (Value s) -> M s Bool
 allWhere test values =
     anyWhere (negated test) values |> map not
 
 
-{-| A message: each % in the text is the next value, as text, or a ? where
-the values have run out.
+{-| A message: each % in the text is the next value, or a ? where the values have run out.
 -}
 fmt : String -> List (Value s) -> String
 fmt text values =

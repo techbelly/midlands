@@ -1,32 +1,7 @@
--- A stroke, with no order. gezira's stroker walks a path twice, down one
--- side and back up the other, carrying the bezier before and the first of
--- all. Here a stroke is three things added up, and none of them needs the
--- beziers in order:
---
---   each bezier gives its two sides;
---   where one bezier arrives at the point another leaves, the two are
---   joined, on both sides;
---   an end that meets nothing is capped.
---
--- So a path that closes, one that does not, several in one stream, and the
--- pieces of a dashed line are all the same case. What says which ends
--- meet is the point itself: every bezier gives its two ends, and the ends
--- are added up point by point.
---
--- The limit: a point where more than one bezier arrives, or more than one
--- leaves (a path through one of its own corners), has no single pair to
--- join, and is left with no join at all.
---
--- The arithmetic of the sides, the joins and the caps is gezira's, line
--- for line, with `<<` where gezira has a process become two.
-
--- One end of a bezier, at (x, y): `u` is the way it faces as it arrives
--- there and `a` is 1, or `v` is the way it faces as it leaves and `d` is 1.
--- Added up at a point, they say how many arrive and leave, and facing where.
+-- One end of a bezier at (x, y): it arrives facing u (a is 1) or leaves facing v (d is 1).
 End <: (x, y : Real, u, v : Vector, a, d : Real)
 
--- A turn about P at the stroke's edge, from facing u round to facing v.
--- `cap` is 1 for the turn right round at a loose end.
+-- A turn about P at the stroke's edge, from facing u round to facing v; cap is 1 at a loose end.
 Corner <: (P : Point, u, v : Vector, cap : Real)
 
 BothWays : Bezier >> Bezier
@@ -34,7 +9,6 @@ BothWays : Bezier >> Bezier
         >> (A, B, C)
         >> (C, B, A)
 
--- A bezier moved o to its side (gezira's OffsetBezier).
 OffsetCurves (o : Real) : Bezier >> Bezier
     ∀ (A, B, C)
         u = A ⟂ B
@@ -55,9 +29,6 @@ EndsOf : Bezier >> End
         >> (C.x, C.y, B ⟂ C, (0, 0), 1, 0)
         >> (A.x, A.y, (0, 0), A ⟂ B, 0, 1)
 
--- What is to be done at a point, from the ends added up there: a join on
--- each side where one arrives and one leaves, a cap where there is only
--- the one.
 CornersAt : End >> Corner
     ∀ (x, y, u, v, a, d)
         P = (x, y) : Point
@@ -69,12 +40,7 @@ CornersAt : End >> Corner
         else if a = 0 ∧ d = 1
             >> (P, -v, v, 1)
 
--- A corner drawn (gezira's RoundJoin, MiterJoin and CapBezier). A round
--- one, a join where l < 0 or a cap where c < 0, is an arc, cut in two
--- until each part turns little enough to be one bezier. A join is
--- otherwise brought to a point if that is within l of the path, and cut
--- straight across if not; a cap is otherwise squared off, c × o beyond the
--- end.
+-- A join is round where l < 0, else a miter within l; a cap is round where c < 0, else squared off c × o.
 TurnCorners (o, l, c : Real) : Corner >> Bezier
     ∀ (P, u, v, cap)
         A = P + o × u
@@ -105,7 +71,6 @@ StrokeSides (o : Real) : Bezier >> Bezier
 StrokeCorners (o, l, c : Real) : Bezier >> Bezier
     ⇒ EndsOf → GroupBy (@y, @x) → ReduceBy (@y, @x; u ⊕ +, v ⊕ +, a ⊕ +, d ⊕ +) → CornersAt → TurnCorners (o, l, c)
 
--- The outline of a stroke w wide, to be filled by the non-zero rule: as
--- gezira's StrokeBezierPath, the same beziers in another order.
+-- The outline of a stroke w wide, to be filled by the non-zero rule; l and c as TurnCorners takes them.
 StrokePath (w, l, c : Real) : Bezier >> Bezier
     ⇒ SanitizeBezierPath → DupCat (StrokeSides (w / 2), StrokeCorners (w / 2, l, c))

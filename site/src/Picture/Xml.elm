@@ -1,13 +1,8 @@
 module Picture.Xml exposing (Node(..), attribute, elements, read, words)
 
-{-| An XML file read into its elements: as much of XML as a drawing saved
-as SVG uses. Comments, the `<?xml … ?>` line and a doctype are passed over;
-there are no namespaces and no CDATA.
--}
-
 
 type Node
-    = Element String (List ( String, String )) (List Node) -- its name, its attributes, what is inside it
+    = Element String (List ( String, String )) (List Node)
     | Text String
 
 
@@ -82,12 +77,7 @@ ownText node =
             ""
 
 
-
--- READING
-
-
-{-| The nodes from here to the tag that closes the element they are in (or
-to the end of the file), and what comes after that tag.
+{-| The nodes up to the tag that closes the element they are in, or the end, and what comes after that tag.
 -}
 nodes : String -> Result String ( List Node, String )
 nodes source =
@@ -172,8 +162,6 @@ textBefore text following =
         Text (plain text) :: following
 
 
-{-| A tag's attributes: `name="value"` or `name='value'`, one after another.
--}
 attributesIn : String -> List ( String, String )
 attributesIn written =
     case splitAt "=" written of
@@ -208,8 +196,6 @@ plain text =
         |> String.replace "&amp;" "&"
 
 
-{-| What is before the first of a mark, and what is after it.
--}
 splitAt : String -> String -> Maybe ( String, String )
 splitAt mark source =
     case String.indexes mark source of

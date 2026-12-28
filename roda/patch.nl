@@ -1,19 +1,8 @@
--- Mesh gradients: Coons patches (PDF's type 6 shading, Cairo's mesh
--- pattern). A patch is four cubic sides, T and B running left to right
--- along the top and bottom, L and R running top to bottom down the sides,
--- and a colour at each corner. A patch is drawn the way a bezier is
--- rasterized: cut in two across its longer side, each half fed back,
--- until a piece lies within one pixel or is a sixteenth of a pixel across;
--- then the pieces are added up per pixel, each weighted by its area, which
--- gives the pixel's colour and, at the patch's edge, its coverage. The cut
--- is exact: the new middle side is the Coons surface's own curve halfway,
--- the two sides it joins averaged, bent by how far the two sides it
--- crosses bow from their chords. (Pieces of a curved patch seldom fit a
--- pixel, so most are cut down to the sixteenth: it is simple, not quick.)
+-- A Coons patch: T and B run left to right, L and R top to bottom, a colour a corner; d starts at 0.
 Patch <: (T, B, L, R : Cubic, C00, C10, C01, C11 : Color, d : Real)
 Piece <: (x, y, a, ca, cr, cg, cb : Real)
 
--- The two halves of a cubic (de Casteljau at the midpoint).
+-- The first half of a cubic; ◑ is the second.
 ◐(Z : Cubic) : Cubic
     (Z.A, Z.A ~ Z.B, (Z.A ~ Z.B) ~ (Z.B ~ Z.C), ((Z.A ~ Z.B) ~ (Z.B ~ Z.C)) ~ ((Z.B ~ Z.C) ~ (Z.C ~ Z.D)))
 
@@ -32,8 +21,6 @@ SplitPatches : Patch >> Piece
             C = (C00 + C10 + C01 + C11) / 4
             >> (P.x, P.y, a, C.a × a, C.r × a, C.g × a, C.b × a)
         else
-            -- across T and B when the piece is wider than tall and they run
-            -- that way, else across L and R
             uInX = | T.D.x - T.A.x | ≥ | T.D.y - T.A.y |
             if { uInX if s.x ≥ s.y, ¬ uInX }
                 p = (◐ T).D - (T.A ~ T.D)
@@ -48,8 +35,6 @@ SplitPatches : Patch >> Piece
                 << (N, B, ◑ L, ◑ R, C00 ~ C01, C10 ~ C11, C01, C11, d + 1)
                 << (T, N, ◐ L, ◐ R, C00, C10, C00 ~ C01, C10 ~ C11, d + 1)
 
--- A pixel's pieces, added up: the mean colour, premultiplied, and the area
--- covered.
 PiecePixels : Piece >> PaintedPixel
     ∀ (x, y, a, ca, cr, cg, cb)
         if a > 0

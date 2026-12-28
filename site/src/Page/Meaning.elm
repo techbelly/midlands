@@ -1,14 +1,5 @@
 module Page.Meaning exposing (main)
 
-{-| A sum, and four readings of it.
-
-The equations (mooi/examples/notation/arithmetic.mooi) are on the page as text, and
-can be changed there. The sum typed beside them is made a tree, and the
-tree is read each of the four ways the equations offer: `value`, `program`,
-`slope` and `simpler`.
-
--}
-
 import Browser
 import Dict
 import Figure.Number exposing (decimal)
@@ -17,10 +8,6 @@ import Html.Attributes as HA
 import Html.Events as HE
 import Mooi exposing (Value(..))
 import Mooi.Prelude
-
-
-
--- ENTRY POINT
 
 
 main : Program Flags Model Msg
@@ -39,10 +26,6 @@ init flags =
     , sum = "x * x + 3 * x + 1 * 0"
     , x = 5
     }
-
-
-
--- TYPES
 
 
 {-| The equations, as text: the page fetched them.
@@ -65,8 +48,6 @@ type Msg
     | XChanged String
 
 
-{-| A sum or product of numbers and x.
--}
 type Tree
     = Number Float
     | X
@@ -74,18 +55,12 @@ type Tree
     | Mul Tree Tree
 
 
-{-| What the four readings came to, each as the page will show it.
--}
 type alias Readings =
     { value : String
     , program : String
     , slope : String
     , simpler : String
     }
-
-
-
--- LOGIC
 
 
 update : Msg -> Model -> Model
@@ -101,18 +76,12 @@ update msg model =
             { model | x = Maybe.withDefault model.x (String.toFloat text) }
 
 
-{-| The sum read four ways by the equations as they now stand, or what is
-wrong with the sum or with them.
--}
 readings : Model -> Result String Readings
 readings model =
     Result.map2 Tuple.pair (parse model.sum) (Mooi.load model.equations Mooi.Prelude.prelude)
         |> Result.andThen (\( tree, equations ) -> readEachWay equations (encode tree) model.x)
 
 
-{-| A tree read each way the equations offer. What `simpler` makes of it is
-a tree too, and is shown as `program` reads that.
--}
 readEachWay : Mooi.Program () -> Value () -> Float -> Result String Readings
 readEachWay equations tree x =
     let
@@ -170,14 +139,8 @@ trimZeros text =
         text
 
 
-
--- A SUM AS TEXT, READ
---
---   sum     = product ("+" product)*
---   product = atom ("*" atom)*
---   atom    = number | "x" | "(" sum ")"
-
-
+{-| A sum is products joined by `+`, a product atoms joined by `*`, an atom a number, `x` or a bracketed sum.
+-}
 parse : String -> Result String Tree
 parse text =
     case sum (String.toList (String.filter (\c -> c /= ' ') text)) of
@@ -205,8 +168,7 @@ product chars =
     atom chars |> Result.andThen (more '*' Mul atom)
 
 
-{-| As many more operands as there are signs for, joined to what came
-before.
+{-| As many more operands as there are signs for, joined to what came before.
 -}
 more : Char -> (Tree -> Tree -> Tree) -> Parser -> ( Tree, List Char ) -> Result String ( Tree, List Char )
 more sign join operand ( left, chars ) =
@@ -267,10 +229,6 @@ takeWhile keep items =
             []
 
 
-
--- VIEW
-
-
 view : Model -> Html Msg
 view model =
     Html.div [ HA.class "beside sum-first" ]
@@ -313,10 +271,6 @@ reading with what answer =
         [ Html.span [] [ Html.text "read with ", Html.b [] [ Html.text with ], Html.text (": " ++ what) ]
         , Html.output [] [ Html.text answer ]
         ]
-
-
-
--- ENCODE
 
 
 {-| A tree as the equations take it: each node a record with its kind.

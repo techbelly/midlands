@@ -1,11 +1,3 @@
-// Readback: run a plan over the whole grid in one submission and read its
-// sink back — one fence, for tests and benchmarks that compare the GPU with
-// the CPU. One host per sink: createCoverageReadback for the coverage sink, run
-// again and again; readAppended for an appended sink, once. Order-independence
-// (atomic accumulation instead of a sorted stream) is licensed by the
-// source's GroupBy/ReduceBy declarations; float rounding differs (16.16
-// atomics + f32), so comparisons use tolerances.
-
 import { createExecutor, type Executor } from './execute.js';
 import { META_BYTES, metaWords, wholeGrid, type Plan } from './plan.js';
 
@@ -13,10 +5,7 @@ const STORAGE = GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_SRC | GPUBufferUsag
 const UNIFORM = GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST;
 const READ = GPUBufferUsage.MAP_READ | GPUBufferUsage.COPY_DST;
 
-// One run over the whole grid, n tokens in: the grids and the `clears`
-// cleared first (the sinks ACCUMULATE, so stale runs would ghost through),
-// then the sinks copied out in order with the overflow word after them,
-// mapped and returned as bytes. The one fence.
+// One run over the whole grid: gives the sinks' bytes in order, with the overflow word after them.
 async function runWhole(device: GPUDevice, x: Executor, groups: GPUBindGroup[], n: number, clears: GPUBuffer[], sinks: { buf: GPUBuffer; bytes: number }[], readBuf: GPUBuffer): Promise<ArrayBuffer> {
   const { plan } = x;
   const enc = device.createCommandEncoder();
@@ -35,17 +24,15 @@ async function runWhole(device: GPUDevice, x: Executor, groups: GPUBindGroup[], 
   return bytes;
 }
 
+// render takes n × plan.inputWidth floats and gives coverage of the plan's extent, major × minor.
 export interface CoverageReadback {
   readonly plan: Plan;
-  /** Rasterize a batch of tokens (n × plan.inputWidth floats) to a coverage
-   *  buffer of the plan's extents (major × minor). One submission, one fence. */
   render(tokens: Float32Array<ArrayBuffer>, n: number): Promise<Float32Array>;
-  /** True if any thread overflowed its worklist last render. */
   overflowed(): boolean;
   dispose(): void;
 }
 
-// `params`: the pipeline's parameters, flat, when it has any.
+// params: the pipeline's parameters, flat, when it has any.
 export function createCoverageReadback(device: GPUDevice, plan: Plan, params: number[] = []): CoverageReadback {
   const x = createExecutor(device, plan);
   const covBytes = plan.cells * 4;
@@ -86,9 +73,7 @@ export function createCoverageReadback(device: GPUDevice, plan: Plan, params: nu
   };
 }
 
-// Run a plan whose sink appends tokens, over the whole grid, and read them
-// back. Threads finish in any order, so the tokens come back as a multiset.
-// `cap`: the most tokens the sink may append.
+// The tokens a plan's sink appends, in no particular order; cap is the most it may append.
 export async function readAppended(device: GPUDevice, plan: Plan, tokens: number[][], width: number, cap: number): Promise<number[][]> {
   const x = createExecutor(device, plan);
   const outBytes = cap * width * 4;

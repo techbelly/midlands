@@ -1,39 +1,19 @@
 module Umgeni.ByKey exposing (ByKey, Taken(..), taken)
 
 {-| Work a pipeline does group by group, which needs no sort.
-
-A `GroupBy` brings the tokens of each key together, and the way to do that
-to a whole stream is to sort it. But where what follows works on each
-group by itself, and ends by making each group one token, the groups need
-never lie side by side. Each key can have a place of its own, and every
-token be taken to its key's place as it comes. That is so of
-
-    GroupBy (keys) → kernels → ReduceBy (keys; …)
-
-when each kernel between the two keeps nothing from token to token, or
-keeps only a running sum it has declared to be by those keys (`with … by`),
-and hands the keys on as they came. Kernels just before the `GroupBy` that
-keep nothing and hand the keys on are part of the stretch too.
-
-The tokens of one key still meet in the order they arrived, and the groups
-are given in the order of their keys, so every number comes out as the sort
-would have left it. Only the sort is gone, and with it the need to hold
-each token until the stream has ended.
-
-A back end that can keep a table by key writes such a stretch as one piece
-(Umgeni.Js does). One that cannot takes the runs as they are.
-
 -}
 
 import Umgeni.Ir as Ir exposing (Access(..), FusedStage, Kernel, Run(..), ScalarExpr(..), Stage(..), Statement(..))
 import Umgeni.Lists exposing (when)
 
 
+{-| A GroupBy's keys, the kernels between, and the width and fields of the ReduceBy that ends them.
+-}
 type alias ByKey =
-    { keys : List Int -- where the key's fields are in the tokens that come, major first
-    , stages : List FusedStage -- the kernels between, perhaps none
-    , width : Int -- how wide the tokens the ReduceBy takes are
-    , fields : List ( Int, ScalarExpr ) -- each slot the ReduceBy reduces, and the operator
+    { keys : List Int
+    , stages : List FusedStage
+    , width : Int
+    , fields : List ( Int, ScalarExpr )
     }
 
 
@@ -74,9 +54,7 @@ taken runs =
             []
 
 
-{-| The stretch that starts at a `GroupBy` by these keys, given what comes
-after the `GroupBy`, and the runs after the stretch: if the key that
-reaches the `ReduceBy` is the one it reduces by.
+{-| The stretch a `GroupBy` by these keys starts, given the runs after it, and the runs left over.
 -}
 stretchFrom : List Int -> List Run -> Maybe ( ByKey, List Run )
 stretchFrom keys after =
@@ -99,15 +77,7 @@ stretchFrom keys after =
             Nothing
 
 
-{-| The kernels just before the `GroupBy` that may be part of the stretch
-too, taken into it, and those that are left where they were.
-
-A kernel that keeps nothing, and gives each token it makes the key of the
-token it was made from, does the same to a stream before it is sorted as
-after: sorting keeps the order of tokens of one key. So the `GroupBy` could
-as well stand before such a kernel, by the fields the key came from, and
-the kernel's tokens go to their cells without ever being a stream.
-
+{-| The kernels before the `GroupBy` left where they were, and the stretch with the rest in it.
 -}
 broughtIn : List FusedStage -> ByKey -> ( List FusedStage, ByKey )
 broughtIn before stretch =
@@ -124,9 +94,6 @@ broughtIn before stretch =
             ( [], stretch )
 
 
-{-| Where the key's fields were in the token a kernel was given, if it
-keeps nothing and every token it makes has them from there.
--}
 keysBefore : Kernel -> List Int -> Maybe (List Int)
 keysBefore kernel keys =
     let
@@ -168,9 +135,6 @@ keysBefore kernel keys =
         Nothing
 
 
-{-| Where the key's fields are after the kernels, if every kernel works key
-by key and hands them on.
--}
 keysAfter : List FusedStage -> List Int -> Maybe (List Int)
 keysAfter stages keys =
     List.foldl (\stage reached -> Maybe.andThen (handedOn stage.kernel) reached) (Just keys) stages
@@ -185,10 +149,6 @@ handedOn kernel keys =
         Nothing
 
 
-{-| A kernel that does the same for a token whatever tokens of other keys
-came before it: it has nothing to do before the first token or after the
-last, it does not feed itself, and it keeps nothing, or only by the key.
--}
 worksByKey : Kernel -> List Int -> Bool
 worksByKey kernel keys =
     let
@@ -212,11 +172,6 @@ worksByKey kernel keys =
         && keepsOnlyBy keys kernel
 
 
-{-| Whether all a kernel keeps is a running sum by these keys. sugar.mooi
-writes such a sum as state: the sum, the last token's key field by field,
-and whether a token has come. A kernel with more state than that keeps
-something of its own as well, which is not by the key.
--}
 keepsOnlyBy : List Int -> Kernel -> Bool
 keepsOnlyBy keys kernel =
     case ( kernel.stateInit, kernel.access ) of

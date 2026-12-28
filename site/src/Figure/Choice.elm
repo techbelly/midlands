@@ -1,9 +1,5 @@
 module Figure.Choice exposing (button)
 
-{-| One of the things a figure can show, to be chosen: a button that stays
-pressed while its own is the one shown.
--}
-
 import Html exposing (Html)
 import Html.Attributes as HA
 import Html.Events as HE

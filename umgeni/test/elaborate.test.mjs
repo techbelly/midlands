@@ -1,7 +1,3 @@
-// Elaboration: what is beyond the compiler, or wrong, is refused process by
-// process and by name, with the reason, and the rest compiles. (That what
-// does compile is right is for the other tests: the generated code of
-// every library is held to a recording, and to the interpreter.)
 import { describe, expect, it } from 'vitest';
 import { ask, hasElm } from '../umgeni.mjs';
 import { gezira, mooi } from './sources.mjs';

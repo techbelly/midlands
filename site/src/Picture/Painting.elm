@@ -1,11 +1,5 @@
 module Picture.Painting exposing (Ends(..), Extent, Font, Glyph, Painting, Stage(..), Token, Tokens(..), encode, gives, mixing, noFont, noun, paintings, reads, stages, written)
 
-{-| How each shape of a picture is painted: the stream it starts as, and
-the stages that stream goes through to come out as pixels with their
-colours. Every stage is a Nile process, gezira's or roda's or one of the
-few this page adds, and is run by name.
--}
-
 import Json.Encode as E
 import Picture.Path as Path
 import Picture.Scene exposing (Cap(..), Color, Join(..), Outline(..), Paint(..), Shape, Stroke, Words)
@@ -25,11 +19,7 @@ type alias Token =
     List Float
 
 
-{-| One painting of a shape: its inside, the line along its edge, or its
-letters. The stream starts in parts, each of which goes through the `each`
-stages by itself, and then they go through the `together` stages as one.
-(Only a line has stages of its own for each part: gezira's stroker caps a
-line where its stream ends, so each stretch of the line is a stream.)
+{-| One painting of a shape: each part goes through `each` by itself, then all through `together` as one.
 -}
 type alias Painting =
     { what : String
@@ -57,11 +47,10 @@ type Stage
     | DecomposeBeziers
     | SpansInRows
     | PaintSpans Color
-    | ApplyTexture String -- the texture this page wrote for the gradient of this name
+    | ApplyTexture String
 
 
-{-| Whether a path's stretches are closed before they become cubics: they
-are for a shape's inside, and are left as drawn for a line.
+{-| Whether a path's stretches are closed before they become cubics (an inside) or left as drawn (a line).
 -}
 type Ends
     = Closed
@@ -79,8 +68,7 @@ type Tokens
     | Pixels
 
 
-{-| A font's letters for a line of text: how far down the baseline is from
-the top of the line, in ems, and each letter's outline.
+{-| A line of text's letters: the baseline's distance below the top of the line, in ems, and each outline.
 -}
 type alias Font =
     { ascent : Float
@@ -88,8 +76,7 @@ type alias Font =
     }
 
 
-{-| A letter's outline as a font gives it: quadratic Béziers in ems, down
-from the top of the line, and how far the pen moves on.
+{-| A letter's outline: quadratic Béziers in ems, down from the line's top, and how far the pen moves on.
 -}
 type alias Glyph =
     { advance : Float
@@ -102,10 +89,6 @@ type alias Glyph =
 noFont : Font
 noFont =
     { ascent = 0, glyphs = [] }
-
-
-
--- A SHAPE'S PAINTINGS
 
 
 {-| A shape's inside is painted first and its edge over it.
@@ -133,9 +116,7 @@ inside commands paint =
     }
 
 
-{-| The outline of a line is a shape, filled like any other. gezira's
-stroker takes a join as a mitre's limit, or less than 0 for round, and a
-cap as how far past the end to go in half widths, or less than 0 for round.
+{-| The stroker takes a join as a mitre's limit and a cap in half widths past the end; under 0 is round.
 -}
 edge : Extent -> List Path.Command -> Stroke -> Painting
 edge extent commands stroke =
@@ -172,17 +153,12 @@ edge extent commands stroke =
     }
 
 
-{-| Text is its letters' outlines, each put at its place on the line. A
-font's outlines are quadratic Béziers, which are what gezira draws, so
-there is nothing to flatten.
--}
 letters : Font -> Words -> Paint -> Painting
 letters font words paint =
     let
         placed glyph ( pen, sofar ) =
             ( pen + glyph.advance, sofar ++ List.map (at pen) glyph.beziers )
 
-        -- a Bézier's numbers are x and y by turns
         at pen bezier =
             List.indexedMap
                 (\place em ->
@@ -202,9 +178,7 @@ letters font words paint =
     }
 
 
-{-| Béziers to pixels: clipped to the picture, cut into edge samples by
-pixel, sorted into rows and added up along each row, and each pixel
-coloured. The middle two are gezira's Rasterize, in two steps.
+{-| The stages from Béziers to pixels: clipped, cut into edge samples, added up into spans, and coloured.
 -}
 filled : Paint -> List Stage
 filled paint =
@@ -220,12 +194,7 @@ filled paint =
     ]
 
 
-
--- A STAGE, EACH WAY IT IS WANTED
-
-
-{-| A stage as Nile would write it in a pipeline. V is the view: the map
-from the drawing's units to pixels.
+{-| A stage as Nile would write it in a pipeline; V is the view, from the drawing's units to pixels.
 -}
 written : Stage -> String
 written stage =
@@ -322,8 +291,7 @@ noun tokens =
             "pixels"
 
 
-{-| The Nile definitions a reader would want beside a stage, by name: its
-own, and where that is only other processes joined, theirs.
+{-| The Nile definitions a reader would want beside a stage, by name.
 -}
 reads : Stage -> List String
 reads stage =
@@ -359,18 +327,14 @@ reads stage =
             [ Texture.named name, "ApplyTexture", "ExpandSpans" ]
 
 
-{-| What a shape's paintings come to, as the host is asked to run it: the
-pixels of all of them, one painting after another, each taken as its colour
-at the strength it covers its pixel with, and the later laid over the
-earlier (roda/over.nl).
+{-| The stages the host is asked to mix a shape's paintings' pixels with, the later laid over the earlier.
 -}
 mixing : E.Value
 mixing =
     E.list (\process -> ask process []) [ "MixPainted" ]
 
 
-{-| A process the host is asked to run: its name, and its parameters by
-theirs.
+{-| A process the host is asked to run: its name, and its parameters by theirs.
 -}
 ask : String -> List ( String, E.Value ) -> E.Value
 ask process params =

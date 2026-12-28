@@ -1,26 +1,5 @@
 module Page.Picture exposing (main)
 
-{-| A whole picture, drawn by gezira.
-
-The picture is an SVG file. This figure reads it into shapes
-(Picture.Scene), writes a texture in Nile for each of its gradients
-(Picture.Texture), compiles that with gezira and roda, and then has the
-shapes painted one by one, back to front. Each shape is a stream of path
-commands, or of a font's outlines, taken through Nile processes by name
-until it is pixels (Picture.Painting).
-
-Elm cannot run the code it generates, read a font or fill a canvas, so the
-figure's host does those (site/host.js, asked through Picture.Host). The
-host keeps each shape's pixels as a layer and says how many tokens there
-were between the stages. The layers lie one on another to make the
-picture, and can be pulled apart.
-
-The browser draws the same file. Its drawing of each shape lies over that
-shape's layer, unseen, to say which shape the pointer is on, and can be
-shown beside gezira's.
-
--}
-
 import Browser
 import Dict
 import Figure.Host exposing (fromHost, toHost)
@@ -45,18 +24,13 @@ import Umgeni.Compile as Compile
 import Umgeni.Elaborate
 
 
-
--- ENTRY POINT
-
-
-{-| The Nile to compile, the equations that say what Nile means, and the
-picture: an SVG file's text.
+{-| texts holds the picture, an SVG file's text; pixels is the figure's width in the screen's pixels.
 -}
 type alias Flags =
     { nile : List String
     , mooi : Umgeni.Elaborate.Sources
     , texts : List String
-    , pixels : Float -- how many of the screen's pixels wide the figure is
+    , pixels : Float
     }
 
 
@@ -70,9 +44,6 @@ main =
         }
 
 
-{-| The file is read at once. Compiling takes a moment, so the page is
-shown first.
--}
 init : Flags -> ( Model, Cmd Msg )
 init flags =
     ( { flags = flags
@@ -91,41 +62,38 @@ init flags =
     )
 
 
-
--- TYPES
-
-
 type alias Model =
     { flags : Flags
     , picture : Result String Scene
     , compiled : Maybe (Result String Compiled)
-    , layers : List Layer -- one for each shape, back to front
-    , whole : Maybe Host.Whole -- the whole picture, once the host has mixed it from the layers' pixels
-    , round : Int -- how many times the picture has been painted again
-    , chosen : Maybe Int -- the layer pointed at or clicked
-    , held : Bool -- whether the chosen layer stays chosen as the pointer moves on
+    , layers : List Layer
+    , whole : Maybe Host.Whole
+    , round : Int
+    , chosen : Maybe Int
+    , held : Bool
     , looking : Maybe Looking
-    , apart : Float -- how far the layers are pulled apart, from 0 to 1
-    , gezira : Float -- how much of the picture's width is gezira's drawing, from the left: the rest is the browser's
+    , apart : Float
+    , gezira : Float
     }
 
 
+{-| source is the JavaScript the compiler wrote; textures is the Nile this figure wrote for the gradients.
+-}
 type alias Compiled =
-    { source : String -- the JavaScript the compiler wrote
-    , textures : String -- the Nile this figure wrote for the gradients
+    { source : String
+    , textures : String
     , extent : Extent
     }
 
 
 type alias Layer =
     { shape : Shape
-    , font : Maybe Font -- for text: its letters' outlines, once the host has read them
+    , font : Maybe Font
     , painted : Maybe (Result String Painted)
     }
 
 
-{-| A stream of the chosen layer being looked at, and its tokens once the
-host has sent them.
+{-| A stream of the chosen layer being looked at, and its tokens once the host has sent them.
 -}
 type alias Looking =
     { place : Place
@@ -145,29 +113,20 @@ type Msg
     | Ignored
 
 
-
--- LOGIC
-
-
-{-| The picture is painted at as many pixels as the screen shows it at, up
-to one and a half to each of the drawing's units: every pixel painted is a
-token, and a large picture is millions of them.
+{-| Pixels painted to each of the drawing's units: what the screen shows, kept between 0.25 and 1.5.
 -}
 pixelsPerUnit : Flags -> Scene -> Float
 pixelsPerUnit flags scene =
     clamp 0.25 1.5 (flags.pixels / scene.width)
 
 
-{-| The font the host reads letters' outlines from. The stylesheet gives
-the browser the same file for the same text.
+{-| The font the host reads letters' outlines from; the stylesheet gives the browser the same file.
 -}
 fontFile : String
 fontFile =
     "fonts/picture-serif.ttf"
 
 
-{-| No more of a stream's tokens than this are drawn.
--}
 mostTokensDrawn : Int
 mostTokensDrawn =
     40000
@@ -254,8 +213,7 @@ update msg model =
             ( model, Cmd.none )
 
 
-{-| The whole picture, if the host has just said what it came to; else as
-it was.
+{-| The whole picture, if the host has just said what it came to; else as it was.
 -}
 wholeSaid : Result String Painted -> Maybe Host.Whole -> Maybe Host.Whole
 wholeSaid painted before =
@@ -276,8 +234,6 @@ withTokens place tokens looking =
         looking
 
 
-{-| gezira and roda, with a texture for each of the picture's gradients.
--}
 compile : Flags -> Scene -> Result String Compiled
 compile flags scene =
     let
@@ -297,10 +253,7 @@ compile flags scene =
             )
 
 
-{-| The whole picture asked for. The host mixes it from the layers'
-pixels as it paints them, and for that wants the layer in front first. So
-text is asked for its letters before anything is painted, and the layers
-are asked for when the last of the letters have come.
+{-| The whole picture asked for: text's letters first, then the layers once the last letters have come.
 -}
 askForAll : Model -> ( Model, Cmd Msg )
 askForAll model =
@@ -324,9 +277,6 @@ fontWanted index layer =
             Nothing
 
 
-{-| Whether a layer is text whose letters have not come, and have not
-failed to.
--}
 waitsForFont : Layer -> Bool
 waitsForFont layer =
     case layer.shape.outline of
@@ -346,8 +296,7 @@ askForLayersOnceFontsAreRead model =
         ( model, askForLayers model )
 
 
-{-| Every layer that can be painted asked for, front first: the one at the
-back is the last, and says so.
+{-| Every layer that can be painted asked for, front first: the one at the back is the last, and says so.
 -}
 askForLayers : Model -> Cmd Msg
 askForLayers model =
@@ -360,7 +309,6 @@ askForLayers model =
         atTheBack =
             List.head toPaint
     in
-    -- Elm sends a batch to a port last first, which is front first here.
     Cmd.batch (List.map (\index -> askFor model { atTheBack = Just index == atTheBack } index) toPaint)
 
 
@@ -379,8 +327,7 @@ paintingsOf compiled layer =
     Painting.paintings compiled.extent (Maybe.withDefault Painting.noFont layer.font) layer.shape
 
 
-{-| The stream at a place in the chosen layer, asked for: unless it is the
-last, which is the layer's pixels and is on the picture already.
+{-| Asks for the stream at a place in the chosen layer, unless it is the last: that is the layer's pixels.
 -}
 askForStream : Model -> Place -> Cmd Msg
 askForStream model place =
@@ -406,16 +353,12 @@ chosenLayer model =
     model.chosen |> Maybe.andThen (\index -> nth index model.layers)
 
 
-{-| The stage whose stream is being looked at.
--}
 stageLookedAt : Compiled -> Layer -> Looking -> Maybe Stage
 stageLookedAt compiled layer looking =
     nth looking.place.painting (paintingsOf compiled layer)
         |> Maybe.andThen (\painting -> nth (looking.place.after - 1) (Painting.stages painting))
 
 
-{-| The item so many along a list, counting from 0.
--}
 nth : Int -> List a -> Maybe a
 nth index items =
     List.head (List.drop index items)
@@ -432,10 +375,6 @@ changeAt index change items =
                 item
         )
         items
-
-
-
--- VIEW
 
 
 view : Model -> Html Msg
@@ -460,19 +399,14 @@ view model =
                 ]
 
 
-{-| How the pile of sheets is seen when it is pulled all the way apart:
-tipped back and turned, in degrees; smaller, so that it stays in the
-figure; and as tall, from the lowest sheet to the highest, as so many
-hundredths of the figure's width. The frame is given room above and below
-for it, as shares of its width. All found by eye.
+{-| The sheets pulled all the way apart: degrees, shares of the figure's width, height in hundredths of it.
 -}
 pile : { tippedBack : Float, turned : Float, smallerBy : Float, height : Float, roomAbove : Float, roomBelow : Float }
 pile =
     { tippedBack = 42, turned = -21, smallerBy = 0.3, height = 43, roomAbove = 0.03, roomBelow = 0.09 }
 
 
-{-| The picture's place on the page: as wide as the figure, and as tall as
-the drawing's shape makes that.
+{-| The picture's place on the page: as wide as the figure, and as tall as the drawing's shape makes that.
 -}
 frame : Scene -> Float -> List (Html Msg) -> List (Html Msg) -> List ( String, Html Msg ) -> Html Msg
 frame scene apart under over sheets =
@@ -499,17 +433,14 @@ frame scene apart under over sheets =
         )
 
 
-{-| Whether what is seen is the whole picture as the host mixed it: when
-it has, and the picture lies flat with no layer picked out of it. Pulled
-apart, or with a layer being looked at, it is the layers one by one.
+{-| Whether what is seen is the whole picture as the host mixed it, and not the layers one by one.
 -}
 seenWhole : Model -> Bool
 seenWhole model =
     model.whole /= Nothing && model.apart == 0 && model.looking == Nothing
 
 
-{-| The whole picture under the sheets, as far across as gezira's drawing
-is shown.
+{-| The whole picture under the sheets, as far across as gezira's drawing is shown.
 -}
 mixedWhole : Model -> Extent -> List (Html Msg)
 mixedWhole model extent =
@@ -525,7 +456,6 @@ mixedWhole model extent =
 
 
 {-| The pixels the host keeps under a key, in their box on the picture.
-The host fills the canvas.
 -}
 pixelsIn : Extent -> String -> Host.Box -> Html Msg
 pixelsIn extent key box =
@@ -539,8 +469,7 @@ pixelsIn extent key box =
         []
 
 
-{-| Where gezira's drawing stops and the browser's starts, while both are
-shown and the picture lies flat.
+{-| Where gezira's drawing stops and the browser's starts, while both are shown and the picture lies flat.
 -}
 join : Model -> List (Html Msg)
 join model =
@@ -553,8 +482,7 @@ join model =
         []
 
 
-{-| The file's gradients, where the browser's drawing of each shape can
-find them.
+{-| The file's gradients, where the browser's drawing of each shape can find them.
 -}
 definitions : Scene -> Html Msg
 definitions scene =
@@ -562,12 +490,9 @@ definitions scene =
         [ Svg.defs [] (List.map (Browser.drawing []) scene.definitions) ]
 
 
-{-| One layer, on a sheet the size of the picture.
--}
 sheet : Model -> Scene -> Compiled -> Int -> Layer -> ( String, Html Msg )
 sheet model scene compiled index layer =
     let
-        -- in hundredths of the figure's width: the middle sheet stays where it is
         lift =
             model.apart * pile.height * (toFloat index / toFloat (max 1 (List.length model.layers - 1)) - 0.5)
 
@@ -590,9 +515,6 @@ sheet model scene compiled index layer =
     )
 
 
-{-| A layer's pixels in their box on the sheet, as far across as gezira's
-drawing is shown. They are kept but not seen while the whole picture is.
--}
 gezirasPixels : Model -> Extent -> Int -> Layer -> Html Msg
 gezirasPixels model extent index layer =
     Html.div
@@ -615,8 +537,6 @@ gezirasPixels model extent index layer =
         )
 
 
-{-| The browser's drawing of the layer's shape, where that is being shown.
--}
 browsersDrawing : Model -> Scene -> Layer -> Maybe (Html Msg)
 browsersDrawing model scene layer =
     if model.gezira < 1 then
@@ -629,8 +549,7 @@ browsersDrawing model scene layer =
         Nothing
 
 
-{-| The browser's drawing again, unseen: it is the browser that knows
-which shape the pointer is over.
+{-| The browser's drawing again, unseen: it is the browser that knows which shape the pointer is over.
 -}
 feelingThePointer : Scene -> Int -> Layer -> Html Msg
 feelingThePointer scene index layer =
@@ -638,12 +557,9 @@ feelingThePointer scene index layer =
         [ Browser.drawing [ HE.onMouseEnter (Pointed index), HE.onClick (Clicked index) ] (Browser.easierToPointAt layer.shape.written) ]
 
 
-{-| The stream being looked at, drawn over the chosen layer.
--}
 streamOver : Model -> Compiled -> Int -> Layer -> Maybe (Html Msg)
 streamOver model compiled index layer =
     let
-        -- a stream is in the drawing's units until it has been through the view
         perUnit stage =
             case stage of
                 ShapeCubics _ ->
@@ -674,12 +590,6 @@ percent share =
     String.fromFloat (100 * share) ++ "%"
 
 
-
--- WHAT IS SAID UNDER THE PICTURE
-
-
-{-| How much was painted, and how long it took: or what went wrong.
--}
 summary : Model -> Compiled -> String
 summary model compiled =
     let
@@ -689,7 +599,6 @@ summary model compiled =
         pixelsPainted =
             List.sum (List.map (\layer -> List.sum (List.filterMap last layer.counts)) done)
 
-        -- gezira's and roda's, and the textures this figure wrote for the gradients
         linesOfNile =
             List.sum (List.map (\source -> List.length (String.lines source)) (model.flags.nile ++ [ compiled.textures ]))
     in
@@ -714,8 +623,6 @@ summary model compiled =
                     ]
 
 
-{-| What went wrong with a layer, if something did.
--}
 failed : Layer -> Maybe String
 failed layer =
     case layer.painted of
@@ -755,9 +662,7 @@ controls model =
         ]
 
 
-{-| The chosen layer: what it is, and for each painting of it the steps
-its stream takes from the file to pixels. Under those, the Nile of the
-step being looked at, or of the gradient the layer is painted with.
+{-| The chosen layer's name, each painting's steps, and the Nile of the step looked at or of its gradient.
 -}
 underThePicture : Model -> Scene -> Compiled -> Html Msg
 underThePicture model scene compiled =
@@ -789,8 +694,6 @@ underThePicture model scene compiled =
                 )
 
 
-{-| Whether the chosen layer is being kept, and how to change that.
--}
 howHeld : Model -> String
 howHeld model =
     if model.held then
@@ -812,9 +715,7 @@ complaint looking =
             []
 
 
-{-| One painting's steps: what the stream starts as, and each stage with
-how many tokens came out of it. A step can be chosen, to see its tokens on
-the picture and its Nile below.
+{-| One painting's steps: what the stream starts as, and each stage with how many tokens came out of it.
 -}
 steps : Maybe Looking -> Int -> Painting -> List Int -> Html Msg
 steps looking index painting counts =
@@ -854,8 +755,7 @@ pressed is =
         )
 
 
-{-| How many tokens, as a bar: ten times as many is as much more bar, and
-ten million would fill it.
+{-| How many tokens, as a bar: ten times as many is as much more bar, and ten million would fill it.
 -}
 bar : Maybe Int -> Html msg
 bar count =
@@ -866,8 +766,7 @@ bar count =
         []
 
 
-{-| What a stage is, in Nile: its definition as gezira, roda or this
-figure wrote it.
+{-| What a stage is, in Nile: its definition as gezira, roda or this figure wrote it.
 -}
 inNile : Model -> Compiled -> Stage -> Html Msg
 inNile model compiled stage =

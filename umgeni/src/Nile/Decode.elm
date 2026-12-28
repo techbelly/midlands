@@ -1,9 +1,5 @@
 module Nile.Decode exposing (type_)
 
-{-| A type of the syntax tree read back from plain data: the equations hand
-the host the tree's types as they found them.
--}
-
 import Mooi exposing (Value(..))
 import Mooi.Data as Data exposing (field)
 import Nile.Ast as A

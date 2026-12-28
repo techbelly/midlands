@@ -1,18 +1,12 @@
 module Picture.Browser exposing (drawing, easierToPointAt)
 
-{-| A shape handed to the browser to draw, just as the file writes it. The
-figure uses the browser's drawing twice: shown, beside gezira's, and
-unseen, to learn which shape the pointer is over.
--}
-
 import Html
 import Html.Attributes as HA
 import Picture.Xml as Xml
 import Svg exposing (Svg)
 
 
-{-| An element of the file as SVG for the browser, with whatever else is
-wanted on it.
+{-| An element of the file as SVG for the browser, with whatever else is wanted on it.
 -}
 drawing : List (Html.Attribute msg) -> Xml.Node -> Svg msg
 drawing also node =
@@ -26,8 +20,7 @@ drawing also node =
             Svg.text text
 
 
-{-| A thin line is hard to point at. For feeling the pointer, a shape's
-line is no thinner than nine of the drawing's units.
+{-| A shape with its line no thinner than nine of the drawing's units.
 -}
 easierToPointAt : Xml.Node -> Xml.Node
 easierToPointAt node =

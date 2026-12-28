@@ -12,24 +12,15 @@ module Umgeni.Substitute.Lowering exposing
     , traverse
     )
 
-{-| Something made while a family is lowered (Umgeni.Substitute).
-
-Two things go along with whatever is being made. It may fail, since a
-family can ask for what cannot be compiled. And each time one process
-becomes another, the code written in place needs names of its own, so the
-becomings are numbered, each taking the next number.
-
--}
-
 import Mooi exposing (Error)
 
 
+{-| Something made while a family is lowered: it may fail, and each becoming takes the next number.
+-}
 type Lowering a
     = Lowering (Int -> Result Error ( a, Int ))
 
 
-{-| What was made, the numbering begun at 0.
--}
 run : Lowering a -> Result Error a
 run (Lowering from) =
     Result.map Tuple.first (from 0)
@@ -50,8 +41,6 @@ fromResult result =
     Lowering (\number -> Result.map (\made -> ( made, number )) result)
 
 
-{-| A number no earlier becoming has had.
--}
 nextNumber : Lowering Int
 nextNumber =
     Lowering (\number -> Ok ( number, number + 1 ))
@@ -78,8 +67,6 @@ andThen next (Lowering from) =
         )
 
 
-{-| One, and then another, numbered in that order.
--}
 map2 : (a -> b -> c) -> Lowering a -> Lowering b -> Lowering c
 map2 function first second =
     first |> andThen (\made -> map (function made) second)
@@ -90,8 +77,6 @@ map3 function first second third =
     map2 function first second |> andThen (\withThird -> map withThird third)
 
 
-{-| Each in turn, first to last.
--}
 traverse : (a -> Lowering b) -> List a -> Lowering (List b)
 traverse lower list =
     List.foldr (\item rest -> map2 (::) (lower item) rest) (succeed []) list

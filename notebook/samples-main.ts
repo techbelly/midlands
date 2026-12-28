@@ -1,10 +1,3 @@
-// The Cairo samples, drawn by Nile: each of Cairo's nineteen samples beside
-// the same picture made by compiled Nile, with the Nile that does it. On the
-// CPU, the Nile compiled to JavaScript draws every card; on the GPU, the
-// cards the presenter can draw (fills and strokes, under either rule) are
-// rasterized by RasterizePixels lowered from its IR, and the rest say why
-// they are drawn on the CPU.
-
 import { nile, sources, RasterizePixelsPlan, RasterizePixelsEvenOddPlan } from './nl/samples.nl-lib';
 import { parseTrueType } from './src/text/ttf.js';
 import { CpuOnly, CpuTarget, GpuTarget, Sheet } from './src/samples/draw.js';
@@ -20,13 +13,9 @@ import tigerSvg from './tiger.svg';
 // Source Serif 4: SIL OFL 1.1 (fonts/OFL.txt). Cairo's samples ask for Sans.
 import sourceSerif from './fonts/SourceSerif4.ttf';
 
-// Cairo's samples are 256 × 256; at device resolution the cards are drawn
-// larger (see draw), the Sheet scaling the scenes to match.
 const DECLARED = 256;
 let SIZE = DECLARED;
 const font = parseTrueType(sourceSerif);
-// The picture the image samples use, where Cairo's use a photograph: the
-// tiger, drawn by the same Nile at the cards' size.
 const tigerSvgParsed = parseSvg(tigerSvg, nile);
 let tiger = tigerAt(SIZE);
 function tigerAt(size: number) {
@@ -40,8 +29,7 @@ const perfEl = document.getElementById('perf')!;
 (document.getElementById('nile') as HTMLElement).textContent = quoteNile(sources, ['FillWinding', 'FillEvenOdd', 'StrokeOutline', 'ClipPaint', 'Intersect', 'RasterizeParallel', 'RasterizeBy', 'EdgeSums', 'PaintSpans']);
 const grid = document.getElementById('samples')!;
 
-// A card, as the page needs it after building: the two canvases (one per
-// kind of context; only one is shown) and the note saying where it drew.
+// A card's two canvases (one per kind of context; only one is shown) and the note saying where it drew.
 interface Card {
   cpu: HTMLCanvasElement;
   gpu: HTMLCanvasElement;
@@ -79,9 +67,6 @@ const cards: Card[] = SCENES.map((scene) => {
   return { cpu, gpu, where };
 });
 
-// The GPU, on first use: one presenter over the two rasterizers, lowered
-// here in the browser from the IR the bundle ships, drawing to each card's
-// canvas in turn (all cards are the same size, so they share the plans).
 const gpuFor = gpuBuilt((device, size: number) => {
   const plans = { RasterizePixels: framePlan(RasterizePixelsPlan, size, size), RasterizePixelsEvenOdd: framePlan(RasterizePixelsEvenOddPlan, size, size) };
   const presenter = createPresenter(device, plans, { format: navigator.gpu.getPreferredCanvasFormat() });
@@ -107,7 +92,7 @@ async function draw(): Promise<void> {
     tiger = tigerAt(SIZE);
   }
   const g = modeEl.value === 'gpu' ? await gpuFor(SIZE) : null;
-  if (modeEl.value === 'gpu' && !g) modeEl.value = 'cpu'; // the fallback when WebGPU is unavailable
+  if (modeEl.value === 'gpu' && !g) modeEl.value = 'cpu';
   let onGpu = 0;
   const t0 = performance.now();
   SCENES.forEach((scene, i) => {
@@ -119,8 +104,6 @@ async function draw(): Promise<void> {
     }
     const batches: PathBatch[] = [];
     try {
-      // The geometry runs first, all of it; a scene the presenter cannot
-      // draw is found out before anything is submitted.
       scene.draw(new Sheet(nile, new GpuTarget(nile, SIZE, SIZE, batches), resolution.scale), font, tiger);
     } catch (e) {
       if (!(e instanceof CpuOnly)) throw e;

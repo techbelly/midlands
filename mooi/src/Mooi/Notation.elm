@@ -1,59 +1,17 @@
 module Mooi.Notation exposing (Notation, expand)
 
-{-| Notations: the language being defined, written its own way.
-
-A set of equations about a language is easier to read when the language is
-on the page. So a file may say, as a textbook does, which letters it will
-use for the pieces of that language and what kind of piece each stands for,
-
-    a, b, e ∈ Expression
-    op ∈ Operator
-    x ∈ Name
-
-and how it will write the language's constructs with them, laid out as a
-grammar is, each kind of piece over the ways of writing one,
-
-    Expression ::=
-      ⟦ a op b ⟧ = binOp{op: op, left: a, right: b}
-      ⟦ x ⟧      = var{name: x}
-
-and from then on use the left side wherever the right could stand, in a
-pattern or in an expression:
-
-    expr ⟦ a op b ⟧ ρ = apply op [expr a ρ, expr b ρ]
-
-Between the brackets a letter the file has declared is a place for a piece
-of its kind, and everything else (`=`, `>>`, `if`) is itself. A use may put
-any letter of the same kind in a place (`⟦ e op a ⟧`, or `⟦ e1 op e2 ⟧`: a
-letter with a number after it is that letter again), or a number. Which
-notation is meant is told by the kinds: `⟦ n ⟧` for a number and `⟦ x ⟧` for
-a name are different because `n` and `x` are.
-
-The kinds are names and no more: they tell a place from a literal word and
-one notation from another, and nothing checks that what a place is given
-when the equations run is of its kind.
-
-Nothing here knows the language written. A notation is an abbreviation,
-and it is spelled out before the equations are read: this module takes the
-tokens of a file and gives them back without a ⟦ in them.
-
--}
-
 import Dict exposing (Dict)
 import Mooi.Lex as Lex exposing (Token(..))
 import Mooi.Syntax exposing (Lit(..), Pat(..))
 
 
-{-| How a pattern is read: the parser's own way, lent to this module, as a
-notation's right side is a pattern.
+{-| How a pattern is read: the parser's own way, lent to this module.
 -}
 type alias ReadPattern =
     List Token -> Result String ( Pat, List Token )
 
 
-{-| The tokens of a file with its letters and notations taken out and every
-⟦ … ⟧ replaced by what it stands for, and beside them the notations the
-file declared.
+{-| The tokens with every ⟦ … ⟧ replaced by what it stands for, and the notations declared.
 -}
 expand : ReadPattern -> List Token -> Result String { notations : List Notation, tokens : List Token }
 expand readPattern tokens =
@@ -71,12 +29,7 @@ expand readPattern tokens =
     Result.andThen spelledWith (legend readPattern written)
 
 
-
--- THE LEGEND
-
-
-{-| What a file says of how it writes its language: its letters, each with
-its kind, and its notations.
+{-| How a file writes its language: its letters, each with its kind, and its notations.
 -}
 type alias Legend =
     { letters : Dict String String
@@ -96,16 +49,11 @@ legend readPattern written =
         |> Result.andThen withNotations
 
 
-{-| `a, b ∈ Kind` declares letters, and `as ∈ Kind*` a letter for several
-of a kind. Nothing else in mooi has a ∈ in it.
--}
 declaresLetters : List Token -> Bool
 declaresLetters paragraph =
     List.member (Sym "∈") paragraph
 
 
-{-| The letters a paragraph declares, each with the kind it gives them.
--}
 lettersDeclared : List Token -> Result String (List ( String, String ))
 lettersDeclared paragraph =
     let
@@ -135,8 +83,7 @@ letter token =
             Err ("mooi: " ++ Lex.show token ++ " cannot be a letter; letters are declared as `a, b ∈ Kind`")
 
 
-{-| The kind of piece a word is a place for, if it is one of the file's
-letters: the letter itself, or the letter with a number after it.
+{-| The kind of piece a word is a place for, if it is one of the file's letters (`a`, or `a1`).
 -}
 kindOf : Dict String String -> String -> Maybe String
 kindOf letters word =
@@ -157,12 +104,7 @@ withoutNumber word =
             word
 
 
-
--- NOTATIONS
-
-
-{-| One way of writing a kind of piece: as it was written, its words, and
-what it stands for.
+{-| One way of writing a kind of piece: as it was written, its words, and what it stands for.
 -}
 type alias Notation =
     { kind : String
@@ -172,8 +114,6 @@ type alias Notation =
     }
 
 
-{-| `Kind ::=` at the margin, with notations under it, declares them.
--}
 declaresNotations : List Token -> Bool
 declaresNotations paragraph =
     case paragraph of
@@ -184,8 +124,6 @@ declaresNotations paragraph =
             False
 
 
-{-| The notations a paragraph declares, all of the kind at its head.
--}
 notationsDeclared : ReadPattern -> Dict String String -> List Token -> Result String (List Notation)
 notationsDeclared readPattern letters paragraph =
     case paragraph of
@@ -196,8 +134,6 @@ notationsDeclared readPattern letters paragraph =
             Err "mooi: notations are declared under `Kind ::=`"
 
 
-{-| Each `⟦ … ⟧ = what it stands for` in turn, to the end of the paragraph.
--}
 notations : ReadPattern -> Dict String String -> String -> List Token -> Result String (List Notation)
 notations readPattern letters kind tokens =
     case tokens of
@@ -217,9 +153,7 @@ notations readPattern letters kind tokens =
             Err ("mooi: under `" ++ kind ++ " ::=` each line is ⟦ … ⟧ = what it stands for, and " ++ Lex.show stray ++ " is not")
 
 
-{-| A notation's places and the names on its right side must be the same:
-a name with no place has nothing to be given, and a place with no name is
-never looked at.
+{-| A notation's places and the names on its right side must be the same.
 -}
 placesNamed : Dict String String -> String -> Pat -> Result String ()
 placesNamed letters written stands =
@@ -255,8 +189,7 @@ placesNamed letters written stands =
                 )
 
 
-{-| What is between the brackets, word by word: a name or a number is a
-word, and so is every other mark by itself.
+{-| What is between the brackets, word by word: a name or a number, or any other mark by itself.
 -}
 words : String -> List String
 words written =
@@ -267,9 +200,6 @@ words written =
         |> List.filter (\word -> word /= "")
 
 
-{-| A character with spaces put round it, unless it is part of a name or a
-number.
--}
 setApart : Char -> String
 setApart c =
     if c == ' ' || c == '\n' || c == '\t' then
@@ -282,8 +212,6 @@ setApart c =
         " " ++ String.fromChar c ++ " "
 
 
-{-| The names a pattern binds.
--}
 namesIn : Pat -> List String
 namesIn pat =
     case pat of
@@ -306,10 +234,6 @@ namesIn pat =
             []
 
 
-
--- USES
-
-
 {-| A definition with each ⟦ … ⟧ in it replaced.
 -}
 spelledOut : Legend -> List Token -> Result String (List Token)
@@ -328,8 +252,7 @@ spelled known token =
             Ok [ token ]
 
 
-{-| A notation that what was written fits, and what was put in each of its
-places.
+{-| A notation that what was written fits, and what was put in each of its places.
 -}
 type alias Fit =
     { notation : Notation
@@ -337,8 +260,7 @@ type alias Fit =
     }
 
 
-{-| What a ⟦ … ⟧ stands for, as tokens: the one notation it fits, with what
-was written in its places.
+{-| What a ⟦ … ⟧ stands for, as tokens: the one notation it fits, with what was put in its places.
 -}
 meant : Legend -> String -> Result String (List Token)
 meant known written =
@@ -365,8 +287,7 @@ meant known written =
                 )
 
 
-{-| The names used that are neither letters of the file nor words of any
-notation, as the likeliest reason nothing fits: a letter not declared.
+{-| A complaint of the names used that are neither letters of the file nor words of any notation.
 -}
 strangers : Legend -> List String -> String
 strangers known used =
@@ -390,8 +311,7 @@ bracketed written =
     "⟦ " ++ written ++ " ⟧"
 
 
-{-| The words of a notation against the words used, one for one, and what
-was put in each place.
+{-| The words of a notation against the words used, one for one, and what was put in each place.
 -}
 fitWords : Dict String String -> List String -> List String -> Dict String Token -> Maybe (Dict String Token)
 fitWords letters declared used soFar =
@@ -407,9 +327,6 @@ fitWords letters declared used soFar =
             Nothing
 
 
-{-| A place takes a letter of its own kind, or a number; any other word
-must be itself.
--}
 fitWord : Dict String String -> String -> String -> Dict String Token -> Maybe (Dict String Token)
 fitWord letters word usedWord soFar =
     case kindOf letters word of
@@ -444,10 +361,7 @@ put place token soFar =
                 Nothing
 
 
-{-| A pattern written out as tokens again, with other letters for its names
-where some are given. What it writes can be read as a pattern or as an
-expression: a node, a list, a name and a literal are written the same way
-in both.
+{-| A pattern written out as tokens again, with other letters for its names where some are given.
 -}
 tokensOf : Dict String Token -> Pat -> List Token
 tokensOf placed pat =
@@ -501,12 +415,6 @@ literalToken lit =
             Text text
 
 
-
--- HELPERS
-
-
-{-| The tokens of a file, a definition at a time.
--}
 paragraphs : List Token -> List (List Token)
 paragraphs tokens =
     List.foldr
@@ -526,15 +434,11 @@ paragraphs tokens =
         |> List.filter (\paragraph -> not (List.isEmpty paragraph))
 
 
-{-| Groups of tokens as one run, with a token between each two.
--}
 joinedBy : Token -> List (List Token) -> List Token
 joinedBy separator groups =
     List.concat (List.intersperse [ separator ] groups)
 
 
-{-| Each item done in turn, or the first reason one could not be.
--}
 traverse : (a -> Result String b) -> List a -> Result String (List b)
 traverse f items =
     List.foldr (\item rest -> Result.map2 (::) (f item) rest) (Ok []) items

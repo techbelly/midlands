@@ -1,39 +1,25 @@
 module Umgeni.CLike exposing (Dialect, condition, expression, sanitize)
 
-{-| Scalar expressions as text in a C-like language. JavaScript and WGSL
-differ only in spelling, and a `Dialect` is the spelling.
-
-A comparison is a truth value in the language's own terms where one is
-wanted (an `if`, a select) and 1 or 0 where a number is.
-
--}
-
 import Umgeni.Ir exposing (ScalarExpr(..))
 import Umgeni.Scalar as Scalar exposing (Class(..))
 
 
+{-| A language's spellings: `ofBool` makes a truth value a number, `truthy` a number a truth value.
+-}
 type alias Dialect =
     { number : Float -> String
-    , leaf :
-        ScalarExpr
-        -> String -- a slot or a local
-    , ofBool :
-        String
-        -> String -- a truth value where a number is wanted
-    , truthy :
-        String
-        -> String -- a number where a truth value is wanted
+    , leaf : ScalarExpr -> String
+    , ofBool : String -> String
+    , truthy : String -> String
     , select : String -> String -> String -> String
     , function : String -> String
     , eq : String
     , ne : String
-    , boolCond : Bool -- conditions in the language's own truth values; or always by way of a number
+    , boolCond : Bool
     }
 
 
-{-| A name as Nile wrote it, made legal: the prime of a primed local and
-the # of a name the compiler made up become underscores. Each back end
-puts a letter of its own in front, since no Nile name starts with one.
+{-| A name as Nile wrote it, made legal: its prime and the compiler's # become underscores.
 -}
 sanitize : String -> String
 sanitize name =
@@ -79,8 +65,6 @@ expression dialect scalar =
             dialect.leaf scalar
 
 
-{-| An expression where a condition is wanted: of an `if`, or a select.
--}
 condition : Dialect -> ScalarExpr -> String
 condition dialect scalar =
     if dialect.boolCond then
@@ -90,8 +74,6 @@ condition dialect scalar =
         dialect.truthy (expression dialect scalar)
 
 
-{-| An expression as a truth value of the language's own.
--}
 truth : Dialect -> ScalarExpr -> String
 truth dialect scalar =
     case scalar of
@@ -120,9 +102,6 @@ truth dialect scalar =
             dialect.truthy (expression dialect scalar)
 
 
-{-| A comparison's sign. The dialect has its own for equal and not equal;
-the rest are the same in every C-like language.
--}
 comparison : Dialect -> String -> String
 comparison dialect op =
     case op of

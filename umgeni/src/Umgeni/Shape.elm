@@ -15,21 +15,15 @@ module Umgeni.Shape exposing
     , width
     )
 
-{-| Shapes: a Nile value under elaboration is a tree with a scalar at each
-leaf and a record (or tuple) at each node, and its shape is the tree's
-skeleton. The algebra over those trees (fitting, broadcasting, lifting,
-destructuring) is written in values.mooi. What is here is what a host must
-build before the equations run: shapes from types, a record's layout for
-whoever makes tokens of it, and values that read consecutive slots.
--}
-
 import Mooi exposing (Value(..))
 import Mooi.Data as Data exposing (node, record)
 
 
+{-| A Nile value's skeleton: Real at a leaf, or a Record with its name (none: a tuple) and fields.
+-}
 type Shape
     = Real
-    | Record (Maybe String) (List Field) -- its name (none: a tuple) and fields
+    | Record (Maybe String) (List Field)
 
 
 type alias Field =
@@ -38,16 +32,12 @@ type alias Field =
     }
 
 
-{-| A process's stream types: what comes in, what goes out.
--}
 type alias Stream =
     { input : Shape
     , output : Shape
     }
 
 
-{-| Parameters that share a shape, in declaration order.
--}
 type alias ParamGroup =
     { names : List String
     , shape : Shape
@@ -64,8 +54,7 @@ width shape =
             List.sum (List.map (\field -> width field.shape) fields)
 
 
-{-| Where each of some shapes starts when they lie one after another from
-a base: the first at the base, the next after the first's leaves, and so on.
+{-| Where each of some shapes starts when they lie one after another from a base.
 -}
 starts : Int -> List Shape -> List Int
 starts base shapes =
@@ -75,10 +64,6 @@ starts base shapes =
 
         first :: rest ->
             base :: starts (base + width first) rest
-
-
-
--- AS THE EQUATIONS SEE THEM
 
 
 encode : Shape -> Value s
@@ -124,12 +109,7 @@ decodeField value =
         |> Maybe.map (Field (Data.string (Data.field "name" value)))
 
 
-
--- LAYOUTS
-
-
-{-| A record's named fields as a token holds them: each by its path (dotted
-for a field of a nested record), with where it starts and how wide it is.
+{-| A record's named fields as a token holds them, each by its path (dotted when nested).
 -}
 tokenLayout : Shape -> List { path : String, at : Int, width : Int }
 tokenLayout shape =
@@ -146,9 +126,6 @@ layoutFrom prefix base shape =
             List.concat (List.map2 (fieldLayout prefix) fields (starts base (List.map .shape fields)))
 
 
-{-| A named field, and after it the named fields inside it. A field with
-no name (a tuple's) is not in the layout, and nor is anything inside it.
--}
 fieldLayout : String -> Field -> Int -> List { path : String, at : Int, width : Int }
 fieldLayout prefix field at =
     case field.name of
@@ -160,8 +137,6 @@ fieldLayout prefix field at =
             []
 
 
-{-| Where a named field is among a shape's leaves, and its shape.
--}
 fieldInfo : Shape -> String -> Result String { offset : Int, shape : Shape }
 fieldInfo shape name =
     case shape of
@@ -185,8 +160,7 @@ fieldInfo shape name =
             find 0 fields
 
 
-{-| The offset of a field that must be a Real (a sort or group key, a
-reduced field): `what` names the use, for the complaint.
+{-| The offset of a field that must be a Real; `what` names the use, for the complaint.
 -}
 realField : Shape -> String -> String -> Result String Int
 realField shape name what =
@@ -201,12 +175,7 @@ realField shape name what =
             )
 
 
-
--- VALUES THAT READ SLOTS
-
-
-{-| The value of a shape that reads consecutive slots of one kind (param,
-state, input) from a base.
+{-| The value of a shape that reads consecutive slots of one kind (param, state, input) from a base.
 -}
 fromSlots : Shape -> String -> Int -> Value s
 fromSlots shape kind base =
@@ -222,9 +191,6 @@ fromSlots shape kind base =
                 )
 
 
-{-| The value of a shape whose leaves are these scalars, in order: a token,
-or a parameter, as the equations take one.
--}
 fromScalars : Shape -> List (Value s) -> Value s
 fromScalars shape scalars =
     case shape of
@@ -239,16 +205,11 @@ fromScalars shape scalars =
                 )
 
 
-{-| A value at a leaf, as values.mooi holds one.
--}
 scalar : Value s -> Value s
 scalar expr =
     node "scalar" [ ( "expr", expr ) ]
 
 
-{-| A record's value, as values.mooi holds one: its shape and its fields'
-values, in order.
--}
 aggregate : Shape -> List (Value s) -> Value s
 aggregate shape parts =
     node "agg" [ ( "shape", encode shape ), ( "parts", List parts ) ]
@@ -259,8 +220,7 @@ paramWidth groups =
     List.sum (List.map (\group -> List.length group.names * width group.shape) groups)
 
 
-{-| The parameters as names and values, each over its own slots: `part`
-makes the value of a shape that starts at a slot.
+{-| The parameters as names and values; `part` makes the value of a shape that starts at a slot.
 -}
 paramEnv : List ParamGroup -> (Shape -> Int -> Value s) -> List ( String, Value s )
 paramEnv groups part =

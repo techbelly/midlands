@@ -1,27 +1,5 @@
 module Umgeni.Gpu.Texture exposing (texture)
 
-{-| A texture for the GPU: a process from a point to a colour, as one WGSL
-function, `paint(px, py) -> vec4f` (alpha, red, green, blue).
-
-A gradient, a flat colour, a compositor of two textures: each is made of
-kernels that give exactly one token for each token they take and keep
-nothing between tokens. Such a kernel is a function of its token, and a
-pipeline of them is the functions one after another. So the kernels'
-bodies are written out in a row inside `paint`. Each kernel's `>>`
-becomes `let`s, and the next kernel reads those as its token. A kernel's
-state is worked out from its parameters and never written again, so it
-too is `let`s.
-
-Every kernel in the row gets a number, and its names carry it (`s3_out0`,
-`s3_vx`), so that two kernels that both call something `x` do not meet.
-
-Filters are not like this (a blur takes several samples for a point and
-adds them up with a kernel that keeps state), and neither is anything
-that needs the whole stream. Those are refused with the reason, and a host
-paints them on the CPU.
-
--}
-
 import Dict exposing (Dict)
 import Umgeni.CLike.Statements exposing (Slots)
 import Umgeni.Gpu.Wgsl as Wgsl
@@ -30,8 +8,7 @@ import Umgeni.Lists exposing (lines)
 import Umgeni.Results as Results
 
 
-{-| The WGSL of the process of that name as a texture, or why it is not
-one.
+{-| The process of that name as the WGSL function `paint(px, py) -> vec4f`, or why it is not a texture.
 -}
 texture : Module -> String -> Result String String
 texture library name =
@@ -45,7 +22,6 @@ texture library name =
 
         Just root ->
             if paramWidth root > 0 then
-                -- a texture is called with a point and nothing else
                 Err ("'" ++ name ++ "' takes parameters, and a texture is given none: name a pipeline that gives it them")
 
             else
@@ -53,8 +29,6 @@ texture library name =
                     |> Result.andThen (paint name)
 
 
-{-| The painting as the function `paint`, if what it leaves is a colour.
--}
 paint : String -> Painting -> Result String String
 paint name painting =
     if List.length painting.values /= 4 then
@@ -89,12 +63,7 @@ paramWidth aProcess =
             fused.paramWidth
 
 
-
--- THE ROW OF KERNELS
-
-
-{-| The body of `paint` so far, how many kernels are in it, and the names
-of the values the last of them left: the next one's token.
+{-| The body of `paint` so far, how many kernels are in it, and the names of the values the last left.
 -}
 type alias Painting =
     { lines : List String
@@ -103,8 +72,7 @@ type alias Painting =
     }
 
 
-{-| Something that adds to the painting: it reads the values there as its
-token, writes its lines, and leaves the names of its own values.
+{-| Adds to the painting: reads the values there as its token, and leaves the names of its own.
 -}
 type alias Step =
     Painting -> Result String Painting
@@ -182,8 +150,7 @@ stage processes params aStage painting =
             wholeStream "reduceBy"
 
 
-{-| Two steps of the same point: both are worked out from the token as it
-stands, and what they leave is paired.
+{-| Two steps of the same point: both read the token as it stands, and what they leave is paired.
 -}
 sideBySide : Step -> Step -> Step
 sideBySide first second painting =
@@ -195,9 +162,6 @@ sideBySide first second painting =
             )
 
 
-{-| One kernel's body, added to the painting. Its parameters and its token
-are names already in `paint`; what it emits gets names of its own.
--}
 kernel : Kernel -> List String -> Step
 kernel aKernel params painting =
     if not (isMap aKernel) then
@@ -210,16 +174,6 @@ kernel aKernel params painting =
         Ok (withKernel aKernel params painting)
 
 
-{-| The painting with a map kernel added to the row. The new lines are the
-kernel's state, its name and its body, and the values are the names its
-`>>` binds.
-
-      let s3_state0 = ((1.0 - 1.0) / 1.0);
-      // ColorSpan
-      …the body, ending
-      let s3_out0 = …;
-
--}
 withKernel : Kernel -> List String -> Painting -> Painting
 withKernel aKernel params painting =
     let
@@ -245,10 +199,6 @@ withKernel aKernel params painting =
     }
 
 
-{-| How the slots of the kernel of that number are spelled in `paint`. Its
-parameters and its token are read by the names they have there. Its state,
-its locals and what it emits carry its number. A map kernel feeds nothing.
--}
 kernelSlots : Int -> List String -> List String -> Slots
 kernelSlots number params token =
     let
@@ -272,16 +222,12 @@ own number name =
     "s" ++ String.fromInt number ++ "_" ++ name
 
 
-{-| The name of what a kernel emits in a slot: `s3_out0`.
--}
 emitted : Int -> Int -> String
 emitted number slot =
     own number ("out" ++ String.fromInt slot)
 
 
-{-| A kernel that gives one token for each it takes, by itself: nothing
-before the first token or after the last, nothing fed back, nothing kept,
-and exactly one `>>`, which is the last thing it does.
+{-| Whether a kernel gives one token for each it takes, and keeps and feeds nothing.
 -}
 isMap : Kernel -> Bool
 isMap aKernel =
@@ -322,9 +268,7 @@ isMap aKernel =
             False
 
 
-{-| What a pipeline gives a stage for its parameters, as WGSL over the
-pipeline's own, which are names in `paint` (or numbers, for a paint with
-its colours written in).
+{-| What a pipeline gives a stage for its parameters, as WGSL over the pipeline's own.
 -}
 arguments : List String -> List (List ScalarExpr) -> Result String (List String)
 arguments params args =
@@ -336,8 +280,6 @@ arguments params args =
     Results.traverse overPipelines (List.concat args)
 
 
-{-| Steps one after another, each taking what the one before left.
--}
 inTurn : List Step -> Step
 inTurn steps painting =
     Results.fold (\step soFar -> step soFar) painting steps

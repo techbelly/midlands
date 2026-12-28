@@ -1,27 +1,4 @@
--- Nile, as its equations write it.
---
--- The equations beside this file are about pieces of Nile, and they write
--- a piece as Nile does, between ⟦ and ⟧. This file says how, and is read
--- before each of them.
---
--- First the letters. Each stands for a piece of Nile of the kind it is
--- declared with, as in a textbook (a star is for several of a kind, and a
--- letter with a number after it, e1, e2, is that letter again). Then the
--- grammar: under each kind, the ways of writing a piece of that kind with
--- those letters, and beside each the node of the syntax tree that it is.
--- Between the brackets a letter is a place for a piece, and every other
--- mark is itself.
---
--- Some kinds have letters and no grammar here, because the equations take
--- them apart by their fields and never write them. What the parser makes
--- of each (umgeni/src/Nile/Encode.elm is where):
---
---   Case        {value, cond}: one `a if c` of a choice
---   Pattern     varPat{name}, tuplePat{elements} or wildcardPat{}
---   Parameter   {names, type}: names declared together, `a, b : Real`
---   Reduction   {name, op}: a field of ReduceBy and the operator it folds by
---   Key, Name, Process, Operator
---               a text: the name as written
+-- How the equations write Nile between ⟦ and ⟧: the letters, then the ways of writing each kind of piece.
 
 n                         ∈ Number
 x, f, K                   ∈ Name
@@ -41,10 +18,6 @@ l, r                      ∈ Argument
 keys                      ∈ Key*
 fields                    ∈ Reduction*
 
--- A kernel: its type (most often written out, `A >> B`), then what it
--- does before any token, for each token (its ∀), and when the tokens have
--- run out.
-
 Kernel ::=
   ⟦ K : T
         prologue
@@ -63,7 +36,6 @@ ForAll ::=
         body ⟧               = forAll{pattern: p, body: body}
 
 -- `>> es` and `<< es` stand for one send after another, `>> e1 >> e2`.
-
 Statement ::=
   ⟦ x = e ⟧                  = decl{name: x, type: null, value: e}
   ⟦ x : T = e ⟧              = decl{name: x, type: T, value: e}
@@ -89,9 +61,6 @@ Expression ::=
   ⟦ e . f ⟧                  = field{object: e, field: f}
   ⟦ e : T ⟧                  = typed{expr: e, type: T}
 
--- The stages of a pipeline, `S1 → S2 → …`. Some processes are Nile's own,
--- and are written by name.
-
 Stage ::=
   ⟦ (→) ⟧                        = identityPipeline{}
   ⟦ S ⟧                          = stageRef{name: S}
@@ -103,9 +72,6 @@ Stage ::=
   ⟦ Reverse ⟧                    = stageRef{name: "Reverse"}
   ⟦ DupCat ( l , r ) ⟧           = stageApp{name: "DupCat", args: [l, r]}
   ⟦ DupZip ( l , r ) ⟧           = stageApp{name: "DupZip", args: [l, r]}
-
--- What a stage is given between its brackets, when it is not a value: a
--- pipeline written out.
 
 Argument ::=
   ⟦ pipeline ⟧                   = pipelineArg{elements: pipeline}

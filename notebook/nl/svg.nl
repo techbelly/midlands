@@ -1,18 +1,10 @@
--- SVG path data, interpreted. The host only lexes `d` into commands: one
--- token per command as written, its numbers in order (unused ones 0). Here
--- they become absolute cubics: relative coordinates resolved against the
--- current point, H and V and L as straight cubics, S reflecting the last
--- control point, Z (and, for fills, every subpath end) closing back to the
--- subpath's start.
-
--- op: M 1, L 2, H 3, V 4, C 5, S 6, Z 7; rel: 1 for the lower-case form.
+-- op: M 1, L 2, H 3, V 4, C 5, S 6, Z 7; rel: 1 for the lower-case form; unused numbers 0.
 PathCommand <: (op, rel, a, b, c, d, e, f : Real)
 
--- A cubic, numbered by its subpath (strokes cap or close each subpath).
+-- A cubic, numbered by its subpath.
 PathCubic <: (Z : Cubic, n : Real)
 
--- A straight segment as a cubic: controls at a third and two thirds, so
--- FlattenCubics passes it through in one step.
+-- A straight segment as a cubic.
 (A : Point) ↦ (B : Point) : Cubic
     (A, A + (B - A) / 3, A + (B - A) × 2 / 3, B)
 
@@ -59,14 +51,12 @@ PathCubics (closeAll : Real) : PathCommand >> PathCubic
     if open ∧ closeAll ∧ (P.x ≠ S.x ∨ P.y ≠ S.y)
         >> (P ↦ S, n)
 
--- A path drawn by an SVG (whose own transform is R) into a view V: filled,
--- or stroked with its width scaled as the map scales lengths, but never
--- thinner than minw. Strokes run once per subpath (each end caps or closes).
 SvgFill (V, R : Matrix, min, max : Point) : Cubic >> CoverageSpan
     ⇒ FillPath (V ∘ R, min, max)
 
 SvgFillBeziers (V, R : Matrix, min, max : Point) : Cubic >> Bezier
     ⇒ TransformCubics (V ∘ R) → FlattenCubics → ClipBeziers (min, max)
 
+-- R is the SVG's own transform, V the view; the width scales as they scale lengths, never under minw.
 SvgStroke (V, R : Matrix, w, minw, l, c : Real) : Cubic >> Bezier
     ⇒ StrokeOutline (V ∘ R, (w × √|∆(V ∘ R)|) ▷ minw, l, c)

@@ -1,16 +1,3 @@
-// roda/rasterize-exact.nl: a rasterizer exact for the curve it is given.
-// Its oracles are not rasterizers: a polygon clipped to each pixel (straight
-// sides, and curves drawn as many short ones), the closed form of the area
-// inside a path of quadratics, and, for the derivatives dual numbers give,
-// that closed form moved a little each way. (One test differences the
-// rasterizer itself, pixel by pixel, and says so.) gezira's DecomposeBeziers
-// is run beside it to say how far its snap to the grid leaves it from each.
-//
-// The coordinates that matter are the awkward ones: on the grid, a hair off
-// it, on tenths and quarters of a pixel. An earlier form of these kernels
-// passed every test on random numbers and failed on those: it never ended
-// on (4,4) (0,0) (1,1), and it gave a row to the wrong pixel when a piece's
-// end was just under a grid line.
 import { describe, expect, it } from 'vitest';
 import { compileLibrary } from '../../runtime/compile.js';
 import { groupBy, pipeline, reduceBy, run, type Op } from '../../runtime/cpu/runtime.js';
@@ -28,8 +15,7 @@ const random = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483
 
 type Point = [number, number];
 const cross = (a: number[], b: number[]) => a[0] * b[1] - a[1] * b[0];
-// A CoverageSpan is (x, y, c, l): each pixel's coverage (and, on dual
-// numbers, its n derivatives).
+// Each pixel's coverage and, on dual numbers, its n derivatives.
 const pixels = (spans: number[][], n = 0): Map<string, number[]> => {
   const m = new Map<string, number[]>();
   for (const s of spans) {
@@ -42,12 +28,9 @@ const total = (spans: number[][]) => spans.reduce((sum, s) => sum + s[2] * s[3],
 // A closed path of quadratics: its points, and each bezier as three indexes.
 interface Path { points: number[][]; beziers: number[][] }
 const tokens = ({ points, beziers }: Path) => beziers.map((b) => b.flatMap((i) => points[i]));
-// The area inside, in closed form: half the sum of ∫ P × P' over each
-// quadratic, which is (2 A×B + A×C + 2 B×C) / 3.
 const area = ({ points: p, beziers }: Path) =>
   Math.abs(beziers.reduce((sum, [a, b, c]) => sum + (2 * cross(p[a], p[b]) + cross(p[a], p[c]) + 2 * cross(p[b], p[c])) / 3, 0) / 2);
-// A blob round a centre, corners and control points alternating, so it does
-// not cross itself.
+// A random closed path of `curves` quadratics round a centre, which does not cross itself.
 const blob = (curves: number): Path => {
   const cx = 20 + random() * 4, cy = 20 + random() * 4;
   const points = Array.from({ length: 2 * curves }, (_, i) => {
@@ -59,7 +42,7 @@ const blob = (curves: number): Path => {
 const mid = (a: number[], b: number[]) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
 const triangle = (v: number[][]): Path => ({ points: [v[0], mid(v[0], v[1]), v[1], mid(v[1], v[2]), v[2], mid(v[2], v[0])], beziers: [[0, 1, 2], [2, 3, 4], [4, 5, 0]] });
 
-// A polygon cut to one pixel (Sutherland and Hodgman), and its area.
+// The area of a polygon cut to one pixel.
 function inPixel(polygon: Point[], x: number, y: number): number {
   const cut = (ps: Point[], inside: (p: Point) => boolean, meet: (a: Point, b: Point) => Point): Point[] =>
     ps.flatMap((p, i) => {
@@ -76,7 +59,6 @@ function inPixel(polygon: Point[], x: number, y: number): number {
   return Math.abs(ps.reduce((sum, p, i) => sum + cross(p, ps[(i + 1) % ps.length]), 0)) / 2;
 }
 
-// A path as a polygon: each quadratic as many short sides.
 const flattened = ({ points: p, beziers }: Path, sides: number): Point[] =>
   beziers.flatMap(([a, b, c]) => Array.from({ length: sides }, (_, i): Point => {
     const t = i / sides;
@@ -93,8 +75,6 @@ const worstPixel = (process: string, path: Path, polygon: Point[], size: number)
 };
 
 describe('RasterizeExact: the coverage is the area', () => {
-  // Corners on the grid, on halves, quarters and tenths of a pixel, and a
-  // hair to either side of the grid: where an end sits on or beside a line.
   const awkward: Record<string, () => number> = {
     'on the grid': () => Math.round(random() * 16),
     'on halves': () => Math.round(random() * 32) / 2,
@@ -114,10 +94,8 @@ describe('RasterizeExact: the coverage is the area', () => {
   }
 
   it('the shapes an earlier form of it got wrong', () => {
-    // a side through a corner of the grid left row 4 empty
     const through = [[3.75, 2.5], [3.75, 5.25], [10, 10]];
     expect(worstPixel('RasterizeExact', triangle(through), through as Point[], 12)).toBeLessThan(1e-11);
-    // a top edge a hair under row 57 painted row 56 and left 57 empty
     const top = 0.57 * 100;
     const rectangle = [[1.25, top], [5.75, top], [5.75, 60], [1.25, 60]];
     const path: Path = { points: rectangle.flatMap((p, i) => [p, mid(p, rectangle[(i + 1) % 4])]), beziers: [0, 1, 2, 3].map((i) => [2 * i, 2 * i + 1, (2 * i + 2) % 8]) };
@@ -135,7 +113,7 @@ describe('RasterizeExact: the coverage is the area', () => {
       worst = Math.max(worst, worstPixel('RasterizeExact', path, polygon, 42));
       gezira = Math.max(gezira, worstPixel('RasterizeParallel', path, polygon, 42));
     }
-    expect(worst).toBeLessThan(1e-4); // what the short sides leave
+    expect(worst).toBeLessThan(1e-4);
     expect(gezira).toBeGreaterThan(0.05);
   });
 
@@ -153,7 +131,7 @@ describe('RasterizeExact: the coverage is the area', () => {
       }
     }
     expect(worst).toBeLessThan(1e-11);
-    expect(gezira).toBeGreaterThan(0.05); // the snap is worth this much of a pixel
+    expect(gezira).toBeGreaterThan(0.05);
   });
 
   it('curves: the pixels sum to the area inside, and no pixel is wound past once', () => {
@@ -161,8 +139,6 @@ describe('RasterizeExact: the coverage is the area', () => {
     for (let trial = 0; trial < 60; trial++) {
       const path = blob(3 + (trial % 5));
       const spans = spansOf('RasterizeExact', tokens(path));
-      // The winding before SpansOf clamps it: each row's running height plus
-      // the pixel's own area, from the edge samples themselves.
       const rows = new Map<number, Map<number, [number, number]>>();
       for (const [x, y, a, h] of edgeSamples(tokens(path))) {
         const row = rows.get(Math.floor(y)) ?? new Map<number, [number, number]>();
@@ -201,8 +177,6 @@ describe('MonotoneBeziers → DecomposeExact: every curve ends, and says nothing
     expect(edgeSamples([[4, 4, 0, 0, 1, 1]]).length).toBeLessThan(20);
   });
 
-  // A curve is cut at most once for x and once for y, whatever rounding does:
-  // on small integers, with C on the line from A to B, with C a hair from B.
   const curves: Record<string, () => number[]> = {
     'on small integers': () => Array.from({ length: 6 }, () => Math.round(random() * 8)),
     'with C on the line from A to B': () => {
@@ -228,12 +202,6 @@ describe('MonotoneBeziers → DecomposeExact: every curve ends, and says nothing
     });
   }
 
-  // What waits while a piece is cut. The GPU gives each thread a small stack:
-  // a feed in tail position is taken at once and the others wait there. Cut
-  // from A, the short piece is taken and only the rest waits, however long
-  // the curve and whichever way it runs. The interpreter takes what was fed
-  // last first, as the stack does, and says the most that ever waited while
-  // one was being cut.
   it('never has more than a few pieces waiting, on a line 600 pixels long each way', () => {
     const angles = Array.from({ length: 16 }, (_, i) => (i / 16) * 2 * Math.PI + 0.01);
     const lines = angles.map((angle) => {
@@ -247,7 +215,6 @@ describe('MonotoneBeziers → DecomposeExact: every curve ends, and says nothing
     });
   });
 
-  // Coordinates that land on the grid, beside it, far from it and nowhere.
   const kinds: Record<string, () => number> = {
     anywhere: () => random() * 40,
     'on half pixels': () => Math.round(random() * 80) / 2,
@@ -276,8 +243,6 @@ describe('MonotoneBeziers → DecomposeExact: every curve ends, and says nothing
       expect(samples.filter((s) => s[2] === 0 && s[3] === 0).length).toBe(0);
     }
   });
-  // An earlier form of it followed a piece towards an end at infinity, a
-  // grid line at a time, for ever.
   it('what is not a number does not hang it, wherever in a curve it is', () => {
     for (const bad of [NaN, Infinity, -Infinity]) {
       expect(edgeSamples([[1, 1, bad, 5, 9, 9], [bad, bad, bad, bad, bad, bad], [1, bad, 3, 3, 5, 6]]).length).toBeGreaterThan(0);
@@ -302,7 +267,6 @@ describe('RasterizeExact on dual numbers: the derivative of the area itself', ()
     ...path,
     points: path.points.map((p, i) => (i === direction >> 1 ? [p[0] + (direction % 2 === 0 ? by : 0), p[1] + (direction % 2 === 1 ? by : 0)] : p)),
   });
-  // One direction for each coordinate of each point.
   const withDerivatives = (path: Path, decompose: string[]) => {
     const n = 2 * path.points.length;
     const input = path.beziers.map((b) => [
@@ -312,7 +276,6 @@ describe('RasterizeExact on dual numbers: the derivative of the area itself', ()
     return pixels(run(rasterize(n, decompose), input), n);
   };
   const slopes = (px: Map<string, number[]>, n: number) => Array.from({ length: n }, (_, d) => [...px.values()].reduce((sum, v) => sum + v[1 + d], 0));
-  // The closed form is quadratic in the points, so its central difference is its derivative.
   const trueSlope = (path: Path, d: number) => (area(moved(path, d, 1e-3)) - area(moved(path, d, -1e-3))) / 2e-3;
   const path: Path = { points: [[19.1, 12.3], [14.2, 21.4], [8.7, 17.6], [3.9, 12.8], [9.3, 6.2], [16.8, 2.9]], beziers: [[0, 1, 2], [2, 3, 4], [4, 5, 0]] };
   const n = 2 * path.points.length;
@@ -340,15 +303,9 @@ describe('RasterizeExact on dual numbers: the derivative of the area itself', ()
     }
   });
 
-  // A limit of differentiating the branch that was taken. With a side's
-  // middle exactly on a corner of the grid, the side is cut there, and both
-  // pieces take the corner as their own end; moved either way, one of them
-  // would be cut again. The branch taken is the one neither side takes, and
-  // its derivative is not the area's. A hair away it is.
   it('a known limit: with a curve exactly through a pixel corner, the derivative is not the area\'s', () => {
-    const through = triangle([[3.6, 3.1], [13.7, 5.2], [6.4, 12.9]]); // the side from (6.4, 12.9) to (3.6, 3.1) passes (5, 8)
+    const through = triangle([[3.6, 3.1], [13.7, 5.2], [6.4, 12.9]]);
     const beside = triangle([[3.6001, 3.1], [13.7, 5.2], [6.4, 12.9]]);
-    // corner 0 moving in x takes its two sides' middles half as far
     const slope = (t: Path) => {
       const input = tokens(t).map((b, i) => [...b, ...(i === 0 ? [1, 0, 0.5, 0, 0, 0] : i === 2 ? [0, 0, 0.5, 0, 1, 0] : [0, 0, 0, 0, 0, 0])]);
       return run(rasterize(1, EXACT), input).reduce((sum, s) => sum + s[6] * s[3], 0);

@@ -1,11 +1,8 @@
-// The Nile parser: source text to a syntax tree, which is plain data.
 import { describe, expect, it } from 'vitest';
 import { ask, hasElm } from '../umgeni.mjs';
 import { gezira, geziraWhole, libraries, library, roda } from './sources.mjs';
 
-// One source's syntax tree. Prefix and outfix operators must be known
-// before they are used, so a source that uses gezira's is parsed after
-// gezira's types.nl, which defines them.
+// One source's syntax tree; `afterTypes` parses it after gezira's types.nl, for its operators.
 const parsed = (source, afterTypes = false) => ask({ task: 'parse', sources: afterTypes ? [gezira('types.nl'), source] : [source] }).at(-1);
 
 describe.skipIf(!hasElm)('the parser', () => {
@@ -177,13 +174,11 @@ describe.skipIf(!hasElm)('the syntax tree', () => {
   it('says which line is not Nile', () => {
     expect(() => parsed('Point <: (x, y : Real)\n\nBroken : Point >> Point\n    ∀ (x, y)\n        >> (x, , y)\n')).toThrow('line 5: this is not Nile: >> (x, , y)');
     expect(() => parsed('K : Real >> Real\n    ∀ a\n        if a < 0\n            >> a\n        else\n            x = = 3\n')).toThrow('line 6: this is not Nile: x = = 3');
-    // Lines 2 and 3 are one line to the grammar (a bracket is open): it is named by where it starts.
     expect(() => parsed('K : Real >> Real\n    ⇒ A (1,\n         2 ⇒ 3)\n')).toThrow(/^line 2: this is not Nile/);
     expect(() => parsed('A : Real >> Real\n    ∀ x\n        >> (x\n')).toThrow(/unclosed bracket/);
   });
 
   it('names the definition whose lines read but do not go together', () => {
-    // A statement before the header's block: each line is Nile, the whole is not.
     expect(() => parsed('Good : Real >> Real\n    ∀ a\n        >> a\n\nOdd : Real >> Real\n    ∀ a\n        else\n')).toThrow(/^line 5: the lines of this definition can each be read, but not together: Odd/);
   });
 });

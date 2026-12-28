@@ -1,5 +1,3 @@
-// mooi: one program that uses the whole language and its prelude, calls of
-// its definitions, and what each comes to.
 import { describe, expect, it } from 'vitest';
 import { ask, hasElm } from '../../umgeni/umgeni.mjs';
 
@@ -75,8 +73,6 @@ const v = (name) => ({ kind: 'var', name });
 const add = (left, right) => ({ kind: 'add', left, right });
 const mul = (left, right) => ({ kind: 'mul', left, right });
 
-// Each call, and what it comes to: a value, or a refusal (the program's own
-// `fail`), or a complaint that something is broken.
 const CALLS = [
   ['eval', [add(num(2), mul(v('x'), num(3))), { x: 4 }], {"value": 14}],
   ['eval', [{ kind: 'let', name: 'y', value: num(5), body: mul(v('y'), v('y')) }, {}], {"value": 25}],

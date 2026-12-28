@@ -1,22 +1,5 @@
 module Mooi.Heading exposing (kept)
 
-{-| What a heading says of its name, held to.
-
-    expr (ρ : Environment) : Expression → Value
-
-says that `expr` takes ρ and then an Expression. Two things are checked of
-the equations under it. They take as many arguments as the heading says.
-And if the text sets out the ways of writing an Expression (under
-`Expression ::=`), there is an equation for each of them: one whose pattern
-in that place fits whatever is written that way.
-
-A kind the text sets out no ways of writing for is not checked: it is for
-the reader. But a kind that is nearly the name of one the text does set
-out, `Expresion`, is taken for that name mistyped and refused, since
-otherwise the mistake would only mean that nothing was checked.
-
--}
-
 import Dict exposing (Dict)
 import Mooi.Notation exposing (Notation)
 import Mooi.Syntax exposing (Clause, Pat(..))
@@ -29,8 +12,7 @@ type alias Heading =
     }
 
 
-{-| The clauses, if those of each name that has a heading are as the
-heading says, or the first thing that is not.
+{-| The clauses, if those of each name with a heading are as it says, or the first thing that is not.
 -}
 kept : List Heading -> List Notation -> Dict String (List Clause) -> Result String (Dict String (List Clause))
 kept headings notations clauses =
@@ -57,10 +39,6 @@ firstOf maybes =
     List.head (List.filterMap identity maybes)
 
 
-
--- THE COUNT
-
-
 miscounted : Heading -> List Clause -> Maybe String
 miscounted heading clauses =
     let
@@ -84,14 +62,7 @@ miscounted heading clauses =
             )
 
 
-
--- A KIND MISTYPED
-
-
-{-| A kind of the heading's that the text sets out nothing for, and that
-is a letter or two away from one it does. Only long names are held to
-this (State and Stage are both good names), and a plural is let be
-(`Statements` beside `Statement`).
+{-| A kind of the heading's that the text sets out nothing for, a letter or two from one it does.
 -}
 mistyped : List Notation -> Heading -> Maybe String
 mistyped notations heading =
@@ -124,13 +95,11 @@ mistyped notations heading =
     firstOf (List.map meant heading.kinds)
 
 
-{-| How many letters must be put in, taken out or changed to make one word
-of another.
+{-| How many letters must be put in, taken out or changed to make one word of another.
 -}
 distance : List Char -> List Char -> Int
 distance from to =
     let
-        -- one row of the table for each letter of `from`: how far each start of `to` is from the letters so far
         row letter above =
             List.map3 (cheapest letter) to above (List.drop 1 above)
                 |> List.foldl (\choose soFar -> soFar ++ [ choose (lastOr 0 soFar) ]) [ lastOr 0 (List.take 1 above) + 1 ]
@@ -154,12 +123,7 @@ lastOr otherwise items =
     List.head (List.reverse items) |> Maybe.withDefault otherwise
 
 
-
--- EVERY WAY OF WRITING
-
-
-{-| The first way of writing one of the heading's kinds that no equation
-is for.
+{-| The first way of writing one of the heading's kinds that no equation is for.
 -}
 uncovered : List Notation -> Heading -> List Clause -> Maybe String
 uncovered notations heading clauses =
@@ -181,9 +145,7 @@ uncoveredAt notations heading clauses place kind =
         |> Maybe.map (\notation -> "mooi: '" ++ heading.name ++ "' has no equation for ⟦ " ++ notation.written ++ " ⟧")
 
 
-{-| Whether a pattern fits everything a way of writing can stand for. What
-the way of writing stands for is a pattern too, with a name where a piece
-goes, and a name there may be anything.
+{-| Whether a pattern fits everything a way of writing can stand for.
 -}
 fitsAll : Pat -> Pat -> Bool
 fitsAll pattern stands =
@@ -213,8 +175,6 @@ fitsAll pattern stands =
             False
 
 
-{-| A field the way of writing says nothing of may hold anything.
--}
 fieldFitsAll : List ( String, Pat ) -> ( String, Pat ) -> Bool
 fieldFitsAll stoodFields ( name, pattern ) =
     case List.filter (\( stoodName, _ ) -> stoodName == name) stoodFields of

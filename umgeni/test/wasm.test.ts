@@ -1,7 +1,3 @@
-// The WebAssembly back end (Umgeni.Wasm) against the JavaScript one: wasm f64 is
-// IEEE-identical to JS numbers, so every fused run compiled to wasm must
-// produce BIT-IDENTICAL output. Inputs are the oracle suites' cases;
-// notebook/test/wasm.test.ts does the same for the text and tiger demos.
 import { describe, expect, it } from 'vitest';
 import { compileLibrary, makeStreamer } from '../../runtime/compile.js';
 import { collect, gezira, paintOracle, paintSources, strokeOracle, strokeSources } from './sources.js';
@@ -14,7 +10,7 @@ function both(sources: string[], process: string, cases: { params?: number[]; in
     const run = (p: typeof js) => collect(makeStreamer(p, process, c.params ?? []), c.input);
     const a = run(js);
     expect(a.length).toBeGreaterThan(0);
-    expect(run(wasm)).toEqual(a); // toEqual on numbers: exact (Object.is per element)
+    expect(run(wasm)).toEqual(a);
   }
 }
 

@@ -1,47 +1,6 @@
--- What a Nile kernel means, as equations.
+-- From the host: D (the domain), P (the program), prim, R (the shape of one Real), primed, environments.
 
--- A piece of Nile is written here as Nile writes it, between ⟦ and ⟧:
--- ⟦ a op b ⟧ is any expression with an operator between two others. The
--- letters, and every way of writing used, are set out in syntax.mooi,
--- which is read before this file. Under a heading such as
--- `expr (ρ : Environment) : Expression → Value` each line is an equation
--- for `expr`, and the heading's parameter ρ, the environment, is in scope
--- in every one of them: `expr ρ e` is the value of e in ρ. mooi checks
--- that there is an equation for every way syntax.mooi has of writing an
--- Expression.
-
--- The equations do not say what a number is, or what it is to emit one.
--- That is left to a reader, D (the domain), and who reads decides what the
--- equations are. Read with numbers they are an interpreter: D.num is the
--- number, D.emit hands a token on. Read with symbols they are the
--- compiler's front end: D.num is an expression, D.emit writes a statement
--- down, and what is left written when the equations have run is the
--- kernel's intermediate code.
---
--- From the host:
---   D     the domain: num, bin, un, select, let, cell, branch, emit, feed,
---         state, forward
---   P     the program: its types, its operators, its processes' parameters
---   prim  a builtin operator, applied to scalars; `builtin op` says
---         whether an operator is one
---   R     the shape of one Real
---   primed
---         whether a name ends in a prime, as x' does
---   ρ     an environment is the names in scope and what each is bound to;
---         the host has empty, bind, bindAll, bound and get for them
--- and the prelude (lists). Values and shapes (lift, fit, leaves, tree,
--- tuple, part, destructure, shapeOf, width) are in values.mooi, loaded
--- with this file.
---
--- Read from the top: a kernel, its state, what one token does, then
--- statements, expressions, and last what a name is bound to.
-
--- A kernel, given the environment it starts in (ρ0: its parameters,
--- bound) and its streams (io: the shape of a token coming in, io.input,
--- and of one going out, io.output). It has state, which its prologue
--- declares; a prologue; a step for each token; and a flush, which runs its
--- epilogue. In the flush io.flush is set, since a kernel may not feed
--- itself once its tokens have run out.
+-- A kernel, given the environment it starts in (its parameters, bound) and its streams' shapes.
 kernel : Kernel → Environment → Streams → Machine
   ⟦ K : T prologue arms epilogue ⟧ ρ0 io            = machine prologue arms epilogue ρ0 io
   ⟦ K ( params ) : T prologue arms epilogue ⟧ ρ0 io = machine prologue arms epilogue ρ0 io
@@ -53,16 +12,12 @@ machine prologue arms epilogue ρ0 io =
      , step:     \token -> step arms io (phase ρ0 layout) layout token
      , flush:    \_ -> execs {...io, flush: true} epilogue (phase ρ0 layout) }
 
--- The prologue's declarations, in order. Each is a state variable, and
--- has so many slots, from `base` up, in the kernel's state.
 stateLayout prologue ρ0 = scanState ρ0 0 (filter isDecl prologue)
 scanState ρ base []                      = []
 scanState ρ base [declaration, ...rest]  =
   let variables = declares ρ declaration
   in layoutOf variables base ++ scanState (bindPairs ρ variables) (base + sumWidths variables) rest
 
--- The names a declaration declares, each with its first value. (A
--- declaration is a statement that isDecl, at the foot, says is one.)
 declares (ρ : Environment) : Declaration → Names and Values
   ⟦ x = e ⟧     = [[x, expr ρ e]]
   ⟦ x : T = e ⟧ = [[x, ascribe (expr ρ e) T]]
@@ -73,17 +28,10 @@ layoutOf [[name, value], ...rest] base   =
   [{name: name, shape: shapeOf value, base: base, initial: leaves value}] ++ layoutOf rest (base + width (shapeOf value))
 sumWidths variables = variables |> map (\[name, value] -> width (shapeOf value)) |> sum
 
--- Each phase (the prologue, a step, the flush) sees the parameters and the
--- state as it is *now*. So the environment is made afresh for each: read
--- with numbers, D.state reads the state there is at that moment.
+-- The environment for the prologue, a step or the flush: the parameters, and the state as it is now.
 phase ρ0 layout = foldl (\ρ slot -> bind ρ slot.name (stateValue slot)) ρ0 layout
 stateValue slot = tree slot.shape (map (\i -> (D.state (slot.base + i)).get ()) (range (width slot.shape)))
 
--- One token. A kernel with no ∀ passes it through (if the types allow; a
--- token that does not fit the output is dropped). Otherwise the ∀'s
--- pattern binds the token's parts. Then every state variable x gets its
--- update for this token (below), the body runs with x' bound where the
--- body writes it, and the updates are written back to x's slots.
 step [] io ρ layout token = passThrough io token
 step [⟦ ∀ p body ⟧, ...others] io ρ layout token =
   let ρtoken  = bindPairs ρ (destructure p token),
@@ -96,12 +44,7 @@ passThrough io token
   | width io.input == width io.output = D.emit (leaves token)
   | otherwise                         = ()
 
--- How this token updates the state variable in `slot`, as cells standing
--- for x'. If the body writes x', the cells are fresh{}: they start from
--- the pattern's x' if it bound one (∀ (x', …)) and from x otherwise, and
--- are bound as x' for the body. If only the pattern gave x' a value, that
--- value is the update, as constant{} cells, and nothing is bound.
--- Otherwise there is no update.
+-- How this token updates the state variable in slot, as cells standing for x'.
 stateUpdate ρ written slot = updateOf ρ written slot (prime slot.name)
 updateOf ρ written slot primed
   | member primed written = freshUpdate ρ slot primed
@@ -117,10 +60,8 @@ bindUpdate ρ _                  = ρ
 
 writeBack update = eachi (\cell i -> (D.state (update.slot.base + i)).set (cell.get ())) update.cells
 
--- x' is the name x with a prime.
 prime x = x ++ "'"
 
--- A statement does something, and gives the environment that follows it.
 exec (io : Streams) (ρ : Environment) : Statement → Environment
   ⟦ x = e ⟧       = bind ρ x (share x (expr ρ e))
   ⟦ x : T = e ⟧   = bind ρ x (share x (ascribe (expr ρ e) T))
@@ -144,7 +85,6 @@ assignOrBind ρ [name, value]
   | primed name = assignTo ρ name value
   | otherwise   = bind ρ name value
 
--- x' = v writes the cells standing for x'.
 assignTo ρ name value
   | cellsOf ρ name == null = fail (fmt mistake.noState [name])
   | otherwise =
@@ -162,7 +102,6 @@ stage (ρ : Environment) : Stage → Becoming
   _ = fail mistake.notByName
 argument ρ arg shape = fitLeaves (expr ρ arg) shape misfit.argument
 
--- An expression has a value: a tree with scalars at its leaves.
 expr (ρ : Environment) : Expression → Value
   ⟦ n ⟧            = scalar (D.num n)
   ⟦ x ⟧            = lookup ρ x
@@ -173,15 +112,11 @@ expr (ρ : Environment) : Expression → Value
   ⟦ e . f ⟧        = part (expr ρ e) f
   ⟦ e : T ⟧        = fitted (expr ρ e) (P.type T) misfit.typed
 
--- { a if c, rest } is a choice between a and rest by c, lifted like any
--- operator (R is the shape of one Real).
+-- { a if c, rest }: a choice between a and rest by c.
 guard ρ arm rest =
   let select = \[test, taken, other] -> scalar (D.select (bare test) (bare taken) (bare other))
   in lift [R, R, R] select [expr ρ arm.cond, expr ρ arm.value, rest]
 
--- An operator is a builtin on scalars, or one the program defines: its
--- body, with its parameters bound to the arguments, the value fitted to
--- the result type it declares. Either way it is lifted over records.
 apply op args
   | builtin op      = lift (replicate (length args) R) (\operands -> scalar (prim op (map bare operands))) args
   | P.op op == null = fail (fmt mistake.noOperator [op])
@@ -192,8 +127,6 @@ applyDefined op defined args =
 
 ascribe value T = fitted value (P.type T) misfit.declared
 
--- A name is bound to a value, or (x') to the cells standing for one,
--- which are read afresh each time.
 lookup ρ name = current (must (get ρ name) (fmt mistake.unbound [name]))
 current binding
   | binding.cells != null = tree binding.shape (map (\cell -> cell.get ()) binding.cells)
@@ -202,14 +135,13 @@ cellsOf ρ name = let binding = get ρ name in if binding != null && binding.cel
 bindPairs ρ pairs = foldl (\ρ [name, value] -> bind ρ name value) ρ pairs
 constCell leaf = {get: \_ -> leaf, set: \_ -> ()}
 
--- A value worked out once and given a name: each of its leaves a `let`.
+-- A value worked out once and given a name: each of its leaves a let.
 share name value =
   let its = leaves value
   in tree (shapeOf value) (mapi (\leaf i -> D.let (leafName name i (length its)) leaf) its)
 leafName name i 1     = name
 leafName name i count = name ++ "#" ++ str i
 
--- Questions about the syntax.
 scalarOf scalar{expr} = expr
 scalarOf _            = fail mistake.ifNotScalar
 
@@ -231,7 +163,6 @@ isDecl : Statement → Bool
   ⟦ p = e ⟧     = true
   _             = false
 
--- What is said when a value does not fit where it is put.
 misfit =
   { out:      "a '>>' value does not fit the output type"
   , in:       "a '<<' value does not fit the input type"
@@ -240,7 +171,6 @@ misfit =
   , typed:    "cannot ascribe this value to its type"
   , declared: "a value does not fit its declared type" }
 
--- What is said of a program that has no meaning (% is where a name goes).
 mistake =
   { feedInFlush: "`<<` is not allowed in a flush body"
   , noState:     "'% =' must update a state binding declared before ∀"

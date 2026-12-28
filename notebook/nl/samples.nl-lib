@@ -1,8 +1,3 @@
--- The Cairo samples page's Nile program: gezira's kernels, unmodified, the
--- demos' vector and span stages, umgeni's parallel rasterizer, and the
--- samples' own fill rule, dashes, clipping, gradients and image painting
--- (svg.nl is for the picture the image samples use: the tiger).
--- One source per line, relative to this file.
 ../../gezira/types.nl
 ../../gezira/bezier.nl
 ../../gezira/stroke.nl

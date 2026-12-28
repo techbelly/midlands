@@ -1,11 +1,4 @@
-// The corpus's generated code (corpus-sources.ts says what it is), hashed.
-// A refactor of the compiler that should change nothing leaves every hash the
-// same; one that should change something shows which libraries moved, marked
-// against the recording in tools/corpus.json, which npm test holds the
-// compiler to. --record refreshes that recording once a change is meant.
-// With --out <dir> the sources are written there too, for diffing two runs.
-//
-// Run: npm run corpus [-- [--record] [--out <dir>]]
+// The corpus's generated code, hashed: npm run corpus [-- [--record] [--out <dir>]]
 
 import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';

@@ -1,13 +1,5 @@
 module Page.Coverage exposing (main)
 
-{-| One curve, filled by gezira's rasterizer.
-
-The Nile is compiled here when the page opens, and run here each time the
-curve moves (Umgeni.Run). Each square is a span `Rasterize` gave, as dark as
-its coverage. The three control points can be dragged.
-
--}
-
 import Browser
 import Figure.Curve as Curve exposing (Curve, Handle, Span)
 import Figure.Drag as Drag exposing (Drag)
@@ -18,10 +10,6 @@ import Html exposing (Html)
 import Html.Attributes as HA
 import Umgeni.Ir as Ir
 import Umgeni.Run
-
-
-
--- ENTRY POINT
 
 
 main : Program Flags Model Msg
@@ -43,13 +31,9 @@ init flags =
     }
 
 
-
--- TYPES
-
-
 type alias Model =
-    { rasterizer : Result String Ir.Module -- compiled once
-    , source : String -- the rasterizer's Nile, to read beside the picture
+    { rasterizer : Result String Ir.Module
+    , source : String
     , curve : Curve
     , drag : Drag Handle
     }
@@ -57,10 +41,6 @@ type alias Model =
 
 type alias Msg =
     Curve.Msg
-
-
-
--- LOGIC
 
 
 update : Msg -> Model -> Model
@@ -72,24 +52,15 @@ update msg model =
     { model | curve = curve, drag = drag }
 
 
-{-| What the rasterizer makes of the shape: Béziers go in and spans come
-out.
--}
 rasterized : Ir.Module -> Curve -> Result String (List Span)
 rasterized rasterizer curve =
     Umgeni.Run.run rasterizer "Rasterize" [] (Curve.beziers curve)
         |> Result.map (List.filterMap Curve.span)
 
 
-{-| The area the spans cover.
--}
 areaOf : List Span -> Float
 areaOf spans =
     List.sum (List.map (\s -> s.coverage * s.length) (List.filter Curve.covers spans))
-
-
-
--- VIEW
 
 
 view : Model -> Html Msg

@@ -1,11 +1,6 @@
-// Conformance: what each scalar operator does is said here, in JavaScript,
-// and the code generated for it (as JavaScript and as WebAssembly, with the
-// passes and without) must agree exactly, including on NaN, ±0 and ±∞.
 import { describe, expect, it } from 'vitest';
 import { compileLibrary, makeStreamer } from '../../runtime/compile.js';
 
-// Each operator by the compiler's name for it: how Nile spells it, and what
-// it does. A truth value is 1 or 0, and anything but 0 is true.
 const t = (b: boolean) => (b ? 1 : 0);
 const BIN: Record<string, { nile: string; f: (a: number, b: number) => number }> = {
   add: { nile: '+', f: (a, b) => a + b },
@@ -39,7 +34,6 @@ describe('scalar operators: every backend agrees with the table', () => {
     ...Object.entries(BIN).map(([n, op]) => `B${n} : (Real, Real) >> Real\n    ∀ (a, b)\n        >> ${apply(op.nile, 'a', 'b')}\n`),
     ...Object.entries(UN).map(([n, op]) => `U${n} : Real >> Real\n    ∀ a\n        >> ${apply(op.nile, 'a')}\n`),
   ];
-  // A trivial pipeline around each kernel so it fuses (and so compiles to wasm).
   const pipes = [...Object.keys(BIN).map((n) => `B${n}`), ...Object.keys(UN).map((n) => `U${n}`)]
     .map((k) => `P${k} : ${k.startsWith('B') ? '(Real, Real)' : 'Real'} >> Real\n    ⇒ ${k} → (→)\n`);
   const libraries = [{}, { target: 'wasm' as const }, { boolCond: false, cse: false }]

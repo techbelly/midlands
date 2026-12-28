@@ -1,12 +1,4 @@
-// Device resolution, as an option on each page (the `hires` checkbox).
-//
-// A canvas keeps the size the page declared as its CSS size, so the layout
-// never moves. Its backing store, the picture Nile draws, is that size when
-// the option is off (the default: 880 × 360 pixels on any screen, which a
-// dense screen shows upscaled) and that size times devicePixelRatio when it
-// is on, one picture pixel per device pixel. A page multiplies its geometry
-// by `scale`, so the picture is the same picture, sharper, and rebuilds what
-// it built for a size when `onChange` fires.
+// Device resolution as an option on a page (the `hires` checkbox): `scale` multiplies its geometry.
 export class Resolution {
   private readonly box: HTMLInputElement | null;
   private ratio = window.devicePixelRatio || 1;
@@ -20,7 +12,6 @@ export class Resolution {
         this.box.title = 'This screen has one device pixel per CSS pixel already.';
       }
     }
-    // A window dragged to another screen changes the ratio.
     window.addEventListener('resize', () => {
       const now = window.devicePixelRatio || 1;
       if (now === this.ratio) return;
@@ -34,12 +25,9 @@ export class Resolution {
     return this.box?.checked ? this.ratio : 1;
   }
 
-  // The size each canvas had when first fitted: the size the page declared.
   private readonly declared = new WeakMap<HTMLCanvasElement, { w: number; h: number }>();
 
-  /** The canvas at its declared size in CSS pixels, its store scaled. The
-   *  store is set only when it changes, since setting a canvas's size
-   *  clears it. */
+  /** The canvas at its declared size in CSS pixels, its store scaled. */
   fit(canvas: HTMLCanvasElement): void {
     let d = this.declared.get(canvas);
     if (!d) this.declared.set(canvas, (d = { w: canvas.width, h: canvas.height }));
@@ -52,8 +40,7 @@ export class Resolution {
     if (canvas.height !== ph) canvas.height = ph;
   }
 
-  /** The picture's size for a stats line: `880 × 360 px`, or at scale
-   *  `1760 × 720 px (2× device pixels)`. */
+  /** The picture's size for a stats line: `1760 × 720 px (2× device pixels)`. */
   label(w: number, h: number): string {
     const k = this.scale;
     return `${w} × ${h} px${k === 1 ? '' : ` (${Number(k.toFixed(2))}× device pixels)`}`;

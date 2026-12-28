@@ -9,16 +9,6 @@ module Umgeni.Elaborate.Process exposing
     , pipeline
     )
 
-{-| Each kind of process, elaborated: a kernel, a family, a pipeline.
-
-The equations do the work. A kernel's sugar is written out by sugar.mooi
-and its statements are staged by nile.mooi (Umgeni.Staged); a pipeline's
-stages are worked out by pipelines.mooi; a family is its members staged one
-by one and handed to Umgeni.Substitute. What is here is loading them,
-asking them, with what the program declares, and reading what they answer.
-
--}
-
 import Dict
 import Mooi exposing (Error(..), Value(..))
 import Mooi.Data as Data
@@ -37,12 +27,6 @@ import Umgeni.Staged as Staged exposing (Semantics, Staging, Unstaged, V)
 import Umgeni.Substitute as Substitute
 
 
-
--- THE EQUATIONS
-
-
-{-| A program's declarations, and the equations loaded for it.
--}
 type alias Loaded =
     { declared : Declared
     , semantics : Semantics
@@ -51,10 +35,6 @@ type alias Loaded =
     }
 
 
-{-| Each file of equations, given what it may ask of the program.
-pipelines.mooi works on values, so it has values.mooi with it, and like
-nile.mooi it writes Nile as syntax.mooi says.
--}
 load :
     { syntax : String, values : String, nile : String, sugar : String, pipelines : String }
     -> Declared
@@ -70,8 +50,6 @@ load sources declared =
             )
 
 
-{-| sugar.mooi builds plain Nile, and writes it as syntax.mooi says.
--}
 loadSugar : { sources | syntax : String, sugar : String } -> Result String (Mooi.Program Staging)
 loadSugar sources =
     Mooi.load (sources.syntax ++ "\n" ++ sources.sugar) Mooi.Prelude.prelude
@@ -82,13 +60,7 @@ ask equations name arguments =
     Staged.run (Meaning.call equations name arguments)
 
 
-
--- SUGAR
-
-
-{-| A process with its sugar written out: the kernel as the equations of
-nile.mooi take it (syntax, which only they look into), and what the sugar
-declared, kept for a back end that would lower it another way.
+{-| A process with its sugar written out: the kernel as nile.mooi takes it, and what the sugar declared.
 -}
 type alias Desugared =
     { kernel : V
@@ -96,9 +68,7 @@ type alias Desugared =
     }
 
 
-{-| A scan is a running reduction within runs of one key, which may be
-several fields together; a window is each token with the one after it,
-perhaps within segments of one key. Keys are fields of the input, by name.
+{-| A scan is a running reduction within runs of one key; a window is each token with the one after it.
 -}
 type Sugar
     = NoSugar
@@ -106,8 +76,7 @@ type Sugar
     | Window (Maybe String)
 
 
-{-| sugar.mooi is asked to rewrite a scan as the state it keeps, a window
-as the token it remembers.
+{-| sugar.mooi is asked to rewrite a scan as the state it keeps, a window as the token it remembers.
 -}
 desugar : Mooi.Program Staging -> Declared -> A.Process -> Result Error Desugared
 desugar sugar declared process =
@@ -166,10 +135,6 @@ access stream sugar =
                 |> Result.map (\offset -> Just (Ir.Window (Just offset)))
 
 
-
--- A KERNEL
-
-
 {-| A kernel, staged: with ⇒ statements still in it if it has any.
 -}
 kernel : Loaded -> A.Process -> Result Error Ir.Kernel
@@ -178,8 +143,7 @@ kernel loaded process =
         |> Result.andThen (kernelOver loaded process)
 
 
-{-| A kernel staged over stream types that need not be the ones it was
-written with: a family's member is staged over the ones it stands in with.
+{-| A kernel staged over stream types that need not be the ones it was written with.
 -}
 kernelOver : Loaded -> A.Process -> Stream -> Result Error Ir.Kernel
 kernelOver loaded process stream =
@@ -203,13 +167,7 @@ unstaged declared process stream desugared =
         (refused (Declared.paramGroups declared process))
 
 
-
--- A FAMILY
-
-
-{-| A process with a `⇒` part way through, with everything it can
-substitute into, however many steps away: the stream processes it may
-become (its members) and the generators it may call.
+{-| A process with a `⇒` part way through, with everything it can substitute into, however far away.
 -}
 family : Loaded -> A.Process -> Result Error (List Ir.Process)
 family loaded root =
@@ -277,8 +235,7 @@ reach loaded root name reached =
                     |> Result.andThen (\visited -> Results.fold (reach loaded root) visited targets)
 
 
-{-| A process can stand in for the root if its tokens are as wide as the
-root's, in and out.
+{-| A process can stand in for the root if its tokens are as wide as the root's, in and out.
 -}
 streamStandingIn : Declared -> Root -> A.Process -> Result Error Stream
 streamStandingIn declared root process =
@@ -319,9 +276,6 @@ visit loaded process stream reached =
             |> Result.map (\made -> { reached | members = reached.members ++ [ made ] })
 
 
-{-| A generator's body for the frame interpreter: its parameters live in the
-frame, and its prologue's declarations are plain locals.
--}
 generator : Loaded -> A.Process -> Result Error Substitute.Generator
 generator loaded process =
     Result.map2
@@ -337,14 +291,6 @@ generator loaded process =
         |> Result.andThen (Staged.stageGenerator loaded.semantics)
 
 
-
--- A PIPELINE
-
-
-{-| pipelines.mooi is asked what the stages are, given the pipeline as
-written, its parameters over their slots, no processes handed to it, and
-what comes in.
--}
 pipeline : Loaded -> A.Process -> List A.PipelineElem -> Result Error Ir.Pipeline
 pipeline loaded process elements =
     refused (Declared.plainStream loaded.declared process.name process.type_)

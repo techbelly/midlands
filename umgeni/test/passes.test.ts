@@ -9,8 +9,6 @@ const staticOps = (library: ReturnType<typeof compileLibrary>, name: string): nu
 
 describe('CSE pass', () => {
   it('shares duplicated subtrees introduced by operator inlining', () => {
-    // ◁'s body `{ a if a < b, b }` uses `a` twice; without CSE the |x| tree
-    // is duplicated inside it.
     const src = [
       '| (a : Real) | : Real',
       '    { -a if a < 0, a }',
@@ -22,7 +20,7 @@ describe('CSE pass', () => {
     ].join('\n');
     const plain = compileLibrary([src], { cse: false });
     const cse = compileLibrary([src], { cse: true });
-    expect(cse.source).toContain('__cse'); // a shared let was introduced
+    expect(cse.source).toContain('__cse');
     expect(staticOps(cse, 'K')).toBeLessThan(staticOps(plain, 'K'));
     for (const v of [0, 8, 9.5, 12, 20]) {
       expect(run(cse.api.K(), [[v]])).toEqual(run(plain.api.K(), [[v]]));
@@ -41,7 +39,6 @@ describe('CSE pass', () => {
       '        >> x + y',
     ].join('\n');
     const s = makeStreamer(compileLibrary([src], { cse: true }), 'K');
-    // s'=2: x=9; s'=3: y=16. A stale merge would give 9+9=18.
     expect(s.push([2])).toEqual([[25]]);
   });
 
@@ -70,8 +67,6 @@ describe('simplify passes', () => {
   });
 
   it('prunes a let nobody reads', () => {
-    // A tuple pattern shares each component under a temp and binds the
-    // names to them: b's temp has no reader, so it goes.
     const lib = single(['        (a, b) = (p.x + 1, p.y + 1)', '        >> a']);
     expect(localsOf(lib, 'K')).toEqual(['#pat#0']);
     expect(run(lib.api.K(), [[3, 7]])).toEqual([[4]]);
@@ -103,14 +98,12 @@ describe('sort fusion', () => {
 
 describe('tail pass', () => {
   const kernel = (library: ReturnType<typeof compileLibrary>, name: string): KernelIR => kernelOf(library.ir, name);
-  // A body needs a list of waiting tokens if some feed of it is not a tail feed.
   const needsWorklist = (body: Statement[]): boolean => [...allStatements(body)].some((s) => s.k === 'feed' && !s.tail);
   it('marks a feed nothing follows, and only that one', () => {
     const library = compileLibrary([gezira('types.nl'), gezira('rasterize.nl')]);
     const feeds = [...allStatements(kernel(library, 'DecomposeBeziers').body)].filter((s) => s.k === 'feed');
     expect(feeds.map((f) => f.k === 'feed' && f.tail === true)).toEqual([false, true]);
     expect(needsWorklist(kernel(library, 'DecomposeBeziers').body)).toBe(true);
-    // RectangleSpans: `>> …; << …` — its one feed is a tail feed, so no worklist.
     expect(needsWorklist(kernel(library, 'RectangleSpans').body)).toBe(false);
   });
   it('leaves prologue feeds alone and changes no output', () => {

@@ -12,24 +12,6 @@ module Umgeni.Concrete exposing
     )
 
 {-| Nile's meaning read with numbers: an interpreter.
-
-What a kernel means is said once, as equations (nile.mooi), and the
-equations leave open what a number is and what it is to emit a token
-(Umgeni.Meaning says how). The compiler answers with symbols, and what is
-left over is code. Here the answers are the plain ones. A number is a
-number. To add is to add. `>>` puts a token on the output, `<<` puts one
-back to be taken next, and a state variable is a slot that is read and
-written. Nothing is compiled: the equations are run for every token.
-
-It is slow, and it is what the compiler is held to. The two read the same
-equations, so a kernel run here and the same kernel compiled must give the
-same stream to the last bit, and the tests ask that of every kernel.
-
-"Numbers" is a little wider than the reals. Any kind of number will do
-that can say what arithmetic is, when it counts as true, and how it lies
-in a token (`Numbers`). On dual numbers (Umgeni.Dual) the same equations
-give every output with its derivatives.
-
 -}
 
 import Array exposing (Array)
@@ -45,19 +27,11 @@ import Umgeni.Scalar as Scalar
 import Umgeni.Shape as Shape exposing (ParamGroup, Shape, Stream)
 
 
-
--- NUMBERS
-
-
-{-| A token as a host has it: so many numbers.
--}
 type alias Token =
     List Float
 
 
-{-| A kind of number, each held as a mooi value so that the equations can
-pass it about. `read` and `write` say how a token holds numbers of this
-kind.
+{-| A kind of number, held as mooi values; `read` and `write` say how a token holds them.
 -}
 type alias Numbers s =
     { num : Float -> Value s
@@ -69,8 +43,6 @@ type alias Numbers s =
     }
 
 
-{-| The reals: a token's numbers are themselves.
--}
 reals : Numbers s
 reals =
     { num = Num
@@ -87,14 +59,7 @@ real value =
     Maybe.withDefault (0 / 0) (Data.number value)
 
 
-
--- THE DOMAIN
-
-
-{-| What a kernel has while it runs: its state slots, kept from token to
-token; and, of the phase in hand (the prologue, one token's step, or the
-flush), the locals it has assigned, the tokens it has emitted and fed back
-(latest first), and the stages it became, if it met a `⇒`.
+{-| A kernel's state slots and, of the phase in hand, its locals, emits and feeds (latest first).
 -}
 type Running
     = Running Work
@@ -120,8 +85,6 @@ idle =
     }
 
 
-{-| Each of the domain's questions, answered plainly.
--}
 domain : Numbers Running -> Domain Running
 domain numbers =
     let
@@ -146,9 +109,6 @@ domain numbers =
     }
 
 
-{-| A local that can be assigned: one more cell of the phase in hand,
-holding its first value.
--}
 newCell : V -> M Running (Cell Running)
 newCell initial store =
     let
@@ -200,13 +160,6 @@ slot index slots =
     Maybe.withDefault Null (Array.get index slots)
 
 
-
--- A LIBRARY, READY TO RUN
-
-
-{-| A program's kernels, and Nile's meaning loaded for it with a kind of
-number.
--}
 type alias Library =
     { numbers : Numbers Running
     , meaning : Meaning Running
@@ -214,9 +167,6 @@ type alias Library =
     }
 
 
-{-| A kernel as the equations take it: its syntax (with the sugar written
-out), its parameters and its stream types.
--}
 type alias Kernel =
     { syntax : V
     , params : List ParamGroup
@@ -244,9 +194,6 @@ kernelsByName contexts =
     Dict.fromList (List.map (\context -> ( context.name, kernel context )) contexts)
 
 
-{-| A kernel by name, with how many numbers its parameters and its tokens
-are.
--}
 type alias KernelInfo =
     { name : String
     , paramWidth : Int
@@ -255,8 +202,6 @@ type alias KernelInfo =
     }
 
 
-{-| The kernels of a program that are wanted, in the order declared.
--}
 kernels : Elaborate.Sources -> Wanted -> List A.Module -> Result String (List KernelInfo)
 kernels sources wanted modules =
     Elaborate.contexts sources wanted modules
@@ -272,12 +217,7 @@ kernelInfo context =
     }
 
 
-
--- ONE KERNEL, RUNNING
-
-
-{-| A kernel started: what the equations made of it (three functions, to
-be called for what they do), and everything it has, between phases.
+{-| A kernel started: what the equations made of it, and everything it has between phases.
 -}
 type alias Machine =
     { kernel : Meaning.Kernel Running
@@ -286,9 +226,7 @@ type alias Machine =
     }
 
 
-{-| How a phase came out: the tokens it emitted and those it fed back, in
-the order it said them, the stages it became, if it met a `⇒`, and the
-kernel as the phase left it.
+{-| How a phase came out: what it emitted and fed back, in the order it said them.
 -}
 type alias Outcome =
     { out : List (List V)
@@ -298,8 +236,6 @@ type alias Outcome =
     }
 
 
-{-| A kernel with its parameters given, which must be enough of them.
--}
 start : Library -> String -> List V -> Result String Machine
 start library name params =
     case Dict.get name library.kernels of
@@ -328,9 +264,6 @@ start library name params =
                 Result.mapError (complaint name) (newMachine library kernel params)
 
 
-{-| The equations are asked what the kernel is, its parameters bound to
-the numbers given; its state starts as they say.
--}
 newMachine : Library -> Kernel -> List V -> Result Mooi.Error Machine
 newMachine library kernel params =
     let
@@ -347,10 +280,6 @@ newMachine library kernel params =
             )
 
 
-{-| One of a kernel's three functions, called. What it emitted, fed back
-and became is gathered as it runs and handed over when it is done; the
-state it leaves is the machine's from then on.
--}
 phase : V -> V -> Machine -> Result Mooi.Error Outcome
 phase function argument machine =
     let
@@ -382,12 +311,7 @@ complaint name why =
             "'" ++ name ++ "' is broken: " ++ reason
 
 
-
--- A KERNEL OVER A WHOLE STREAM
-
-
-{-| The stream a kernel made, and the most tokens that were ever waiting
-(fed back and not yet taken) while another was being worked on.
+{-| The stream a kernel made, and the most tokens ever waiting (fed back and not yet taken).
 -}
 type alias Ran =
     { output : List Token
@@ -395,19 +319,7 @@ type alias Ran =
     }
 
 
-{-| A kernel, given its parameters (as a token holds them) and a whole
-stream, and the stream it makes of it.
-
-The prologue is done as the first token arrives. Then each token is taken
-and the step done for it. A token fed back (`<<`) waits on a pile, and the
-pile is taken from, last fed first, before the next token of the stream.
-When there are no more, the flush.
-
-A `⇒` mid-stream is taken at its word, as the first Nile runtime took it:
-the process becomes the pipeline it names. What it has emitted stands;
-everything still waiting, and the rest of the stream, goes to the pipeline;
-and the pipeline's output is the rest of this kernel's.
-
+{-| A kernel given its parameters (as a token holds them) and a whole stream: the stream it makes.
 -}
 run : Library -> String -> Token -> List Token -> Result String Ran
 run library name params input =
@@ -422,11 +334,6 @@ over library machine input =
         |> Result.andThen (afterPrologue library input)
 
 
-{-| What follows a kernel's prologue. If the prologue became a pipeline,
-the stream goes to it as it arrives, and what the prologue fed back goes
-after it. Otherwise the kernel takes the stream's first token ahead of what
-the prologue fed back.
--}
 afterPrologue : Library -> List Token -> Outcome -> Result Mooi.Error Ran
 afterPrologue library input outcome =
     let
@@ -450,9 +357,7 @@ afterPrologue library input outcome =
             beginning fedBack []
 
 
-{-| A stream part way through a kernel: the tokens waiting (the next to be
-taken first), those yet to arrive, what has come out so far (latest
-first), and the most that have waited.
+{-| A stream part way through a kernel: `waiting` is next to be taken first, `out` latest first.
 -}
 type alias Passing =
     { waiting : List (List V)
@@ -467,10 +372,6 @@ type Step
     | Done Ran
 
 
-{-| One step after another until the stream is done. (The call of itself is
-the last thing done, with no `Result.andThen` around it, so that Elm makes
-a loop of it: a stream can be long.)
--}
 steps : Library -> Machine -> Passing -> Result Mooi.Error Ran
 steps library machine passing =
     case step library machine passing of
@@ -484,10 +385,6 @@ steps library machine passing =
             Err why
 
 
-{-| A token that is waiting is taken, and the kernel's step done for it. If
-none is waiting the next of the stream arrives. If there are no more of
-those either, the flush, and that is all.
--}
 step : Library -> Machine -> Passing -> Result Mooi.Error Step
 step library machine passing =
     case ( passing.waiting, passing.arriving ) of
@@ -546,10 +443,6 @@ afterFlush library passing outcome =
             become library stages { emitted = emitted, toCome = [], mostWaiting = passing.most }
 
 
-{-| The process became a pipeline. What it has emitted stands, the
-pipeline is given everything still to come, and the pipeline's output is
-the rest of this process's.
--}
 become : Library -> V -> { emitted : List Token, toCome : List Token, mostWaiting : Int } -> Result Mooi.Error Ran
 become library stages stream =
     pipeline library stages stream.toCome
@@ -566,10 +459,6 @@ written library tokens =
     List.map library.numbers.write tokens
 
 
-{-| The stages of a `⇒`, each given what the one before made. A stage is a
-kernel and its arguments, or nothing, for `(→)`, which passes the stream
-on.
--}
 pipeline : Library -> V -> List Token -> Result Mooi.Error (List Token)
 pipeline library stages tokens =
     case stages of
@@ -596,8 +485,7 @@ stageOver library stage tokens =
             Err (Mooi.Broken "a stage of a ⇒ is neither a process nor (→)")
 
 
-{-| A stage as the equations say it: a process's name and its arguments,
-each a number.
+{-| A stage as the equations say it: a process's name and its arguments.
 -}
 named : Value s -> Maybe { name : String, args : List (Value s) }
 named stage =
@@ -609,16 +497,7 @@ named stage =
             Nothing
 
 
-
--- THE SAME, AS EQUATIONS SAY IT
-
-
-{-| What a process does to a whole stream, said again: by streams.mooi,
-which is a dozen equations for what `run` above does in Elm. The equations
-are given one thing, `start`, which makes of a stage a running kernel
-whose prologue, step and flush each say what they did. A stream there is a
-list and each token a call deeper, so this is for short streams: it is the
-other's check, and no way to run Nile.
+{-| What `run` makes of a stream, by streams.mooi (given first): its check, for short streams.
 -}
 byStreams : String -> Library -> String -> Token -> List Token -> Result String (List Token)
 byStreams equations library name params input =
@@ -638,17 +517,12 @@ byStreams equations library name params input =
         |> Result.andThen (streamMade library)
 
 
-{-| streams.mooi's `process`, asked what it makes of a stream: the root
-stage is started, and `process` is given the running kernel and the stream.
--}
 processAsked : Library -> Mooi.Program Machines -> Value Machines -> List (Value Machines) -> M Machines (Value Machines)
 processAsked library program root stream =
     startAsValue library root
         |> Mooi.andThen (\machine -> Mooi.callNamed program "process" [ machine, List stream ])
 
 
-{-| Run something with no kernel started yet, for its answer alone.
--}
 fromNoneStarted : M Machines a -> Result Mooi.Error a
 fromNoneStarted action =
     Result.map Tuple.first (action { host = Machines Dict.empty, once = Dict.empty })
@@ -664,15 +538,11 @@ streamMade library made =
             Err "streams.mooi gave something that is not a stream"
 
 
-{-| The kernels the equations have started, by number. Each keeps its own
-state from one phase to the next.
--}
 type Machines
     = Machines (Dict Int Machine)
 
 
-{-| A stage ({name, args}) as a running kernel, the way streams.mooi wants
-one: `prologue`, `step` and `flush`, each answering with what it did.
+{-| A stage ({name, args}) started, as streams.mooi wants one: its `prologue`, `step` and `flush`.
 -}
 startAsValue : Library -> Value Machines -> M Machines (Value Machines)
 startAsValue library stage =
@@ -689,9 +559,6 @@ startAsValue library stage =
                     started machine
 
 
-{-| A machine kept among those running, and the three functions that run
-its phases, for the equations to call.
--}
 started : Machine -> M Machines (Value Machines)
 started machine store =
     let
@@ -714,9 +581,6 @@ started machine store =
         )
 
 
-{-| A phase of one of the kernels the equations started, and what it did,
-as they read it: {out, fed, became}.
--}
 phaseOf : Int -> (Meaning.Kernel Running -> V) -> V -> M Machines (Value Machines)
 phaseOf id which argument store =
     let
@@ -741,15 +605,11 @@ phaseOf id which argument store =
                     )
 
 
-{-| A token of this kernel's numbers, as the stream equations hold one.
--}
 tokenValue : List V -> Value Machines
 tokenValue scalars =
     List (List.map Mooi.plain scalars)
 
 
-{-| A token of the stream equations, as this kernel's numbers.
--}
 asScalars : Value Machines -> List V
 asScalars token =
     List.map Mooi.plain (Maybe.withDefault [] (Data.items token))

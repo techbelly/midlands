@@ -1,37 +1,11 @@
--- Scans and windows are sugar. These equations rewrite them into plain
--- Nile (state, primed updates, ifs), and give back the kernel with what
--- the sugar declared, since a parallel back end works from the
--- declaration and not from the rewriting.
---
--- The plain Nile they build is written as Nile, between ⟦ and ⟧, by the
--- few functions at the foot. The letters and the ways of writing are set
--- out in syntax.mooi, which is read before this file. What comes in is a
--- kernel with its sugar still on it, which syntax.mooi does not show: a ∀
--- there has a `scan` (its with-clause) and a `cons` (the q of p ∷ q), and
--- is looked into field by field.
-
+-- Scans and windows rewritten into plain Nile, with what they declared given back beside the kernel.
 desugar def fieldsOf
   | any (\arm -> arm.cons != null) def.forAlls = windows def
   | otherwise                                  = scanIn def (find (\arm -> arm.scan != null) def.forAlls) fieldsOf
 scanIn def null fieldsOf = {kernel: def, declared: {}}
 scanIn def arm fieldsOf  = scan def arm fieldsOf
 
--- A running sum (or product) within runs of one key, or of several
--- fields that are a key together.
---
---   ∀ pattern with H = ⊕[e] by @key
---
--- becomes three state variables, s#H = identity, k#H = 0 and on#H = 0, and
---
---   ∀ pattern
---       H = { s#H if on#H ∧ key = k#H, identity }
---       …the body…
---       s#H' = H ⊕ e
---       k#H' = key
---       on#H' = 1
---
--- By several, `by (@y, @x)`, there is a k#H for each (k#H#y, k#H#x), every
--- one of which the token's must equal.
+-- ∀ pattern with H = ⊕[e] by @key: a running sum within runs of one key, as state s#H, k#H, on#H.
 scan def arm fieldsOf =
   let declared = arm.scan,
       identity = must (identityOf declared.op) (fmt "'%[…]' has no known identity; scan operators must (so far) be one of + ×" [declared.op]),
@@ -49,14 +23,10 @@ scan def arm fieldsOf =
                forAlls: map (\other -> if other == arm then {...other, pattern: keyed.pattern, scan: null, body: body} else other) def.forAlls},
       declared: {scan: {keys: declared.keys, op: declared.op, identity: identity}}}
 
--- The state that holds the last token's key: one of a name for one key, and
--- one for each field where there are several.
 lastKeyOf declared key
   | length declared.keys == 1 = "k#" ++ declared.name
   | otherwise                 = "k#" ++ declared.name ++ "#" ++ key
 
--- Each key's field under the ∀'s pattern, the pattern as each has left it
--- handed to the next.
 keysOf def pattern keys fieldsOf =
   foldl (\found key -> andKey found (keyOf def found.pattern key fieldsOf)) {pattern: pattern, keys: []} keys
 andKey found one = {pattern: one.pattern, keys: found.keys ++ [one.key]}
@@ -65,21 +35,7 @@ identityOf "+" = 0
 identityOf "×" = 1
 identityOf _   = null
 
--- A window of two: each token with the one after it.
---
---   ∀ p ∷ q [by @key]      …pair…
---   ∀ p ∷ ∅                …end…
---
--- becomes two state variables, prev# = 0 (of the input's type) and
--- on# = 0, and
---
---   ∀ in#
---       if on#
---           if in#.key = prev#.key      p = prev#, q = in#, …pair…
---           else                        p = prev#, …end…
---       prev#' = in#
---       on#' = 1
---   and at the flush:   if on#          p = prev#, …end…
+-- ∀ p ∷ q [by @key] with ∀ p ∷ ∅: each token with the one after it, as state prev# and on#.
 windows def
   | any (\arm -> arm.cons == null) def.forAlls = fail (fmt "'%' mixes plain and windowed ∀ arms" [def.name])
   | otherwise =
@@ -102,9 +58,7 @@ windowsOf def pair end
                    flush: (if end == null then [] else [when (v "on#") atEnd null]) ++ def.flush},
           declared: {window: {key: pair.consKey}}}
 
--- The token's key field, under the ∀'s pattern: a field of the name that
--- binds the whole token, or what a tuple pattern binds in that place (a
--- wildcard there is given a name).
+-- The token's key field under the ∀'s pattern.
 keyOf def pattern@varPat{name} key fieldsOf = {pattern: pattern, key: fieldOf (v name) key}
 keyOf def pattern key fieldsOf
   | def.type.kind != "streamType" = failIn def "a keyed scan needs an explicit stream type"
@@ -119,7 +73,6 @@ keyIs def pattern key place _            =
   {pattern: {...pattern, elements: mapi (\element i -> if i == place then varPat{name: "key#" ++ key} else element) pattern.elements},
    key: v ("key#" ++ key)}
 
--- Plain Nile, built.
 v x             = ⟦ x ⟧
 lit n           = ⟦ n ⟧
 bin op a b      = ⟦ a op b ⟧
@@ -132,12 +85,9 @@ when : Expression → Statements → Statements → Statement
   c yes null = ⟦ if c yes ⟧
   c yes no   = ⟦ if c yes else no ⟧
 
--- A ∀'s pattern, bound to a value: a name is declared, a tuple is taken
--- apart, and a wildcard binds nothing.
 bindPat : Pattern → Expression → Statements
   varPat{name: x} e = [⟦ x = e ⟧]
   p@tuplePat{} e    = [⟦ p = e ⟧]
   _ e               = []
 
--- A refusal that names the kernel.
 failIn def message = fail (fmt "'%': %" [def.name, message])

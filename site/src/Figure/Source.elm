@@ -1,10 +1,5 @@
 module Figure.Source exposing (between, definition, plain, view)
 
-{-| Source text, set to be read: Nile or mooi beside the picture it draws.
-A line that is a comment is marked as one, and so is a line that starts a
-definition (it starts at the margin), which is all the colouring there is.
--}
-
 import Html exposing (Html)
 import Html.Attributes as HA
 
@@ -37,9 +32,7 @@ line text =
         Html.text text
 
 
-{-| The part of a source from the line that starts with one text up to
-the next line after it that starts with another (or to the end, if none
-does).
+{-| From the line that starts with one text up to the next line that starts with another, or to the end.
 -}
 between : String -> String -> String -> String
 between from to source =
@@ -51,9 +44,7 @@ between from to source =
             ""
 
 
-{-| What a Nile source says of a name: the line that starts with it, the
-indented lines under that, and the comment just above. Nothing, if the
-source does not define the name.
+{-| What a Nile source says of a name: its line, the indented lines under it and the comment just above.
 -}
 definition : String -> String -> Maybe String
 definition name source =
@@ -81,8 +72,6 @@ definition name source =
             Nothing
 
 
-{-| The items before the first that is found, and those from it on.
--}
 splitWhere : (a -> Bool) -> List a -> ( List a, List a )
 splitWhere found items =
     case items of

@@ -36,28 +36,6 @@ module Umgeni.Ir exposing
     , statementExprs
     )
 
-{-| The IR: a library's processes, each a kernel (state, a prologue, a body
-for each token and a flush, all in scalar statements) or a pipeline (stages
-by name with their arguments, or builtins that need the whole stream).
-Inside a kernel everything is scalars: records are gone, a token is so many
-Reals.
-
-Fusion (Umgeni.Pass.Fuse) makes of a pipeline a fused one: the pipelines it
-names written out in place, and its kernels gathered into runs, each run to
-be one piece of generated code.
-
-There is no SSA form and no control-flow graph. Expressions are trees,
-control is `if`, and the only names assigned twice are the primed state
-locals. That is close enough to JavaScript, WebAssembly and WGSL to be
-written out as each.
-
-Two modules beside this one turn it to and from other things.
-Umgeni.Ir.Read makes these types of what the equations leave behind when
-Nile's meaning is read with symbols (Umgeni.Staged). Umgeni.Ir.Wire writes
-a module out as JSON for a host.
-
--}
-
 import Dict exposing (Dict)
 import Set
 
@@ -79,13 +57,12 @@ type Statement
     | If ScalarExpr (List Statement) (List Statement)
     | Emit (List ScalarExpr)
     | Feed (List ScalarExpr)
-    | TailFeed (List ScalarExpr) -- a feed that nothing follows: simply the stage's next token (Umgeni.Pass.Tail)
+    | TailFeed (List ScalarExpr)
     | SetState Int ScalarExpr
-    | Forward (List ForwardStage) -- a mid-stream ⇒, as staging leaves it: gone before a kernel is done
+    | Forward (List ForwardStage)
 
 
-{-| A stage of a mid-stream ⇒: a process with its arguments, or `(→)`,
-which passes the stream on as it is.
+{-| A stage of a mid-stream ⇒: a process with its arguments, or `(→)`, which passes the stream on.
 -}
 type ForwardStage
     = Invoke Call
@@ -111,14 +88,11 @@ type alias Kernel =
     }
 
 
-{-| What a kernel was written with, for a back end that would lower it
-another way: a running reduction within key groups, or a window. A key is
-a field of the token, known by its offset there, and a scan's may be
-several fields together.
+{-| What a kernel was written with: a scan within key groups or a window; a key is a token offset.
 -}
 type Access
     = Scan { keys : List Int, operator : String, identity : Float }
-    | Window (Maybe Int) -- the segment key, if segmented
+    | Window (Maybe Int)
 
 
 type alias Pipeline =
@@ -148,8 +122,7 @@ type alias Fused =
     }
 
 
-{-| Kernels one after another, each handing its tokens straight to the
-next; or one of the stages that needs the whole stream (never a `Named`).
+{-| Kernels each handing its tokens straight to the next; or a stage that needs the whole stream.
 -}
 type Run
     = Kernels (List FusedStage)
@@ -159,7 +132,7 @@ type Run
 type alias FusedStage =
     { name : String
     , kernel : Kernel
-    , args : List (List ScalarExpr) -- the kernel's parameters, over the pipeline's
+    , args : List (List ScalarExpr)
     }
 
 
@@ -179,17 +152,13 @@ type alias Host =
     }
 
 
-{-| A process left out of the library, and why. The rest of the library is
-compiled without it.
--}
 type alias Refusal =
     { name : String
     , reason : String
     }
 
 
-{-| A process's parameters by name, each with how many numbers it is: what
-a host needs to call it.
+{-| A process's parameters by name, each with how many numbers it is: what a host needs to call it.
 -}
 type alias Signature =
     { name : String
@@ -197,9 +166,6 @@ type alias Signature =
     }
 
 
-{-| A named record type as a token holds it, for a host that makes tokens:
-how many numbers wide, and where each named field is.
--}
 type alias RecordLayout =
     { name : String
     , width : Int
@@ -207,8 +173,7 @@ type alias RecordLayout =
     }
 
 
-{-| A field by its path (dotted, for a field of a nested record): where it
-starts in the token, and how wide it is.
+{-| A field by its path (dotted, for a field of a nested record), and where it starts in the token.
 -}
 type alias FieldLayout =
     { path : String
@@ -238,10 +203,6 @@ processName process =
             fused.name
 
 
-
--- WALKING A MODULE
-
-
 {-| Every kernel of a module rewritten: by itself, or inside a fused run.
 -}
 mapKernels : (Kernel -> Kernel) -> Module -> Module
@@ -269,17 +230,14 @@ mapKernels rewrite module_ =
     { module_ | processes = List.map inProcess module_.processes }
 
 
-{-| A kernel's three regions of statements, each rewritten. They are
-separate scopes: a prologue runs once, a body for each token, a flush at
-the end.
+{-| A kernel's three regions of statements (prologue, body, flush), each rewritten.
 -}
 mapRegions : (List Statement -> List Statement) -> Kernel -> Kernel
 mapRegions rewrite kernel =
     { kernel | prologue = rewrite kernel.prologue, body = rewrite kernel.body, flush = rewrite kernel.flush }
 
 
-{-| How wide a fused pipeline's input is: its first kernel says, or the
-reduction it starts with.
+{-| How wide a fused pipeline's input is, as its first run of kernels or its first reduction says.
 -}
 inputWidthOf : Fused -> Maybe Int
 inputWidthOf fused =
@@ -299,9 +257,7 @@ inputWidthOf fused =
         |> List.head
 
 
-{-| The output slot that is the input slot `key`, untouched, in every `>>`
-of the body: where the key is to be found by the next stage. None, if no
-slot is.
+{-| The output slot that is the input slot `key`, untouched, in every `>>` of the body, if one is.
 -}
 carried : Kernel -> Int -> Maybe Int
 carried kernel key =
@@ -328,9 +284,7 @@ carried kernel key =
             |> List.head
 
 
-{-| The parameter slots a run reads, in order. A run's output depends on
-its input and these alone, which is what lets a runtime keep it between
-runs.
+{-| The parameter slots a run reads, in order.
 -}
 paramReads : Run -> List Int
 paramReads run =
@@ -348,8 +302,6 @@ paramReads run =
         |> Set.toList
 
 
-{-| The expressions a stage of a pipeline holds, in its branches too.
--}
 stageExprs : Stage -> List ScalarExpr
 stageExprs stage =
     case stage of
@@ -383,10 +335,6 @@ paramsIn expr =
         (allNodes expr)
 
 
-
--- WALKING STATEMENTS
-
-
 {-| Every statement, those inside an `if` after it.
 -}
 allStatements : List Statement -> List Statement
@@ -403,8 +351,7 @@ allStatements statements =
         statements
 
 
-{-| The expressions a statement holds itself (an `if` holds its condition;
-its branches are statements of their own).
+{-| The expressions a statement holds itself: an `if` holds its condition, and not its branches'.
 -}
 statementExprs : Statement -> List ScalarExpr
 statementExprs statement =
@@ -434,8 +381,7 @@ statementExprs statement =
             List.concatMap .args (calls stages)
 
 
-{-| The same statements with every expression rewritten, in the branches of
-an `if` too.
+{-| The same statements with every expression rewritten, in the branches of an `if` too.
 -}
 mapStatements : (ScalarExpr -> ScalarExpr) -> List Statement -> List Statement
 mapStatements rewrite statements =
@@ -496,9 +442,6 @@ mapArguments rewrite stage =
             PassOn
 
 
-{-| How many times each local is read: what tells a pass that a `let` is
-dead, or shared, or read just once.
--}
 localReads : List Statement -> Dict String Int
 localReads statements =
     List.foldl
@@ -512,10 +455,6 @@ localReads statements =
         )
         Dict.empty
         (List.concatMap allNodes (List.concatMap statementExprs (allStatements statements)))
-
-
-
--- WALKING EXPRESSIONS
 
 
 {-| What an operation works on, in order; a leaf has none.
@@ -561,9 +500,6 @@ allNodes expr =
     expr :: List.concatMap allNodes (operands expr)
 
 
-{-| How many operations are in an expression: what the passes count as
-work.
--}
 opCount : ScalarExpr -> Int
 opCount expr =
     case operands expr of
@@ -574,8 +510,6 @@ opCount expr =
             1 + List.sum (List.map opCount parts)
 
 
-{-| An expression with each leaf (not an operation) replaced.
--}
 mapLeaves : (ScalarExpr -> ScalarExpr) -> ScalarExpr -> ScalarExpr
 mapLeaves leaf expr =
     case expr of

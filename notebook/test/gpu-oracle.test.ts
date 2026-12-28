@@ -1,10 +1,3 @@
-// The CPU against what a GPU last produced. CI has no GPU, so the Deno
-// checks (npm run check:lowering, check:samples) record the GPU's answers
-// in fixtures/gpu-oracle.json with npm run record:gpu, and this test holds
-// the CPU to them with the checks' own tolerances. A change to the kernels
-// or the lowering that moves the CPU's answer fails here; a change that
-// moves the GPU's answer needs a real GPU, and a new recording.
-
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { ORACLE_FILE, scenarios, unpack, type Oracle } from '../tools/gpu-scenarios.js';

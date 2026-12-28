@@ -1,6 +1,3 @@
-// The demos through the WebAssembly backend: bit-identical to JS (see
-// umgeni/test/wasm.test.ts), on whole libraries — text through word wrapping
-// and the rasterizer, and the whole tiger.
 import { describe, expect, it } from 'vitest';
 import { compileLibraryFile, read } from '../src/sources.js';
 import { renderText } from '../src/text/host.js';

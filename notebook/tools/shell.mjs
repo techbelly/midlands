@@ -1,25 +1,4 @@
-// The shell every demo page shares. A page in notebook/pages/ is a fragment of
-// named sections; this assembles them in one fixed order, with the nav, the
-// styles and the footer written once, so the pages cannot drift apart:
-//
-//   nav · title (+ one-line lede) · renderer switcher · demo · rendering
-//   performance · how to use · rendering stats · Nile pipeline · description
-//
-// A fragment:
-//   <meta name="width" content="720">          page width in px (optional)
-//   <meta name="script" content="tiger-app.js"> the page's bundle
-//   <style>…</style>                            page-specific styles (optional)
-//   <h1>Tiger</h1>
-//   <section slot="lede">one sentence</section>
-//   <section slot="switcher">…</section>        optional (strokes has none)
-//   <section slot="demo">…</section>
-//   <section slot="help">…</section>
-//   <section slot="stats">…</section>           static lines; #stats is added
-//   <section slot="pipeline">…</section>        extra panels; #nile is added
-//   <section slot="description">…</section>
-//
-// Every page gets the same ids: #perf (the live line under the picture),
-// #stats (the live counts) and #nile (the quoted pipeline).
+// The shell every demo page shares: a page in notebook/pages/ is a fragment of named sections.
 
 const PAGES = [
   ['index.html', 'text'],

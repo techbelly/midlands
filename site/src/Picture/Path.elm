@@ -1,19 +1,16 @@
 module Picture.Path exposing (Command, ellipse, line, numbers, read, rectangle, startsWhereToldTo, stretches, token)
 
-{-| An outline as SVG writes one: commands, each a letter and its numbers.
-This only takes the text apart. What the commands mean is said in Nile
-(PathCubics, in svg.nl), which is given them as tokens.
+{-| An SVG outline's commands: each a letter of M L H V C S Z (lower case when relative) and its numbers.
 -}
 
 
 type alias Command =
-    { letter : Char -- M L H V C S Z, lower case when its numbers are measured from where the pen is
+    { letter : Char
     , numbers : List Float
     }
 
 
-{-| A command as the token PathCubics takes: which command, whether it is
-relative, and six numbers (those it has no use for are 0).
+{-| A command as the token PathCubics takes: which command, whether it is relative, and six numbers.
 -}
 token : Command -> List Float
 token command =
@@ -33,8 +30,7 @@ token command =
     toFloat (which + 1) :: relative :: List.take 6 (command.numbers ++ List.repeat 6 0)
 
 
-{-| A path's commands, a list for each stretch drawn without lifting the
-pen: a stretch starts at each move.
+{-| A path's commands, a list for each stretch drawn without lifting the pen.
 -}
 stretches : List Command -> List (List Command)
 stretches commands =
@@ -55,10 +51,7 @@ stretches commands =
         |> List.filter (not << List.isEmpty)
 
 
-{-| Whether each stretch of a path can be handed over by itself: it can if
-it says outright where it starts. A later stretch that starts with `m`, or
-goes on after a `Z` with no move, starts from where the one before left
-the pen.
+{-| Whether each stretch of a path says outright where it starts, and so can be handed over by itself.
 -}
 startsWhereToldTo : List Command -> Bool
 startsWhereToldTo commands =
@@ -73,10 +66,6 @@ startsWhereToldTo commands =
     in
     List.all (\command -> command.letter /= 'm') later
         && List.all (\command -> command.letter == 'M') afterAClose
-
-
-
--- READING
 
 
 read : String -> Result String (List Command)
@@ -119,8 +108,7 @@ taking letter =
             Nothing
 
 
-{-| Numbers that follow a command's own are the same command again, except
-after a move, where they are lines.
+{-| Numbers after a command's own are the same command again; after a move they are lines.
 -}
 commandsFrom : Maybe Char -> List Lexeme -> Result String (List Command)
 commandsFrom last lexed =
@@ -186,9 +174,6 @@ numbers written =
     List.filterMap number (lexemes written)
 
 
-{-| A path's text as letters and numbers. A number ends at a space or a
-comma, at a letter, at a sign, and at a second point.
--}
 lexemes : String -> List Lexeme
 lexemes written =
     let
@@ -225,13 +210,6 @@ lexemes written =
     List.reverse (ended lastDigits lexed)
 
 
-
--- SHAPES THE FILE NAMES, AS PATHS
-
-
-{-| Four cubics. The number puts each one's two middle points where the
-curve comes within a thousandth of the circle.
--}
 ellipse : Float -> Float -> Float -> Float -> List Command
 ellipse cx cy rx ry =
     let

@@ -1,18 +1,11 @@
 module Picture.Stream exposing (view)
 
-{-| A stream's tokens drawn over the picture as what they are: cubics and
-Béziers as curves, edge samples as a dot in each one's pixel, spans as the
-stretches of row they cover. Pixels are not drawn: the layer is them.
--}
-
 import Picture.Painting exposing (Extent, Token, Tokens(..))
 import Svg exposing (Svg)
 import Svg.Attributes as SA
 
 
-{-| The tokens, on a sheet the size of the picture. `perUnit` is how many
-pixels one of the tokens' own units is: a stream that has not been through
-the view yet is still in the drawing's units.
+{-| The tokens drawn on a sheet the size of the picture; `perUnit` is pixels to one of their own units.
 -}
 view : Extent -> { tokens : Tokens, perUnit : Float } -> List Token -> Svg msg
 view extent stream tokens =
@@ -65,8 +58,6 @@ bezier perUnit token =
             ""
 
 
-{-| An edge sample is at a pixel: a dot in it.
--}
 sample : Token -> String
 sample token =
     case token of
@@ -77,9 +68,6 @@ sample token =
             ""
 
 
-{-| A span is so many pixels of a row from where it starts. One that
-covers nothing, or is no pixels long, paints nothing and is not drawn.
--}
 span : Token -> String
 span token =
     case token of

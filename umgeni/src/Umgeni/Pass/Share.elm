@@ -1,36 +1,12 @@
 module Umgeni.Pass.Share exposing (share)
 
-{-| Sharing: what is worked out twice is worked out once and named.
-
-Elaboration copies expressions freely. An operator's body is written out
-at each use with the arguments' own trees in it; a guard or a broadcast
-repeats an expression for every leaf of a record. This pass finds the
-repeats and gives each a `let`.
-
-Two expressions are the same if they are written the same and nothing they
-read has changed between them. So each gets a key: its text, with every
-state slot and every primed local marked by how many times it has been
-assigned so far. A statement that assigns moves the mark on, and what is
-read after it has another key from what was read before.
-
-A `let` is placed just before the statement that first needs it, and is
-known from there to the end of the block: inside an `if`, to the end of
-that branch. An expression that repeats only across the two branches of an
-`if` is worked out in each (it is not lifted above the `if`).
-
-When a whole tree repeats, so does everything in it, and each part would
-get a `let` of its own though the tree's `let` leaves it one reader. A
-`let` is not free: a comparison given a name must become 1 or 0 and be
-tested again. So, last, a shared `let` read exactly once is put back where
-it is read.
-
--}
-
 import Dict exposing (Dict)
 import Umgeni.Ir as Ir exposing (Module, ScalarExpr(..), Statement(..))
 import Umgeni.Lists exposing (mapThrough)
 
 
+{-| What a kernel works out twice is worked out once and named in a `let`.
+-}
 share : Module -> Module
 share =
     Ir.mapKernels (Ir.mapRegions shareRegion)
@@ -46,10 +22,6 @@ shareRegion statements =
             nameStatements counted.counts statements { fresh = firstFree statements, scopes = [ Dict.empty ], marks = unassigned, pending = [] }
     in
     putBackSingleReads shared
-
-
-
--- KEYS: an expression as text, with what it reads marked
 
 
 {-| How many times each thing that can be assigned has been, so far.
@@ -129,17 +101,10 @@ keyed marks e =
             Keyed ("?(" ++ keyOf kc ++ ";" ++ keyOf kt ++ ";" ++ keyOf kf ++ ")") e [ kc, kt, kf ]
 
 
-
--- FIRST: how often each operation occurs
-
-
 type alias Counts =
     Dict String Int
 
 
-{-| The counts so far, and the marks as they stand where the count has got
-to.
--}
 type alias Counting =
     { counts : Counts
     , marks : Marks
@@ -178,15 +143,13 @@ countExpr (Keyed key _ parts) counts =
             |> Dict.update key (\n -> Just (Maybe.withDefault 0 n + 1))
 
 
-
--- SECOND: a `let` for each operation that occurs twice or more
-
-
+{-| What has a name by key, innermost block first, and the `let`s pending for the statement in hand.
+-}
 type alias Naming =
-    { fresh : Int -- the number of the next name
-    , scopes : List (Dict String String) -- what has a name already, by key: this block's first, then each block around it
+    { fresh : Int
+    , scopes : List (Dict String String)
     , marks : Marks
-    , pending : List Statement -- the `let`s made for the statement in hand, latest first: they go before it
+    , pending : List Statement
     }
 
 
@@ -196,8 +159,7 @@ nameStatements counts statements start =
         |> Tuple.mapFirst List.concat
 
 
-{-| A statement with its expressions rewritten, after the `let`s they
-needed.
+{-| A statement with its expressions rewritten, after the `let`s they needed.
 -}
 nameStatement : Counts -> Statement -> Naming -> ( List Statement, Naming )
 nameStatement counts statement naming =
@@ -210,9 +172,7 @@ nameStatement counts statement naming =
     )
 
 
-{-| A statement with its expressions rewritten, the `let`s they need left
-pending. What an `if`'s branches name is theirs alone, and is forgotten
-after it.
+{-| A statement with its expressions rewritten, the `let`s they need left pending.
 -}
 rewrite : Counts -> Statement -> Naming -> ( Statement, Naming )
 rewrite counts statement naming =
@@ -262,18 +222,12 @@ rewrite counts statement naming =
             ( If newCond newThen newElse, afterElse )
 
 
-{-| One branch of an `if`. A branch is a block of its own: the `let`s it
-needs go inside it, and the names it gives end where it ends.
--}
 branch : Counts -> List Statement -> Naming -> ( List Statement, Naming )
 branch counts statements naming =
     nameStatements counts statements { naming | pending = [], scopes = Dict.empty :: naming.scopes }
         |> Tuple.mapSecond (\atItsEnd -> { atItsEnd | pending = naming.pending, scopes = naming.scopes })
 
 
-{-| An expression with what repeats in it named. The `let`s it needs are
-left pending.
--}
 nameExpr : Counts -> Keyed -> Naming -> ( ScalarExpr, Naming )
 nameExpr counts (Keyed key e parts) naming =
     if List.isEmpty parts then
@@ -299,9 +253,6 @@ nameExpr counts (Keyed key e parts) naming =
                     ( rewritten, afterParts )
 
 
-{-| A new `let` for an expression, which is known by its key from here to
-the end of the block.
--}
 letFor : String -> ScalarExpr -> Naming -> ( ScalarExpr, Naming )
 letFor key e naming =
     let
@@ -332,8 +283,7 @@ remember key name scopes =
             [ Dict.singleton key name ]
 
 
-{-| Names start past any the region already has, so the pass can be run
-over what it made.
+{-| The number of the first shared name the region does not already have.
 -}
 firstFree : List Statement -> Int
 firstFree statements =
@@ -361,10 +311,6 @@ isShared name =
     String.startsWith "#cse" name
 
 
-
--- THIRD: a shared `let` read once goes back to its reader
-
-
 putBackSingleReads : List Statement -> List Statement
 putBackSingleReads statements =
     Tuple.first (putBack (Ir.localReads statements) statements Dict.empty)
@@ -382,8 +328,7 @@ putBack reads statements taken =
         |> Tuple.mapFirst List.concat
 
 
-{-| A statement with what was taken away written back into it; or nothing,
-for a shared `let` read once, which is taken away itself.
+{-| A statement with what was taken away written back in; or nothing, for a shared `let` read once.
 -}
 putBackIn : Dict String Int -> Statement -> Taken -> ( List Statement, Taken )
 putBackIn reads statement taken =
@@ -409,8 +354,7 @@ putBackIn reads statement taken =
             ( Ir.mapStatements (fill taken) [ statement ], taken )
 
 
-{-| An expression with each `let` that was taken away written out where it
-was read.
+{-| An expression with each `let` that was taken away written out where it was read.
 -}
 fill : Taken -> ScalarExpr -> ScalarExpr
 fill taken e =
@@ -420,10 +364,6 @@ fill taken e =
 
         _ ->
             Ir.mapOperands (fill taken) e
-
-
-
--- HELPERS
 
 
 withOperands : ScalarExpr -> List ScalarExpr -> ScalarExpr

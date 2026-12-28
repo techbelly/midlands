@@ -1,19 +1,3 @@
-// A Cairo-like drawing context whose every operation is compiled Nile: fill
-// (either rule), stroke (caps, joins, dashes), clip to a path, paint with a
-// gradient. The host builds paths (path.ts) and writes the pixels Nile
-// produces (spans.ts); nothing geometric happens here. DOM-free, so the
-// samples render headless in tests as well as on the page.
-//
-// A Sheet draws onto a Target. CpuTarget rasterizes and paints into an
-// image, with clips, textures, images and meshes. GpuTarget collects each
-// fill or stroke as its clipped beziers, a colour and the name of the
-// pipeline that rasterizes them (RasterizePixels or its even-odd twin,
-// lowered from their IR by the page), for gpu/present.ts to run; the
-// geometry (flatten, stroke, dash, clip to the page) is the same Nile, on
-// the CPU, as the tiger does it. What the presenter cannot draw — a clip, a
-// texture, an image, a mesh — GpuTarget refuses with CpuOnly, naming why,
-// and the page draws that scene on the CPU.
-
 import { IDENTITY, type Api, type Matrix } from '../vector/draw.js';
 import { writePixels, type ImgLike } from '../vector/spans.js';
 import { path, type Path } from './path.js';
@@ -24,10 +8,7 @@ export { IDENTITY, type Matrix } from '../vector/draw.js';
 export const translate = (x: number, y: number): Matrix => [1, 0, 0, 1, x, y];
 export const scale = (x: number, y: number): Matrix => [x, 0, 0, y, 0, 0];
 export const rotate = (t: number): Matrix => [Math.cos(t), Math.sin(t), -Math.sin(t), Math.cos(t), 0, 0];
-// ReadImage, the process the host supplies (nl/samples.nl): the pixel
-// under a point, premultiplied, transparent outside the image. The images
-// are kept in a table; a process parameter is a number, so an image is
-// known to Nile by its index.
+// ReadImage, the process the host supplies: the premultiplied pixel under a point, of image P[0].
 export function readImage(images: ImgLike[]): (P: number[]) => Op {
   return (P) => {
     const img = images[P[0]];
@@ -55,25 +36,22 @@ export interface Stroke {
   width: number;
   cap?: Cap;
   join?: Join;
-  miterLimit?: number; // Cairo's default is 10
-  dash?: { pattern: number[]; offset: number }; // 1, 2 or 4 lengths
+  miterLimit?: number;
+  dash?: { pattern: number[]; offset: number };
 }
 
 /** Why a scene is drawn on the CPU: the page says so beside it. */
 export class CpuOnly extends Error {}
 
-const CAP: Record<Cap, number> = { butt: 0, round: -1, square: 1 }; // gezira's c
-const nileColor = (c: Rgba) => [c[3], c[0], c[1], c[2]]; // gezira's (a, r, g, b)
+const CAP: Record<Cap, number> = { butt: 0, round: -1, square: 1 };
+const nileColor = (c: Rgba) => [c[3], c[0], c[1], c[2]];
 
 /** A Coons patch: four cubic sides (8 numbers each) and four corner colours. */
 export interface Patch { T: number[]; B: number[]; L: number[]; R: number[]; colors: [Rgba, Rgba, Rgba, Rgba] }
 
-/** Where a Sheet's shapes end up. The geometry is the Sheet's: a target is
- *  handed beziers already flattened (and, for a stroke, outlined). */
+/** Where a Sheet's shapes end up: handed beziers in page space, already flattened or outlined. */
 export interface Target {
-  /** Paint beziers, in page space, in one colour under a fill rule. */
   shade(beziers: number[][], color: Rgba, rule: Rule): void;
-  /** From now on, paint only inside these beziers (and any clip already set). */
   clip(beziers: number[][]): void;
   resetClip(): void;
   paintTexture(texture: 'PaintSky' | 'PaintSun', beziers: number[][]): void;
@@ -82,8 +60,7 @@ export interface Target {
 }
 
 export class Sheet {
-  /** `k` scales the page: Cairo's samples are drawn for 256 × 256, and a
-   *  sheet with k = 2 draws the same picture on a 512 × 512 target. */
+  /** `k` scales the page: with k = 2, a picture drawn for 256 × 256 is drawn on a 512 × 512 target. */
   constructor(private readonly nile: Api, private readonly target: Target, private readonly k = 1) {}
 
   fill(path: Path, color: Rgba, rule: Rule = 'winding'): void {
@@ -91,7 +68,7 @@ export class Sheet {
   }
 
   stroke(path: Path, color: Rgba, s: Stroke): void {
-    const l = s.join === 'round' ? -1 : s.join === 'bevel' ? 1 : (s.miterLimit ?? 10); // gezira's l
+    const l = s.join === 'round' ? -1 : s.join === 'bevel' ? 1 : (s.miterLimit ?? 10);
     const c = CAP[s.cap ?? 'butt'];
     const w = s.width * this.k;
     const outline = path.subpaths.flatMap((sub) => {
@@ -110,25 +87,20 @@ export class Sheet {
     this.target.resetClip();
   }
 
-  /** Fill a path with one of the samples' textures (nl/samples.nl). */
   paintTexture(texture: 'PaintSky' | 'PaintSun', path: Path): void {
     this.target.paintTexture(texture, this.flatten(this.at(path.cubics)));
   }
 
-  /** Maps composed in order, the first applied last, as Cairo's translate,
-   *  rotate and scale calls build the transform (roda/vector.nl's Compose). */
+  /** Maps composed in order, the first applied last, as Cairo's translate, rotate and scale do. */
   matrix(...maps: Matrix[]): Matrix {
     return this.nile.Compose().run(maps.map((m) => [...m]))[0] as unknown as Matrix;
   }
 
-  /** Cairo's paint with an image source: the whole page (within the clip)
-   *  from the image placed by M (the transform in force), either once or
-   *  repeated as a pattern, whose own matrix maps user space to the image. */
+  /** Paints the page (within the clip) from the image placed by M, once or repeated as a pattern. */
   paintImage(image: ImgLike, M: Matrix, extend: 'none' | 'repeat' = 'none', pattern: Matrix = IDENTITY): void {
     this.target.paintImage(image, this.k === 1 ? M : this.matrix(scale(this.k, this.k), M), extend, pattern);
   }
 
-  /** A mesh gradient: Coons patches (roda/patch.nl). */
   paintMesh(patches: Patch[]): void {
     const side = (s: number[]) => s.map((v) => v * this.k);
     this.target.paintMesh(this.k === 1 ? patches : patches.map((p) => ({ ...p, T: side(p.T), B: side(p.B), L: side(p.L), R: side(p.R) })));
@@ -138,17 +110,15 @@ export class Sheet {
     return this.nile.FlattenCubics().run(cubics);
   }
 
-  // Cubics scaled to the page: the sheet's one piece of geometry.
+  // Cubics scaled to the page.
   private at(cubics: readonly number[][]): number[][] {
     return this.k === 1 ? (cubics as number[][]) : cubics.map((c) => c.map((v) => v * this.k));
   }
 }
 
-/** Draws into an image on the CPU: every operation is compiled Nile, and
- *  the host writes the pixels Nile produces (spans.ts). */
 export class CpuTarget implements Target {
   private clipSpans: number[][] | null = null;
-  private pageSpans: number[][] | null = null; // the whole page's coverage, once asked for
+  private pageSpans: number[][] | null = null;
   private readonly box: { min: number[]; max: number[] };
   private readonly images: ImgLike[] = [];
 
@@ -196,27 +166,24 @@ export class CpuTarget implements Target {
     return (rule === 'evenodd' ? this.nile.FillEvenOdd(this.box) : this.nile.FillWinding(this.box)).run(beziers);
   }
 
-  // Spans inside the clip: Intersect joins two coverage streams pixel by
-  // pixel, so its points come back as one-pixel spans. No clip: the spans.
+  // Spans inside the clip, as one-pixel spans; with no clip, the spans as given.
   private withinClip(spans: number[][]): number[][] {
     if (!this.clipSpans) return spans;
     return this.nile.Intersect().run([...spans, ...this.clipSpans]).map((p) => [p[0], p[1], p[2], 1]);
   }
 
-  // The whole page as coverage spans, for painting an image over it.
+  // The whole page as coverage spans.
   private page(): number[][] {
     return this.pageSpans ??= this.coverage(this.nile.FlattenCubics().run(path().rectangle(0, 0, this.img.width, this.img.height).build().cubics), 'winding');
   }
 
-  // An image's slot in the host's ReadImage table, adding it on first use.
   private imageIndex(image: ImgLike): number {
     const i = this.images.indexOf(image);
     return i >= 0 ? i : this.images.push(image) - 1;
   }
 }
 
-/** Collects batches for the GPU presenter: the beziers clipped to the page,
- *  the colour, and the rasterizer. Refuses what the presenter cannot draw. */
+/** Collects batches for the GPU presenter; throws CpuOnly for what the presenter cannot draw. */
 export class GpuTarget implements Target {
   private readonly box: { min: number[]; max: number[] };
 
@@ -245,7 +212,6 @@ export class GpuTarget implements Target {
   }
 }
 
-// Cairo repeats an odd-length pattern to make its on and off lengths alternate.
 function dashLengths(p: number[]): [number, number, number, number] {
   if (p.length === 1) return [p[0], p[0], p[0], p[0]];
   if (p.length === 2) return [p[0], p[1], p[0], p[1]];

@@ -1,4 +1,3 @@
-// The TrueType reader against the bundled Source Serif 4 (OFL, fonts/).
 import { describe, expect, it } from 'vitest';
 import { compileLibraryFile } from '../src/sources.js';
 import { renderText } from '../src/text/host.js';
@@ -8,20 +7,16 @@ import { sourceSerif, twemoji } from './fixtures.js';
 const font = sourceSerif();
 const library = compileLibraryFile('notebook/nl/text.nl-lib');
 
-// Closed contours: each bezier ends where the next begins, except at contour
-// ends; count the contour breaks.
 const contours = (bs: number[][]) => bs.filter((b, i) => i === 0 || b[0] !== bs[i - 1][4] || b[1] !== bs[i - 1][5]).length;
 
 describe('TrueType reader', () => {
   it('reads metrics', () => {
     expect(font.lineHeight).toBeGreaterThan(1);
     expect(font.lineHeight).toBeLessThan(2);
-    expect(font.glyphFor('m').advance).toBeGreaterThan(font.glyphFor('i').advance); // proportional
+    expect(font.glyphFor('m').advance).toBeGreaterThan(font.glyphFor('i').advance);
   });
 
   it('converts outlines to closed quadratic contours', () => {
-    // (Variable fonts keep overlapping contours — an 'l' is stem + serifs —
-    // which nonzero winding fills correctly, so counts are not asserted.)
     for (const ch of 'OBlgé&') {
       const bs = font.glyphFor(ch).beziers;
       expect(bs.length).toBeGreaterThan(0);
@@ -30,19 +25,19 @@ describe('TrueType reader', () => {
         expect(bs[i].every(Number.isFinite)).toBe(true);
         const last = i === bs.length - 1 || bs[i + 1][0] !== bs[i][4] || bs[i + 1][1] !== bs[i][5];
         if (last) {
-          expect([bs[i][4], bs[i][5]]).toEqual([bs[start][0], bs[start][1]]); // closed
+          expect([bs[i][4], bs[i][5]]).toEqual([bs[start][0], bs[start][1]]);
           start = i + 1;
         }
       }
     }
-    expect(contours(font.glyphFor('O').beziers)).toBe(2); // outer + counter
+    expect(contours(font.glyphFor('O').beziers)).toBe(2);
   });
 
   it('handles composite glyphs, spaces, and unmapped characters', () => {
-    expect(contours(font.glyphFor('é').beziers)).toBeGreaterThan(contours(font.glyphFor('e').beziers)); // e + accent
+    expect(contours(font.glyphFor('é').beziers)).toBeGreaterThan(contours(font.glyphFor('e').beziers));
     expect(font.glyphFor(' ').beziers).toHaveLength(0);
     expect(font.glyphFor(' ').advance).toBeGreaterThan(0);
-    expect(font.glyphFor('\u{10FFFD}').advance).toBeGreaterThanOrEqual(0); // .notdef
+    expect(font.glyphFor('\u{10FFFD}').advance).toBeGreaterThanOrEqual(0);
   });
 
   it('renders through the compiled text pipeline', () => {
@@ -50,7 +45,6 @@ describe('TrueType reader', () => {
     const H = 30;
     const { spans } = renderText(library, 'Oo', { size: 24, width: W, height: H, margin: 2, lineHeight: font.lineHeight, glyphs: font.glyphFor });
     const cov = paintCoverage(spans, W, H);
-    // The capital O's counter is empty, its sides inked, along the mid row.
     const row = Array.from({ length: 22 }, (_, x) => cov[14 * W + 2 + x]);
     expect(Math.max(...row.slice(0, 5))).toBeGreaterThan(0.8);
     expect(Math.min(...row.slice(7, 12))).toBeLessThan(0.05);
@@ -70,9 +64,9 @@ describe('colour emoji (COLR/CPAL, Twemoji)', () => {
 
   it('falls back per character, onto the primary font baseline', () => {
     const glyphs = fallback(font, emoji);
-    expect(glyphs('a')).toBe(font.glyphFor('a')); // the text font has it
+    expect(glyphs('a')).toBe(font.glyphFor('a'));
     const e = glyphs('😀');
-    expect(e.colors).toBeDefined(); // from the emoji font
+    expect(e.colors).toBeDefined();
     const dy = font.ascent - emoji.ascent;
     expect(e.beziers[0][1]).toBeCloseTo(emoji.glyphFor('😀').beziers[0][1] + dy, 12);
   });
@@ -80,10 +74,9 @@ describe('colour emoji (COLR/CPAL, Twemoji)', () => {
   it('lays out into colour runs, one per colour change, in painting order', () => {
     const glyphs = fallback(font, emoji);
     const runs = colorRuns(library.api, library.api.TextLayout({ w: 20, lh: font.lineHeight }), 'ab 😀 cd', glyphs);
-    expect(runs[0].color).toBeNull(); // 'ab ' in the text colour
-    expect(runs.at(-1)!.color).toBeNull(); // ' cd'
-    expect(runs.slice(1, -1).every((r) => r.color !== null)).toBe(true); // the emoji's layers
-    // Variation selectors and joiners are invisible, not .notdef boxes.
+    expect(runs[0].color).toBeNull();
+    expect(runs.at(-1)!.color).toBeNull();
+    expect(runs.slice(1, -1).every((r) => r.color !== null)).toBe(true);
     expect(colorRuns(library.api, library.api.TextLayout({ w: 20, lh: 1 }), '❤️', glyphs).every((r) => r.color !== null)).toBe(true);
   });
 });

@@ -1,11 +1,6 @@
 module Figure.Number exposing (decimal, grouped)
 
-{-| Numbers as a page shows them.
--}
 
-
-{-| To so many places.
--}
 decimal : Int -> Float -> String
 decimal places x =
     let

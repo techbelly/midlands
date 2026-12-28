@@ -1,13 +1,3 @@
-// Nile's meaning, run on dual numbers (umgeni/src/Umgeni/Dual.elm): the
-// equations of nile.mooi are the interpreter's, unchanged, and every output
-// comes with its derivatives. The oracle is the interpreter itself, moved a
-// little each way: a central finite difference along each direction.
-//
-// What this holds the derivative to is the program, not the geometry.
-// DecomposeBeziers puts a split point on the pixel grid when it is within
-// 0.1 of it, so the coverage gezira computes is a sawtooth about the true
-// area as a control point moves, and its slope is the sawtooth's. The
-// derivative here is exactly that slope.
 import { describe, expect, it } from 'vitest';
 import { groupBy, pipeline, reduceBy, run, type Op } from '../../runtime/cpu/runtime.js';
 import { dualToken, interpreter } from './interpret.js';
@@ -17,16 +7,14 @@ const unit = (width: number, at: number): number[] => Array.from({ length: width
 
 describe('RasterizeParallel on dual numbers: each pixel\'s coverage with its derivatives', () => {
   const sources = [gezira('types.nl'), gezira('bezier.nl'), gezira('rasterize.nl'), gezira('texture.nl'), roda('rasterize-parallel.nl')];
-  // The pipeline as roda/rasterize-parallel.nl says it, on duals in n
-  // directions (none: on the reals). An EdgeSample is (x, y, a, h):
-  // ReduceBy adds a and h, and so each direction's a and h.
+  // roda/rasterize-parallel.nl's pipeline, on duals in n directions (none: on the reals).
   const rasterize = (n: number): Op => {
     const kernel = interpreter(sources, n).op;
     const add = (a: number, b: number) => a + b;
     const summed = Array.from({ length: 1 + n }, (_, j) => [{ index: 4 * j + 2, fn: add }, { index: 4 * j + 3, fn: add }]).flat();
     return pipeline([kernel('DecomposeBeziers'), groupBy([1, 0]), reduceBy([1, 0], summed), kernel('WindScan'), kernel('SpansOf')]);
   };
-  // A CoverageSpan is (x, y, c, l): each pixel's coverage and its derivatives.
+  // Each pixel's coverage and its derivatives, from spans in n directions.
   const pixels = (spans: number[][], n: number): Map<string, number[]> => {
     const m = new Map<string, number[]>();
     for (const s of spans) {
@@ -50,7 +38,6 @@ describe('RasterizeParallel on dual numbers: each pixel\'s coverage with its der
   ];
 
   for (const [name, shape] of SHAPES) {
-    // One direction per coordinate of each point.
     const n = 2 * shape.points.length;
     const withDerivatives = () => {
       const input = shape.beziers.map((b) => dualToken(b.flatMap((i) => shape.points[i]), n, (d) => b.flatMap((i) => [d === 2 * i ? 1 : 0, d === 2 * i + 1 ? 1 : 0])));
@@ -78,25 +65,22 @@ describe('RasterizeParallel on dual numbers: each pixel\'s coverage with its der
           expect(Math.abs(derivative - difference), `pixel ${key}, direction ${d}`).toBeLessThan(1e-6);
         }
       }
-      expect(moving).toBeGreaterThan(50); // the edge pixels do move
+      expect(moving).toBeGreaterThan(50);
     });
   }
 });
 
-// A stroke's offset curve as its offset and its bezier move: parameters, a
-// generator that becomes itself twice over (mid-stream ⇒), and √ and /.
 describe('OffsetBezier on dual numbers: the offset curve with its derivatives', () => {
   const offset = (n: number, params: number[]) => interpreter(strokeSources(), n).run('OffsetBezier', params, []);
-  const params = [1.5, 1, 1, 6, 1.5, 8, 7]; // o, then Z = (A, B, C)
+  const params = [1.5, 1, 1, 6, 1.5, 8, 7];
   const n = params.length;
 
   it('the derivatives are the finite differences', () => {
     const got = offset(n, dualToken(params, n, (d) => unit(n, d)));
     const want = offset(0, params);
-    expect(want.length).toBeGreaterThan(1); // it subdivided
+    expect(want.length).toBeGreaterThan(1);
     expect(got.map((t) => t.slice(0, 6))).toEqual(want);
     const h = 1e-6;
-    // Each parameter moved each way, all asked of the interpreter at once.
     const movedBy = (d: number, by: number) => ({ process: 'OffsetBezier', params: params.map((p, i) => (i === d ? p + by : p)), input: [] });
     const differenced = interpreter(strokeSources()).runs(params.flatMap((_, d) => [movedBy(d, h), movedBy(d, -h)])).map((ran) => ran.output);
     for (let d = 0; d < n; d++) {
@@ -109,11 +93,8 @@ describe('OffsetBezier on dual numbers: the offset curve with its derivatives', 
   });
 });
 
-// One side of a stroke over a stream: a process that becomes another at
-// each token, with tokens pending as it does, as the width and every point
-// of the path move.
 describe('StrokeOneSide on dual numbers: a stream through mid-stream ⇒', () => {
-  const params = [3, 2, 1]; // width, miter limit, cap
+  const params = [3, 2, 1];
   const path = [[1, 1, 5, 0.5, 9, 2], [9, 2, 12, 5, 11, 9]];
   const all = [...params, ...path.flat()];
   const n = all.length;
@@ -124,7 +105,6 @@ describe('StrokeOneSide on dual numbers: a stream through mid-stream ⇒', () =>
       dualToken(params, n, (d) => unit(params.length, d)),
       path.map((t, i) => dualToken(t, n, (d) => unit(6, d - params.length - 6 * i))),
     );
-    // On the reals: with every number as given, and with each moved each way, asked at once.
     const at = (values: number[]) => ({ process: 'StrokeOneSide', params: values.slice(0, 3), input: [values.slice(3, 9), values.slice(9, 15)] });
     const h = 1e-6;
     const movedBy = (d: number, by: number) => at(all.map((v, i) => (i === d ? v + by : v)));
@@ -141,10 +121,6 @@ describe('StrokeOneSide on dual numbers: a stream through mid-stream ⇒', () =>
   });
 });
 
-// What does not move has no derivative where the rule alone would not say
-// so: √ at 0 is 0/0 by the rule, and still by this. Asked of three small
-// kernels, in two directions: a token is its values and then each
-// direction's derivatives of them.
 describe('dual numbers: what is still stays still', () => {
   const sources = [
     gezira('types.nl'),
@@ -158,7 +134,6 @@ describe('dual numbers: what is still stays still', () => {
     expect(on.run('Root', [], [[0, 1, 0]])).toEqual([[0, Infinity, 0]]);
   });
   it('and a comparison, a truth value, ⌊ ⌋ and ⌈ ⌉ of what moves are constants', () => {
-    // (1, 2), each moving along the first direction
     expect(on.run('Compared', [], [[1, 2, 1, 1, 0, 0]])).toEqual([[1, 1, 0, 0, 0, 1, 1, 1, ...new Array<number>(16).fill(0)]]);
     expect(on.run('Rounded', [], [[1.5, 1, 0]])).toEqual([[0, 1, 2, 0, 0, 0, 0, 0, 0]]);
   });

@@ -17,27 +17,6 @@ module Umgeni.Meaning exposing
     , streamTypes
     )
 
-{-| What Nile means, ready to be read.
-
-The meaning is equations: values.mooi (records, broadcasting, lifting) and
-nile.mooi (a kernel, its state, one token's step, statements, expressions).
-They write Nile as Nile is written, between ⟦ and ⟧, and syntax.mooi, read
-before them, says what each such piece is in the syntax tree.
-The equations do not say what a number is, or what it is to emit a token.
-They ask a `Domain` for that, and so they can be read more than one way:
-
-  - with symbols (Umgeni.Staged), where a number is an expression and to
-    emit is to write a statement down: what is left is IR, and the reading
-    is the compiler's front end;
-  - with numbers (Umgeni.Concrete), where a number is a number and to emit
-    is to emit: the reading is an interpreter.
-
-This module is what the two share: the domain's eleven questions, what the
-equations may ask about the program (its types, operators and processes),
-names bound to values, and the equations loaded with all of it.
-
--}
-
 import Dict exposing (Dict)
 import Mooi exposing (M, Value(..), andThen, fn0, fn1, fn2, fn3, pure1, pure2, pure3, succeed)
 import Mooi.Data as Data exposing (record, text)
@@ -48,57 +27,51 @@ import Nile.Encode
 import Umgeni.Shape as Shape exposing (Shape, Stream)
 
 
-
--- THE DOMAIN
-
-
-{-| Everything a reading must say. A scalar is whatever the reading takes a
-number to be, held as a mooi value; the equations pass scalars about and
-never look inside one.
+{-| Everything a reading must say; a scalar is whatever the reading takes a number to be.
 -}
 type alias Domain s =
     { num :
         Float
-        -> Value s -- a number written in the program
+        -> Value s
     , bin :
         String
         -> Value s
         -> Value s
-        -> Value s -- add, sub, mul, div, lt, le, gt, ge, eq, ne, and, or
+        -> Value s
     , un :
         String
         -> Value s
-        -> Value s -- neg, not, sqrt, floor, ceil
+        -> Value s
     , select :
         Value s
         -> Value s
         -> Value s
-        -> Value s -- the second if the first is true, or else the third
+        -> Value s
     , share :
         String
         -> Value s
-        -> M s (Value s) -- a value worked out once, here, under a name
+        -> M s (Value s)
     , cell :
         String
         -> Value s
-        -> M s (Cell s) -- a variable that can be assigned (a primed state local)
+        -> M s (Cell s)
     , branch :
         Value s
         -> M s ()
         -> M s ()
-        -> M s () -- one thing done or another
+        -> M s ()
     , emit :
         List (Value s)
-        -> M s () -- `>>`
+        -> M s ()
     , feed :
         List (Value s)
-        -> M s () -- `<<`
+        -> M s ()
     , state :
         Int
-        -> Cell s -- one of the kernel's slots, kept from token to token
+        -> Cell s
     , forward :
         Value s
-        -> M s () -- a `⇒` mid-stream: the process becomes these stages
+        -> M s ()
     }
 
 
@@ -108,8 +81,7 @@ type alias Cell s =
     }
 
 
-{-| The domain as the equations call it: `D.num`, `D.emit`,
-`(D.state i).get ()`.
+{-| The domain as the equations call it: `D.num`, `D.emit`, `(D.state i).get ()`.
 -}
 asValue : Domain s -> Value s
 asValue domain =
@@ -146,10 +118,6 @@ doing function =
 done : M s () -> M s (Value s)
 done =
     Mooi.map (\_ -> Null)
-
-
-
--- THE BUILTIN OPERATORS, as Nile spells them
 
 
 binary : Dict String String
@@ -196,12 +164,7 @@ prim domain op args =
             Mooi.broken ("'" ++ text op ++ "' is not a builtin operator of so many arguments")
 
 
-
--- THE PROGRAM, as the equations ask about it
-
-
-{-| A user operator: its parameters, each a name and a shape, its result's
-shape, and its body.
+{-| An operator the program defines.
 -}
 type alias OpEntry =
     { params : List { name : String, shape : Shape }
@@ -210,19 +173,20 @@ type alias OpEntry =
     }
 
 
+{-| What the equations may ask about the program: its types, its operators and its processes' parameters.
+-}
 type alias ProgramInfo =
     { resolve :
         A.Type
-        -> Result String Shape -- a type of the syntax tree, as a shape
-    , ops : Dict String OpEntry -- the operators the program defines, by key
+        -> Result String Shape
+    , ops : Dict String OpEntry
     , params :
         String
-        -> Maybe (Result String (List Shape)) -- a process's parameters' shapes, one for each name
+        -> Maybe (Result String (List Shape))
     }
 
 
-{-| A host function that can refuse: its complaint is the program's fault,
-not the compiler's.
+{-| A host function that can refuse: its complaint is the program's fault, not the compiler's.
 -}
 hostFunction : Result String (Value s) -> M s (Value s)
 hostFunction answer =
@@ -247,8 +211,7 @@ program info =
         ]
 
 
-{-| The shapes of a process's parameters, or the missing value for a name
-that is no process.
+{-| The shapes of a process's parameters, or the missing value for a name that is no process.
 -}
 paramShapes : ProgramInfo -> String -> M s (Value s)
 paramShapes info name =
@@ -273,17 +236,12 @@ operator entry =
         ]
 
 
-{-| The shape of a type the equations ask about: they hand over a piece of
-the syntax tree.
+{-| The shape of a type the equations ask about, handed over as a piece of the syntax tree.
 -}
 shapeAsked : (A.Type -> Result String Shape) -> Value s -> Result String Shape
 shapeAsked resolve type_ =
     Result.fromMaybe "the semantics asked about something that is not a type" (Nile.Decode.type_ type_)
         |> Result.andThen resolve
-
-
-
--- NAMES BOUND TO VALUES
 
 
 {-| An environment is a record, and binding a name makes a new one.
@@ -313,8 +271,7 @@ bind environment name value =
             environment
 
 
-{-| Names bound to values, one for one; a name with no value to go with it
-is bound to the missing value.
+{-| Names bound to values, one for one; a name with no value to go with it has the missing value.
 -}
 bindAll : Value s -> Value s -> Value s -> Value s
 bindAll environment names values =
@@ -351,18 +308,13 @@ lookup environment name =
             Null
 
 
-
--- THE EQUATIONS, LOADED
-
-
 {-| Nile's meaning for one program, read by one domain.
 -}
 type alias Meaning s =
     Mooi.Program s
 
 
-{-| syntax.mooi, values.mooi and nile.mooi, with what they cannot say themselves: the
-domain, the program, the builtin operators, and environments.
+{-| The equations loaded with what they cannot say themselves: the domain, the program, the builtins.
 -}
 load : { syntax : String, values : String, nile : String } -> ProgramInfo -> Domain s -> Result String (Meaning s)
 load sources info domain =
@@ -388,10 +340,7 @@ call meaning name args =
     Mooi.callNamed meaning name args
 
 
-{-| What the equations make of a kernel: the values its state starts with,
-and three functions, each to be called for what it does. The prologue is
-done once, before any token; the step once for each token; the flush at
-the end.
+{-| What the equations make of a kernel: the values its state starts with, and three functions to call.
 -}
 type alias Kernel s =
     { initial : List (Value s)
@@ -401,8 +350,7 @@ type alias Kernel s =
     }
 
 
-{-| A kernel (as the equations take it: desugared syntax), with its
-parameters bound to values, and its stream types.
+{-| A kernel (as the equations take it: desugared syntax), with its parameters bound to values.
 -}
 kernel : Meaning s -> { kernel : Value s, params : List ( String, Value s ), stream : Stream } -> M s (Kernel s)
 kernel meaning context =
@@ -410,9 +358,7 @@ kernel meaning context =
         |> andThen kernelMade
 
 
-{-| A process's stream types as the equations take them (`io`, in
-nile.mooi). `flush` says that the statements they go with run when no more
-tokens are to come, so a `<<` among them is refused.
+{-| A process's stream types as the equations take them; `flush` says no more tokens are to come.
 -}
 streamTypes : Stream -> { flush : Bool } -> Value s
 streamTypes stream { flush } =
@@ -432,17 +378,6 @@ kernelMade made =
         |> andMap (member "flush" made)
 
 
-
--- HELPERS
-
-
-{-| One thing more, done next, for a function that is waiting for it:
-
-    succeed Kernel
-        |> andMap (member "initial" made |> andThen items)
-        |> andMap (member "prologue" made)
-
--}
 andMap : M s a -> M s (a -> b) -> M s b
 andMap next waiting =
     waiting |> andThen (\function -> Mooi.map function next)

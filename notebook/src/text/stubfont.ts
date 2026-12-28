@@ -1,34 +1,23 @@
-// A stub vector font: hand-authored uppercase skeleton glyphs, deliberately
-// simple so day one is not spent parsing TrueType. Each glyph is a set of
-// filled contours built from thick line segments; O and Q are quadratic
-// rounded-rect rings so the rasterizer's curve subdivision gets real work.
-//
-// Coordinates: a 4×6 design grid (y down, cap top at 0, baseline at 6, small
-// descender room below), normalized to a 1.0 em by dividing by 8. Beziers are
-// flat [ax, ay, bx, by, cx, cy], matching the compiler's token layout.
-
 export type Bez = [number, number, number, number, number, number];
 
-export type Rgba = readonly [number, number, number, number]; // 0..1
+export type Rgba = readonly [number, number, number, number];
 
+// In em units, y down. `colors`: the colour of each bezier, null for the text's own; absent, one colour.
 export interface Glyph {
-  advance: number; // em units
-  beziers: Bez[];  // em units, y down, origin at glyph left / cap top
-  /** Colour glyphs (COLR): the colour of each bezier, layer by layer, in
-   *  painting order; null = the text's own colour. Absent: one colour. */
+  advance: number;
+  beziers: Bez[];
   colors?: (Rgba | null)[];
 }
 
-const EM = 8; // grid units per em
-const THICK = 0.9; // stroke thickness in grid units
+const EM = 8;
+const THICK = 0.9;
 
 type Pt = [number, number];
 
 const line = (a: Pt, c: Pt): Bez => [a[0], a[1], (a[0] + c[0]) / 2, (a[1] + c[1]) / 2, c[0], c[1]];
 const quad = (a: Pt, b: Pt, c: Pt): Bez => [a[0], a[1], b[0], b[1], c[0], c[1]];
 
-// A thick line segment as a filled quadrilateral (square caps, slightly
-// extended so joined segments meet without notches).
+// A thick line segment as a filled quadrilateral, its square caps slightly extended.
 function seg(x0: number, y0: number, x1: number, y1: number, t = THICK): Bez[] {
   const len = Math.hypot(x1 - x0, y1 - y0) || 1;
   const dx = (x1 - x0) / len;
@@ -44,7 +33,6 @@ function seg(x0: number, y0: number, x1: number, y1: number, t = THICK): Bez[] {
   return [line(a, b), line(b, c), line(c, d), line(d, a)];
 }
 
-// A rounded rectangle contour (clockwise in y-down coordinates).
 function roundedRect(x0: number, y0: number, x1: number, y1: number, r: number): Bez[] {
   return [
     line([x0 + r, y0], [x1 - r, y0]),
@@ -58,12 +46,10 @@ function roundedRect(x0: number, y0: number, x1: number, y1: number, r: number):
   ];
 }
 
-// Reverse a contour so it winds the other way (a counter: the hole in O).
 function reversed(bezs: Bez[]): Bez[] {
   return bezs.map(([ax, ay, bx, by, cx, cy]): Bez => [cx, cy, bx, by, ax, ay]).reverse();
 }
 
-// A ring: outer contour minus an inner counter.
 function ring(x0: number, y0: number, x1: number, y1: number, r: number, t = THICK): Bez[] {
   return [
     ...roundedRect(x0, y0, x1, y1, r),
@@ -71,7 +57,7 @@ function ring(x0: number, y0: number, x1: number, y1: number, r: number, t = THI
   ];
 }
 
-// Skeleton strokes per letter, as segment endpoints on the design grid.
+// A skeleton stroke: a segment's endpoints on the design grid.
 type Stroke = [number, number, number, number];
 const STROKES: Record<string, Stroke[]> = {
   A: [[0, 6, 2, 0], [2, 0, 4, 6], [0.9, 4, 3.1, 4]],
@@ -127,7 +113,6 @@ for (const ch of [...Object.keys(STROKES), ...Object.keys(CURVED), ' ']) {
   GLYPHS.set(ch, buildGlyph(ch)!);
 }
 
-// Unknown characters render as a box (so nothing silently disappears).
 const NOTDEF: Glyph = { advance: 5.6 / EM, beziers: scale(ring(0.4, 0, 3.6, 6, 0.2)) };
 
 export function glyphFor(ch: string): Glyph {

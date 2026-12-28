@@ -1,13 +1,3 @@
-// The access-patterns constructs (umgeni/README.md), end to end:
-// roda/rasterize-parallel.nl expresses the rasterizer with GroupBy / ReduceBy / a scan
-// clause / ∷ windows — and must reproduce the classic Rasterize pipeline.
-//
-// Expected differences, by design:
-//  - the reference's initial-state artifact spans (phantom pixel (0,0),
-//    always zero-coverage) do not exist in the new constructs;
-//  - coverage may differ by float reassociation (declared associativity
-//    licenses it); everything else is exact.
-
 import { describe, expect, it } from 'vitest';
 import { read } from '../src/sources.js';
 import { compileLibrary } from '../../runtime/compile.js';
@@ -25,8 +15,7 @@ const SOURCES = [
 ];
 const library = compileLibrary(SOURCES);
 
-// Drop the reference's leading zero-coverage artifact spans (phantom initial
-// pixel), which the new constructs correctly do not emit.
+// Drops the reference's leading zero-coverage spans, which the new constructs do not emit.
 function dropArtifacts(spans: number[][]): number[][] {
   let i = 0;
   while (i < spans.length && spans[i][2] === 0) i++;
@@ -37,11 +26,10 @@ describe('the rasterizer in access-patterns Nile (roda/rasterize-parallel.nl)', 
   it('compiles: GroupBy, ReduceBy, scan clause, windows', () => {
     expect(library.unsupported).toEqual([]);
     expect(('RasterizeParallel' in library.api)).toBe(true);
-    // The declared structure is recorded in the IR for parallel backends.
     const wind = library.ir.processes.find((p) => p.name === 'WindScan');
     expect(wind?.k === 'kernel' && wind.access?.scan).toMatchObject({ keys: [1], op: '+', identity: 0 });
     const spans = library.ir.processes.find((p) => p.name === 'SpansOf');
-    expect(spans?.k === 'kernel' && spans.access?.window).toEqual({ key: 1 }); // segmented by @y
+    expect(spans?.k === 'kernel' && spans.access?.window).toEqual({ key: 1 });
   });
 
   it('segmented windows: pairs never span a key change; ∅ fires per segment', () => {
@@ -59,8 +47,6 @@ describe('the rasterizer in access-patterns Nile (roda/rasterize-parallel.nl)', 
     op.setEmit((t) => out.push(t));
     for (const t of [[1, 10], [1, 13], [1, 20], [2, 5], [2, 6]]) op.push(t);
     op.end();
-    // Segment 1: diffs 3, 7, then ∅ at the key change (20×100).
-    // Segment 2: diff 1, then ∅ at flush (6×100).
     expect(out).toEqual([[1, 3], [1, 7], [1, 2000], [2, 1], [2, 600]]);
   });
 
@@ -80,7 +66,6 @@ describe('the rasterizer in access-patterns Nile (roda/rasterize-parallel.nl)', 
     }
     expect(maxDiff).toBeLessThanOrEqual(1e-12);
 
-    // And the painted result is the same picture.
     const a = paintCoverage(ref, W, H);
     const b = paintCoverage(neu, W, H);
     for (let i = 0; i < a.length; i++) {
@@ -97,7 +82,6 @@ describe('the rasterizer in access-patterns Nile (roda/rasterize-parallel.nl)', 
     ].join('\n');
     const p = compileLibrary([src]);
     const s = rt.run(p.api.RunningV(), [[1, 10], [1, 20], [1, 5], [2, 7], [2, 1]]);
-    // Exclusive: first of each group sees the identity.
     expect(s).toEqual([[1, 0], [1, 10], [1, 30], [2, 0], [2, 7]]);
   });
 
@@ -147,7 +131,6 @@ describe('the rasterizer in access-patterns Nile (roda/rasterize-parallel.nl)', 
         '    ⇒ GroupBy (@y, @x) → ReduceBy (@y, @x; a ⊕ ⊖, h ⊕ +)',
       ].join('\n'),
     ];
-    // field syntax is `name ⊕ op`; ⊖ is the (non-commutative) operator
     const p = compileLibrary(src);
     const bad = p.unsupported.find((u) => u.name === 'Bad2');
     expect(bad?.reason).toMatch(/not known to be commutative/);

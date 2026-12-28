@@ -1,8 +1,3 @@
-// The paint page's host side, DOM-free (shared with the headless GPU check):
-// the sample shapes and their geometry through compiled Nile (pixels are
-// written by spans.ts writePixels). A paint library is nl/paint.nl-lib + the
-// user's `Paint` + PAINT_GLUE.
-
 import { IDENTITY, strokeOutline, type Api } from './draw.js';
 import { lineCubic } from '../samples/path.js';
 
@@ -11,7 +6,7 @@ PaintBeziers (min, max : Point) : Bezier >> PaintedPixel
     ⇒ ClipBeziers (min, max) → Rasterize → ApplyTexture (Paint)
 `;
 
-const K = 0.5523; // circle-by-cubics constant
+const K = 0.5523;
 const disc = (cx: number, cy: number, r: number): number[][] => {
   const k = r * K;
   return [
@@ -31,9 +26,7 @@ const star = (cx: number, cy: number, r0: number, r1: number): number[][] => {
 };
 const wave = [[40, 255, 120, 175, 200, 335, 280, 255], [280, 255, 330, 205, 370, 220, 400, 250]];
 
-// The shapes as clipped beziers (one batch per shape), all geometry in Nile:
-// a disc and a star flattened from cubics, and a thick round-capped stroke.
-// They are laid out for a 480 × 360 picture; `k` scales them with it.
+// The sample shapes as clipped beziers, one batch per shape, laid out for 480 × 360 and scaled by `k`.
 export function paintShapes(nile: Api, W: number, H: number, k = 1): number[][][] {
   const clip = (bs: number[][]) => nile.ClipBeziers({ min: [0, 0], max: [W, H] }).run(bs);
   const at = (cubics: number[][]) => (k === 1 ? cubics : cubics.map((c) => c.map((v) => v * k)));

@@ -1,14 +1,6 @@
 module Umgeni.Ir.Wire exposing (module_, signatures, types)
 
-{-| The IR as JSON, for a host: the same tree, each node a record that says
-what it is under `k`.
-
-    Bin "add" (Input 0) (Const 1)
-
-is written
-
-    { "k": "bin", "op": "add", "a": { "k": "input", "index": 0 }, "b": { "k": "const", "value": 1 } }
-
+{-| The IR as JSON, for a host: the same tree, each node a record that says what it is under `k`.
 -}
 
 import Json.Encode as E
@@ -46,8 +38,7 @@ signatures library =
     E.object (List.map (\signature -> ( signature.name, E.list param signature.params )) library.signatures)
 
 
-{-| Where each field of each record type is in a token, for a host that
-makes tokens of records and records of tokens.
+{-| Where each field of each record type is in a token, for a host that makes tokens of records.
 -}
 types : Ir.Module -> E.Value
 types library =
@@ -120,8 +111,7 @@ kernel definition =
         )
 
 
-{-| A kernel says how it was written only if it was written with sugar:
-one written plainly has no `access` at all.
+{-| The `access` of a kernel written with sugar; one written plainly has no `access` at all.
 -}
 access : Maybe Access -> List ( String, E.Value )
 access declared =
@@ -206,7 +196,6 @@ statement which =
             node "setState" [ ( "index", E.int index ), ( "expr", expr value ) ]
 
         Forward stages ->
-            -- a mid-stream ⇒, which is gone before a kernel is done
             node "forward" [ ( "stages", E.list forwarded stages ) ]
 
 

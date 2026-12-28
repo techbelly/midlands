@@ -1,5 +1,3 @@
-// Nile's definition, in mooi, read from disk under node. Browser bundles swap
-// in source.browser.ts, which embeds the same files.
 import { readFileSync } from 'node:fs';
 
 const read = (f: string) => readFileSync(new URL(f, import.meta.url), 'utf8');

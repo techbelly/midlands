@@ -7,35 +7,6 @@ module Umgeni.Elaborate exposing
     , elaborate
     )
 
-{-| Elaboration: a whole program, from its syntax trees to IR.
-
-Very little of what Nile means is here. It is in the equations, which are
-handed the program, one file for each question:
-
-  - sugar.mooi is asked to rewrite a scan or a window into plain Nile;
-  - nile.mooi, with values.mooi, is asked what a kernel's statements do,
-    read with symbols, which leaves the kernel's IR (Umgeni.Staged);
-  - pipelines.mooi is asked what a pipeline's stages are, and in answering
-    it asks back about the program: a type, a process's stream, a
-    template's body.
-
-What is done here is the bookkeeping around them, in three modules beside
-this one. Umgeni.Elaborate.Declared gathers what the program declares
-(types, operators, processes) and says what kind each process is: a kernel,
-a pipeline, a template (a process that takes processes, written out where
-it is used), or a family (a process with a `⇒` part way through, which
-Umgeni.Substitute compiles away). Umgeni.Elaborate.Host is the functions
-the equations call to ask about the program. Umgeni.Elaborate.Process
-loads the equations and elaborates one process of each kind.
-
-This module puts the library together: every process elaborated in turn,
-and with them what a host needs, which is each process's parameters by
-name and each type's layout in a token. A process that cannot be handled
-is listed as unsupported, with the reason, and the rest of the library
-compiles.
-
--}
-
 import Mooi exposing (Error(..), Value)
 import Nile.Ast as A
 import Set exposing (Set)
@@ -50,8 +21,7 @@ import Umgeni.Staged exposing (Staging)
 import Umgeni.Substitute as Substitute
 
 
-{-| The equations, as text: Nile's meaning is read from them, not written
-again here.
+{-| The equations that say what Nile means, each file of them as text.
 -}
 type alias Sources =
     { syntax : String
@@ -64,8 +34,8 @@ type alias Sources =
 
 type alias Outcome =
     { ir : Ir.Module
-    , unsupported : List Ir.Refusal -- a process that did not elaborate, and why
-    , templates : List String -- processes with process-typed parameters: instantiated where they are used
+    , unsupported : List Ir.Refusal
+    , templates : List String
     }
 
 
@@ -83,10 +53,6 @@ elaborate sources modules =
                     (hostProcesses loaded.declared declarations)
                     (compile loaded declarations)
             )
-
-
-
--- EVERY PROCESS IN TURN
 
 
 type alias Compiling =
@@ -113,9 +79,6 @@ processDefined declaration =
             Nothing
 
 
-{-| A process the program is at fault for is left out, with the reason;
-one the compiler is at fault for stops everything.
--}
 compileProcess : Loaded -> A.Process -> Compiling -> Result String Compiling
 compileProcess loaded process compiling =
     case make loaded process of
@@ -132,8 +95,6 @@ compileProcess loaded process compiling =
             Err ("'" ++ process.name ++ "': " ++ reason)
 
 
-{-| What a definition comes to. A template comes to nothing of its own.
--}
 type Made
     = Compiled (List Ir.Process)
     | WrittenOutWhereUsed
@@ -156,10 +117,6 @@ make loaded process =
             Process.kernel loaded process
                 |> Result.andThen Substitute.plainKernel
                 |> Result.map (\kernel -> Compiled [ Ir.KernelProcess kernel ])
-
-
-
--- THE LIBRARY, PUT TOGETHER
 
 
 assemble : List A.TopLevel -> Declared -> List HostProcess -> Compiling -> Outcome
@@ -192,8 +149,7 @@ assemble declarations declared hosts compiling =
     }
 
 
-{-| A process type with parameters is a process the host supplies: its
-signature is all Nile knows.
+{-| A process the host supplies: a process type with parameters, whose signature is all Nile knows.
 -}
 type alias HostProcess =
     { host : Ir.Host
@@ -258,17 +214,13 @@ recordLayout { name, shape } =
             Nothing
 
 
-{-| The names of the processes that stand, and those that fell, each with
-the reason.
--}
 type alias Standing =
     { compiled : Set String
     , unsupported : List Ir.Refusal
     }
 
 
-{-| A pipeline is only as good as its stages: one that names a process that
-did not compile is unsupported too, and so on outward.
+{-| A pipeline that names a process that did not compile is unsupported too, and so on outward.
 -}
 dropBroken : List Ir.Pipeline -> Standing -> Standing
 dropBroken pipelines standing =
@@ -331,13 +283,7 @@ stageNames stages =
         stages
 
 
-
--- FOR ANOTHER READING
-
-
-{-| A kernel as the equations of nile.mooi take it: its syntax with the
-sugar written out, its parameters and its stream types. The syntax is plain
-data, so a reader with any host can have it (Mooi.plain).
+{-| A kernel as the equations of nile.mooi take it: its syntax with the sugar written out, as plain data.
 -}
 type alias Context =
     { name : String
@@ -347,19 +293,14 @@ type alias Context =
     }
 
 
-{-| Which processes are wanted as kernels: the ones that take a stream
-token by token and nothing more; or every one, which adds the processes
-with a ⇒ mid-stream and those that only emit and then pass their input on.
+{-| Which processes are wanted as kernels: those that only take a stream token by token, or every one.
 -}
 type Wanted
     = PlainKernels
     | EveryKernel
 
 
-{-| For whoever would read Nile's meaning another way than the compiler
-does (Umgeni.Concrete reads it with numbers): what the equations ask of
-the program, and the kernels wanted, in the order declared. Pipelines and
-templates are not kernels. A kernel beyond what is supported is left out.
+{-| What the equations ask of the program, and the kernels wanted, in the order declared.
 -}
 contexts : Sources -> Wanted -> List A.Module -> Result String { program : Meaning.ProgramInfo, kernels : List Context }
 contexts sources wanted modules =
@@ -420,9 +361,6 @@ context sugar declared process =
         |> unlessRefused process.name
 
 
-{-| What was made of a process, or nothing if the program is at fault and
-it is to be left out. A fault of the compiler's stops everything.
--}
 unlessRefused : String -> Result Error a -> Result String (Maybe a)
 unlessRefused name made =
     case made of

@@ -1,17 +1,5 @@
 #!/usr/bin/env python3
-# The font the site's picture page reads its letters from: Source Serif 4,
-# as it stands with every axis at rest, cut down to plain Latin text.
-#
-# The page reads outlines from the file itself (notebook/src/text/ttf.ts,
-# which reads TrueType and takes a variable font at rest), and gives the
-# browser the same file for the same text, so that the two drawings can be
-# laid side by side. Whole, the font is 1.2 MB.
-#
-#   python3 tools/picture-font.py
-#
-# needs fonttools (pip install fonttools). The font is notebook/fonts/'s
-# (SIL Open Font Licence 1.1, copied beside the result). A picture with
-# letters this leaves out wants them added to KEPT.
+# Makes the picture page's font: Source Serif 4 with every axis at rest, cut down to plain Latin text.
 import shutil
 from fontTools import subset
 from fontTools.ttLib import TTFont
@@ -27,7 +15,7 @@ at_rest = {axis.axisTag: axis.defaultValue for axis in font['fvar'].axes}
 font = instancer.instantiateVariableFont(font, at_rest)
 
 options = subset.Options()
-options.layout_features = []          # no kerning or ligatures: the page places letters by their advances alone
+options.layout_features = []
 options.name_IDs = [0, 1, 2, 3, 4, 5, 6, 13, 14]
 options.notdef_outline = True
 options.hinting = False

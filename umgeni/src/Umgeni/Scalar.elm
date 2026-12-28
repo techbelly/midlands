@@ -1,25 +1,16 @@
 module Umgeni.Scalar exposing (Class(..), Op, binary, unary)
 
-{-| The scalar operators, said once: what each does to numbers, how a
-C-like language spells it, and its WebAssembly opcode. Folding, the IR
-run as it stands and every code generator read this table.
-
-A truth value is 1 or 0 where a number is wanted, and anything but 0 is
-true.
-
--}
-
 
 type Class
-    = Arith -- numbers to a number
-    | Compare -- numbers to a truth value
-    | Logic -- truth values to a truth value
-    | Function -- a number to a number, written as a call
+    = Arith
+    | Compare
+    | Logic
+    | Function
 
 
 type alias Op f =
     { class : Class
-    , symbol : String -- as C-like languages write it: an infix or prefix sign, or a function's name
+    , symbol : String
     , apply : f
     , wasm : Int
     }

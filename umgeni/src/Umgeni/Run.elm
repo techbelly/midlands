@@ -1,13 +1,6 @@
 module Umgeni.Run exposing (Token, run)
 
-{-| The IR, run: a process given its parameters and a whole stream, and the
-stream it makes of it. Nothing is compiled; each statement is done as it is
-read. It is slow, and enough to see a library work.
-
-A token is so many numbers. A truth value is 1 or 0, and anything but 0 is
-true. Reading what is not there (a slot past the end, a local never bound)
-gives NaN: IR that elaboration made does not.
-
+{-| The IR, run: nothing is compiled; each statement is done as it is read.
 -}
 
 import Array exposing (Array)
@@ -30,10 +23,6 @@ run program name params input =
     process processes name params input
 
 
-
--- PIPELINES: each stage takes the stream the one before it left
-
-
 type alias Processes =
     Dict String Process
 
@@ -54,9 +43,6 @@ process processes name params input =
             Err ("there is no process '" ++ name ++ "' to run")
 
 
-{-| A run of a fused pipeline: its kernels are there to be run, with no
-name to look up.
--}
 fusedRun : Processes -> List Float -> Ir.Run -> List Token -> Result String (List Token)
 fusedRun processes params fused input =
     case fused of
@@ -88,7 +74,6 @@ stage processes params which input =
             Ok (sortedBy keys input)
 
         GroupBy keys _ ->
-            -- key order is all GroupBy promises, and a sort gives it
             Ok (sortedBy keys input)
 
         ReduceBy _ keys fields ->
@@ -101,17 +86,11 @@ stage processes params which input =
             Result.map2 (List.map2 (++)) (stages processes params first input) (stages processes params second input)
 
 
-{-| A stage's arguments, which are worked out from the parameters of the
-pipeline it is in.
--}
 arguments : List Float -> List (List ScalarExpr) -> List Float
 arguments params args =
     List.map (expr (reading params)) (List.concat args)
 
 
-{-| By the keys, the first the major one; tokens with the same keys stay in
-the order they came.
--}
 sortedBy : List Int -> List Token -> List Token
 sortedBy keys tokens =
     List.sortBy (keyOf keys) tokens
@@ -122,29 +101,19 @@ keyOf keys token =
     List.map (\key -> slot key token) keys
 
 
-
--- REDUCTION
-
-
-{-| The operator of each field a reduction combines, by the field's slot.
-An operator is an expression over #ra, what there is so far, and #rb, the
-newcomer's.
+{-| A reduction's operator for each field, by slot: an expression over #ra (so far) and #rb (new).
 -}
 type alias Operators =
     Dict Int ScalarExpr
 
 
-{-| A reduction part way along the stream: the group in hand, its tokens
-so far made one, and the groups that are finished (latest first).
--}
 type alias Reducing =
     { group : Token
     , finished : List Token
     }
 
 
-{-| Neighbours with the same keys made one token: each reduced field by its
-operator, the other fields as the first token had them.
+{-| Neighbours with the same keys made one token; a field with no operator is as the first had it.
 -}
 reduced : List Int -> Operators -> List Token -> List Token
 reduced keys operators tokens =
@@ -183,19 +152,12 @@ merged operators soFar newcomer =
         soFar
 
 
-{-| What a reduction's operator reads.
--}
 combining : Float -> Float -> Slots
 combining soFar newcomer =
     { nothing | locals = Dict.fromList [ ( "#ra", soFar ), ( "#rb", newcomer ) ] }
 
 
-
--- KERNELS
-
-
-{-| A kernel under way: what its expressions read, what it has emitted and
-what it has fed back to itself and not yet taken (each latest first).
+{-| A kernel under way; what it has emitted, and fed back and not yet taken, are each latest first.
 -}
 type alias Running =
     { slots : Slots
@@ -204,9 +166,6 @@ type alias Running =
     }
 
 
-{-| The prologue first, once. Then each token, with everything it feeds
-back, before the next: what is fed last is taken first. Then the flush.
--}
 kernel : Kernel -> List Float -> List Token -> List Token
 kernel definition params input =
     let
@@ -226,8 +185,6 @@ kernel definition params input =
         |> List.reverse
 
 
-{-| A token of the stream taken, and after it all that it feeds back.
--}
 take : List Statement -> Token -> Running -> Running
 take body token running =
     drain body { running | waiting = token :: running.waiting }
@@ -283,7 +240,6 @@ exec statement running =
                 List.foldl exec running else_
 
         Forward _ ->
-            -- a mid-stream ⇒ is compiled away before a kernel is done
             running
 
 
@@ -297,12 +253,6 @@ mapSlots change running =
     { running | slots = change running.slots }
 
 
-
--- SCALARS
-
-
-{-| What an expression may read.
--}
 type alias Slots =
     { params : List Float
     , state : Array Float

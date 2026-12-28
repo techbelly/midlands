@@ -1,16 +1,10 @@
 module Umgeni.Gpu.Wire exposing (plan)
 
-{-| A plan as JSON, for the JavaScript that runs it on a GPU
-(runtime/gpu/plan.ts says what it reads).
--}
-
 import Json.Encode as E
 import Umgeni.Gpu.Lower exposing (Over(..), Pass, Plan)
 import Umgeni.Gpu.Sink exposing (Access(..), Binding, Role(..))
 
 
-{-| A plan as the GPU runtime reads it.
--}
 plan : Plan -> E.Value
 plan p =
     E.object

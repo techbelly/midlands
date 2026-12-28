@@ -1,14 +1,3 @@
-// The GPU checks' scenarios: what the CPU computes, what the GPU computes,
-// and how the two are compared. Shared by the Deno checks, which run a real
-// GPU against the CPU live, and the Node test gpu-oracle.test.ts, which runs
-// the CPU against the GPU's recorded answers in
-// notebook/test/fixtures/gpu-oracle.json. CI has no GPU; the recording holds
-// the lowering to what a GPU last produced, the way the 2012 runtime's
-// answers hold the kernels. `npm run record:gpu` refreshes it.
-//
-// Nothing here touches a device at import time: readback.ts is imported
-// inside gpu(), so Node can load the scenarios for their CPU side.
-
 import { compileLibrary, type CompiledLibrary } from '../../runtime/compile.js';
 import { compileLibraryFile, librarySourceTexts } from '../src/sources.js';
 import type { Plan } from '../../runtime/gpu/plan.js';
@@ -18,24 +7,19 @@ import { lineCubic } from '../src/samples/path.js';
 
 export type Result = { kind: 'coverage'; data: ArrayLike<number> } | { kind: 'tokens'; rows: number[][] };
 
+// Has `cpu` or (GPU against GPU) `reference`; `compare` throws what failed or returns the line to log.
 export interface Scenario {
   what: string;
-  /** The CPU's answer. Absent for a GPU-against-GPU check, which only Deno runs. */
   cpu?: () => Result;
-  /** The reference when there is no CPU side: another GPU result. */
   reference?: (device: GPUDevice) => Promise<Result>;
   gpu: (device: GPUDevice) => Promise<Result>;
-  /** Throws naming what failed; returns the one line to log when it did not. */
   compare: (what: string, expected: Result, got: Result) => string;
 }
 
 // The named fused pipeline, lowered to accumulate coverage over a W × H image.
 export const coveragePlan = (library: CompiledLibrary, name: string, W: number, H: number): Plan => library.lower(name, [H, W], 'coverage');
 
-// --- comparisons ---
-
-// Two coverage images: the largest and mean difference, and how many pixels
-// the CPU covers (a bound on what the check drew at all).
+// Two coverage images: the largest and mean difference, and how many pixels the CPU covers.
 export function coverageDiff(cpu: ArrayLike<number>, gpu: ArrayLike<number>): { max: number; mean: number; covered: number } {
   let max = 0;
   let sum = 0;
@@ -58,8 +42,7 @@ const rowsOf = (r: Result): number[][] => {
   return r.rows;
 };
 
-// The two agree to the tolerance, and the expected side covered a plausible
-// number of pixels.
+// The two agree to the tolerance, and the expected side covered a plausible number of pixels.
 export const compareCoverage = (tolerance: number, covered: { min: number; max?: number }) => (what: string, expected: Result, got: Result): string => {
   const cpu = coverageOf(expected), gpu = coverageOf(got);
   if (cpu.length !== gpu.length) throw new Error(`${what}: ${cpu.length} cells expected, ${gpu.length} got`);
@@ -72,9 +55,8 @@ export const compareCoverage = (tolerance: number, covered: { min: number; max?:
   return `${what}: ok, ${d.covered} px covered, max diff ${d.max.toFixed(4)}`;
 };
 
-// Tokens as a map by pixel, for two streams whose order differs: the same
-// pixels, and the given fields within the tolerance.
 const byPixel = (ts: number[][]) => new Map(ts.map((t) => [`${Math.floor(t[0])},${Math.floor(t[1])}`, t]));
+// For two streams whose order differs: the same pixels, and the given fields within the tolerance.
 export const comparePixels = (fields: number[], tolerance: number) => (what: string, expected: Result, got: Result): string => {
   const a = byPixel(rowsOf(expected)), b = byPixel(rowsOf(got));
   if (a.size !== b.size) throw new Error(`${what}: CPU has ${a.size} pixels, GPU ${b.size}`);
@@ -88,8 +70,7 @@ export const comparePixels = (fields: number[], tolerance: number) => (what: str
   return `${what}: ok, ${a.size} pixels, max diff ${max.toFixed(5)}`;
 };
 
-// The same multiset of tokens, order unspecified (threads finish as they
-// finish): compared as sorted lists of keys.
+// The same multiset of tokens, order unspecified: compared as sorted lists of keys.
 export const compareMultiset = (key: (t: ArrayLike<number>) => string) => (what: string, expected: Result, got: Result): string => {
   const cpu = rowsOf(expected), gpu = rowsOf(got);
   if (gpu.length !== cpu.length) throw new Error(`${what}: GPU emitted ${gpu.length} tokens, CPU ${cpu.length}`);
@@ -100,11 +81,7 @@ export const compareMultiset = (key: (t: ArrayLike<number>) => string) => (what:
   return `${what}: ok, ${gpu.length} tokens, same multiset as the CPU`;
 };
 
-// --- the recording ---
-
-// A coverage image is mostly zero, so it is stored sparse: [i, v, i, v, …].
-// Tokens are stored as they are. The values are the GPU's f32s, written with
-// nine significant digits, which is enough to read them back exactly.
+// A coverage image is stored sparse: [i, v, i, v, …]. Tokens are stored as they are.
 export type Recorded = { kind: 'coverage'; length: number; sparse: number[] } | { kind: 'tokens'; rows: number[][] };
 export interface Oracle {
   recorded: { on: string; by: string };
@@ -127,8 +104,6 @@ export function unpack(r: Recorded): Result {
   return { kind: 'coverage', data };
 }
 
-// --- the scenarios ---
-
 const once = <T>(f: () => T): (() => T) => {
   let v: T | undefined, done = false;
   return () => (done ? v! : ((v = f()), (done = true), v));
@@ -139,19 +114,9 @@ const compiled = (library: CompiledLibrary): CompiledLibrary => {
 };
 const readback = () => import('../../runtime/gpu/readback.js');
 
-// The lowering is a compiler, not a template: pipelines it has never seen
-// lower from their declarations and agree with the CPU. Three shapes beyond
-// RasterizeParallel, each against the same Nile run by the JS backend:
-//
-//   RasterizePixels   a feedback kernel (ExpandSpans) after the window, and a
-//                     per-pixel sink in place of the span loop
-//   RasterizeMapped   a parameterized map kernel (TransformBeziers (M)) fused
-//                     ahead of the worklist pass
-//   Expand            ExpandSpans alone, one pass, output appended to a buffer
 const lowering = once(() => {
   const library = compiled(compileLibrary([
     ...librarySourceTexts('notebook/nl/text.nl-lib'),
-    // Two pipelines the lowering has not been written against.
     'RasterizeMapped (M : Matrix) : Bezier >> CoverageSpan\n    ⇒ TransformBeziers (M) → RasterizeParallel\n',
     'Expand : CoverageSpan >> CoveragePoint\n    ⇒ ExpandSpans\n',
   ]));
@@ -162,9 +127,7 @@ const lowering = once(() => {
   return { library, nile: library.api, W, H, beziers, flat, n: beziers.length };
 });
 
-// The reference for ExpandSpans: a span (x, y, c, l) painted by a loop, as
-// the presenter's sink did before ExpandSpans ran on the GPU in Nile (the
-// compiler's `spans` sink).
+// The named pipeline lowered to the compiler's `spans` sink: a span (x, y, c, l) painted by a loop.
 const spanPlan = (name: string): Plan => {
   const { library, W, H } = lowering();
   return library.lower(name, [H, W], 'spans');
@@ -204,13 +167,9 @@ export const loweringScenarios: Scenario[] = [
       return coverage(paintCoverage(nile.RasterizeParallel().run(beziers), W, H));
     },
     gpu: pixelsOnGpu,
-    // f32 vs f64: a sample on a pixel boundary can land one cell over.
     compare: compareCoverage(0.2, drew),
   },
   {
-    // roda/rasterize-exact.nl: two worklist kernels fused ahead of the grid,
-    // with a square root and a division in the cut. In f32 the cut point is
-    // still put on the grid line exactly, so a sample lands in its own cell.
     what: 'RasterizePixelsExact vs the CPU',
     cpu: () => {
       const { nile, beziers, W, H } = lowering();
@@ -220,7 +179,6 @@ export const loweringScenarios: Scenario[] = [
       const { library, W, H, flat, n } = lowering();
       return renderCoverage(device, coveragePlan(library, 'RasterizePixelsExact', W, H), flat, n, [], 'RasterizePixelsExact');
     },
-    // What is left is f32 arithmetic and the grid's fixed point.
     compare: compareCoverage(0.001, drew),
   },
   {
@@ -230,8 +188,6 @@ export const loweringScenarios: Scenario[] = [
       return coverage(paintCoverage(nile.RasterizeMapped({ M: [0.5, 0, 0, 0.5, 40, 10] }).run(beziers), W, H));
     },
     gpu: (device) => {
-      // RasterizeMapped emits spans, so its sink is the span loop; the matrix
-      // is a pipeline parameter the GPU reads from P.
       const plan = spanPlan('RasterizeMapped');
       if (!plan.passes[0].bindings.some((b) => b.role === 'params')) throw new Error('RasterizeMapped: no params binding');
       return renderCoverage(device, plan, lowering().flat, lowering().n, [0.5, 0, 0, 0.5, 40, 10]);
@@ -255,16 +211,6 @@ export const loweringScenarios: Scenario[] = [
   },
 ];
 
-// The samples' own Nile against the CPU: the pipelines the Cairo samples
-// page added that the lowering accepts by their declarations, none of which
-// it was written against.
-//
-//   RasterizePixelsEvenOdd   the even-odd rule: the same grid as the winding
-//                            rasterizer, a different kernel after the scan
-//   Intersect                the clip join: a join of two pixel streams by
-//                            + alone (sum and sum of squares), appended
-//   MeshPixels               a Coons patch: 49-wide tokens, five reduced
-//                            fields, coloured pixels appended
 const samples = once(() => {
   const library = compiled(compileLibraryFile('notebook/nl/samples.nl-lib'));
   return { library, nile: library.api, W: 64, H: 64 };
@@ -272,17 +218,15 @@ const samples = once(() => {
 
 // A square wound twice: under the even-odd rule, a ring of about 1600 pixels.
 const twice = () => [...square(4, 4, 54, 54), ...square(14, 14, 44, 44)];
-// Two overlapping squares' spans: the product of coverages where both are.
 const overlapping = () => {
   const { nile } = samples();
   return [...nile.RasterizeParallel().run(square(2, 2, 40, 40)), ...nile.RasterizeParallel().run(square(20.5, 20.5, 60, 60))];
 };
-// One patch with straight sides, 49-wide tokens, five fields reduced.
 const patch = () => {
   const { Patch } = samples().nile.types;
   return Patch.make({ T: lineCubic([8, 8], [40, 10]), B: lineCubic([10, 44], [42, 40]), L: lineCubic([8, 8], [10, 44]), R: lineCubic([40, 10], [42, 40]), C00: [1, 1, 0, 0], C10: [1, 0, 1, 0], C01: [1, 0, 0, 1], C11: [1, 1, 1, 1], d: 0 });
 };
-// PaintedPixel is (C : Color, P : CoveragePoint): the pixel is at 4, 5.
+// PaintedPixel tokens (C : Color, P : CoveragePoint) with the pixel, at 4 and 5, put first.
 const atPixel = (ts: number[][]) => ts.map((t) => [t[4], t[5], t[0], t[1], t[2], t[3], t[6]]);
 
 async function appended(device: GPUDevice, name: string, input: number[][], width: number, cap: number): Promise<number[][]> {
@@ -316,8 +260,6 @@ export const sampleScenarios: Scenario[] = [
     compare: comparePixels([2, 3], 1e-3),
   },
   {
-    // The sums' order differs, and the grid holds 16.16 fixed point, so
-    // colours agree to a tolerance.
     what: 'MeshPixels (a Coons patch, summed per pixel) vs the CPU',
     cpu: () => tokens(atPixel(samples().nile.MeshPixels().run([patch()]))),
     gpu: async (device) => {

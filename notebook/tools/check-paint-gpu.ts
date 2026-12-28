@@ -1,10 +1,3 @@
-// Textures on the GPU, verified headless: each paint preset whose texture is
-// made of map kernels is lowered to a WGSL paint() function and composited
-// by the GPU rasterizer; the image is compared with the CPU (JS, f64) paint
-// of the same shapes. Filter presets must be refused with a reason.
-//
-// Run: npm run check:paint  (deno, with WebGPU)
-
 import { librarySourceTexts } from '../src/sources.js';
 import { compileLibrary } from '../../runtime/compile.js';
 import { createPresenter, pathBatch } from '../../runtime/gpu/present.js';
@@ -30,11 +23,9 @@ for (const preset of PRESETS) {
   }
   const shapes = paintShapes(library.api, W, H);
 
-  // CPU reference: the same beziers, rasterized and painted in JS.
   const cpu = blankImage(W, H);
   for (const bs of shapes) writePixels(cpu, library.api, library.api.PaintBeziers({ min: [0, 0], max: [W, H] }).run(bs));
 
-  // GPU: RasterizeParallel lowered from source, composite with the lowered paint().
   const gpu = createPresenter(device, coveragePlan(library, 'RasterizePixels', W, H), { format: 'rgba8unorm', paint: tex.wgsl });
   const target = offscreenTexture(device, W, H);
   device.pushErrorScope('validation');

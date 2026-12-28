@@ -1,13 +1,8 @@
-// Running a pipeline compiled to WebAssembly (Umgeni.Wasm, in the compiler): a module's
-// instances are pooled, tokens cross into linear memory and back.
-
 import type { Emit, Op } from './op.js';
 
-// A pipeline's module, compiled once per library (the compiler writes the bytes).
 export const wasmModule = (bytes: number[]): WebAssembly.Module => new WebAssembly.Module(Uint8Array.from(bytes));
 
-// Where a wasm pipeline's output and batch-input buffers sit in its memory,
-// and how wide their tokens are: what the host must know to drive it.
+// Where a wasm pipeline's output and batch-input buffers sit in its memory, and their token widths.
 export interface WasmLayout {
   outBase: number;
   outWidth: number;
@@ -26,12 +21,10 @@ interface WasmExports {
 }
 interface Pooled {
   x: WasmExports;
-  drain: () => void; // what the module's `drain` import calls: the current owner's
+  drain: () => void;
 }
 const pools = new WeakMap<WebAssembly.Module, Pooled[]>();
 
-// A token read from linear memory as an array literal of its width (far
-// cheaper for the GC than an array grown by push).
 type Reader = (mem: Float64Array, p: number) => number[];
 const readers = new Map<number, Reader>();
 function tokenReader(width: number): Reader {
@@ -44,12 +37,7 @@ function tokenReader(width: number): Reader {
   return r;
 }
 
-// A pipeline compiled to WebAssembly. Each op borrows an instance
-// of the module (its own memory and state) from a pool and returns it at
-// end(), so a run allocates nothing; init() resets it. push() calls straight
-// into the first stage with the token's values, and whatever reached the
-// output buffer is emitted when the call returns (or mid-call, if the buffer
-// fills: the module calls drain).
+// An Op on an instance of the module, borrowed from a pool and returned at end().
 export function wasmPipeline(module: WebAssembly.Module, layout: WasmLayout, params: number[]): Op {
   const { outBase, outWidth, inBase, inWidth, inTokens } = layout;
   let emit: Emit = () => {};
@@ -62,11 +50,9 @@ export function wasmPipeline(module: WebAssembly.Module, layout: WasmLayout, par
     inst = holder;
   }
   const x = inst.x;
-  let mem = new Float64Array(x.memory.buffer); // refreshed after memory grows
+  let mem = new Float64Array(x.memory.buffer);
   const base = outBase / 8;
   const token = tokenReader(outWidth);
-  // drain() (also called by wasm when the buffer fills) emits everything
-  // below the output pointer and resets it.
   const drain = (stop: number = x.out.value as number) => {
     if (mem.buffer !== x.memory.buffer) mem = new Float64Array(x.memory.buffer);
     for (let p = base; p < stop / 8; p += outWidth) emit(token(mem, p));
@@ -82,7 +68,6 @@ export function wasmPipeline(module: WebAssembly.Module, layout: WasmLayout, par
   return {
     push: (t) => done(call(...t)),
     pushAll(ts) {
-      // Copy a chunk of tokens into linear memory; wasm loops over them.
       for (let k = 0; k < ts.length; k += inTokens) {
         const m = Math.min(inTokens, ts.length - k);
         if (mem.buffer !== x.memory.buffer) mem = new Float64Array(x.memory.buffer);

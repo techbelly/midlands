@@ -1,12 +1,7 @@
--- One outline bezier of a glyph, with the glyph's metrics. `first` marks the
--- token on which the pen advances; `kind` is 0 for a glyph, 1 for a space,
--- 2 for a line break; `rest` is the width of the word from this glyph on
--- (filled in by WordWidths).
+-- first marks the token the pen advances on; kind is 0 glyph, 1 space, 2 break; rest is for WordWidths.
 GlyphBezier <: (Z : Bezier, adv, first, kind, rest : Real)
 
--- Run over the stream BACKWARDS: summing advances, and restarting at each
--- space or break, gives every glyph the width remaining in its word — so a
--- word's first glyph learns the whole word's width before it is placed.
+-- Run over the stream backwards, it gives each glyph the width left in its word, in rest.
 WordWidths : GlyphBezier >> GlyphBezier
     r = 0
     ∀ (Z, adv, first, kind, _)
@@ -16,9 +11,7 @@ WordWidths : GlyphBezier >> GlyphBezier
             r' = r + adv
         >> (Z, adv, first, kind, r')
 
--- Greedy line breaking: break before a word that would overrun the line
--- (unless it starts the line), inside a word too wide for any line, and at
--- every line break. Spaces never break: they hang in the margin.
+-- Lines w wide and lh apart, broken before a word that would overrun.
 LayoutGlyphs (w, lh : Real) : GlyphBezier >> Bezier
     px = 0
     py = 0
@@ -41,8 +34,7 @@ LayoutGlyphs (w, lh : Real) : GlyphBezier >> Bezier
 TextLayout (w, lh : Real) : GlyphBezier >> Bezier
     ⇒ Reverse → WordWidths → Reverse → LayoutGlyphs (w, lh)
 
--- Laid-out beziers placed on the page: M maps em units to pixels, and
--- min, max is the clip rectangle.
+-- M maps em units to pixels; min, max is the clip rectangle.
 PlaceBeziers (M : Matrix, min, max : Point) : Bezier >> Bezier
     ⇒ TransformBeziers (M) → ClipBeziers (min, max)
 

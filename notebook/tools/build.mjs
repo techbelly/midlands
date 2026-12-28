@@ -1,9 +1,3 @@
-// Builds the demos as a static site in notebook/dist:
-//   1. bundle tools/nile-plugin.ts (node), which compiles *.nl-lib imports
-//   2. bundle each page's main (browser, iife) -> notebook/dist/*-app.js
-//   3. render the pages in notebook/pages/ through the shared shell (tools/shell.mjs)
-// Open notebook/dist/index.html directly, or serve the folder (GitHub Pages).
-
 import { build } from 'esbuild';
 import { readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { renderPage } from './shell.mjs';
@@ -14,11 +8,6 @@ import { compiledSource } from '../../umgeni/umgeni.mjs';
 const demos = new URL('../', import.meta.url).pathname;
 const dist = join(demos, 'dist');
 
-// Every bundle embeds source text instead of reading it from disk: each
-// source.js (umgeni's grammar and semantics, mooi's grammar) has a
-// source.browser.ts twin importing the same files as text. So the compiler
-// itself runs in the browser (the paint page) and bundled node code needs
-// no files.
 const embedSources = {
   name: 'embed-sources',
   setup(b) {
@@ -29,11 +18,6 @@ const embedSources = {
 };
 const loader = { '.svg': 'text', '.nl': 'text', '.mooi': 'text', '.ttf': 'binary' };
 
-// The compiler is the Elm program in umgeni/, and hosts ask it through
-// umgeni/umgeni.mjs. Bundled node code leaves that import as it is (the file
-// finds the compiled compiler beside itself). A page that compiles in the
-// browser is given the compiled compiler itself, inside a module that
-// offers the same `ask`.
 const askElm = fileURLToPath(new URL('../../umgeni/umgeni.mjs', import.meta.url));
 const elmFromNode = {
   name: 'elm-from-node',
@@ -59,8 +43,6 @@ const elmInThePage = {
   },
 };
 
-// The plugin asks the compiler, from TypeScript: bundle it for node first,
-// then load it.
 const tmp = join(demos, 'tools/.nile-plugin.mjs');
 await build({
   entryPoints: [join(demos, 'tools/nile-plugin.ts')],

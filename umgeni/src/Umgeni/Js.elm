@@ -1,84 +1,5 @@
 module Umgeni.Js exposing (Options, generate)
 
-{-| JavaScript: the IR written out as source a person can read.
-
-What is made is one function, `(rt) => { … return R; }`, from the runtime
-to a record of the library's processes by name. Each process there is a
-function from its parameters (so many numbers) to something that takes
-tokens: `push(token)`, `end()`, and `setEmit` to say where its output goes.
-
-A run of kernels becomes one such thing. Each kernel in it is a function
-of its token's numbers, `st0(a0, a1, …)`, and where the Nile says `>>` it
-calls the next kernel's function with the numbers, or `EMIT` from the last.
-So nothing is put in an array between two kernels of a run.
-
-A kernel that feeds itself (`<<`) keeps the tokens waiting on a list, last
-in first out, and works until the list is empty: recursion in the Nile is
-a loop here, as deep as memory and not as the JavaScript stack. A tail feed
-(Umgeni.Pass.Tail) is the loop going round again.
-
-An example. This Nile, a span spread into its pixels and each scaled,
-
-    Expand : Span >> Point
-        ∀ (x, y, c, l)
-            if l > 0
-                >> (x, y, c)
-                << (x + 1, y, c, l - 1)
-
-    Scale (k : Real) : Point >> Point
-        ∀ (x, y, c)
-            >> (x, y, c × k)
-
-    Pixels (k : Real) : Span >> Point
-        ⇒ Expand → Scale (k)
-
-becomes this (`P` is the pipeline's parameters; stage 0's `<<` is a tail
-feed, so it sets the token's locals and goes round):
-
-    R["Pixels"] = (P = []) => rt.memoPipeline(M2, P, [
-        () => (() => { // run: Expand → Scale
-      let EMIT = (t) => {};
-      const S0 = new Float64Array(0);
-      function st0(a0, a1, a2, a3) {
-        let i0_0 = a0, i0_1 = a1, i0_2 = a2, i0_3 = a3;
-        for (;;) {
-          if ((i0_3 > 0)) {
-            st1(i0_0, i0_1, i0_2);
-            { const n0 = (i0_0 + 1); … i0_0 = n0; … continue; }
-          }
-          return;
-        }
-      }
-      const S1 = new Float64Array(0);
-      function st1(a0, a1, a2) {
-        EMIT([a0, a1, (a2 * P[0])]);
-      }
-      return {
-        push(t) { st0(t[0], t[1], t[2], t[3]); },
-        end() {  },
-        setEmit(e) { EMIT = e; },
-      };
-    })(),
-      ], [false], [[0]]);
-
-The names, for stage j: `Sj` its state, `stj` its body, `aN` its token's
-numbers as arguments and `ij_N` the same as locals it may overwrite, `qj`
-the list of tokens waiting, `runj` the loop that empties it, `sdj` its
-prologue and `flj` its flush.
-
-`rt` is the runtime the code runs on (the JavaScript in the runtime
-directory): it joins runs into pipelines, supplies the stages that need a
-whole stream (`rt.sortBy` and the rest), and keeps work between runs. That
-last is `rt.memoPipeline`: every process is wrapped in it, with its parts,
-which of them hold a whole stream, and the parameters each part reads, so
-that a second run over the same tokens starts from the last part that
-nothing has changed for.
-
-With WebAssembly asked for, what Umgeni.Wasm takes is a module's bytes in
-the source and the rest is JavaScript as before.
-
--}
-
 import Json.Encode as E
 import Set
 import Umgeni.ByKey as ByKey exposing (ByKey, Taken(..))
@@ -93,9 +14,9 @@ import Umgeni.Wasm as Wasm
 
 
 type alias Options =
-    { wasm : Bool -- WebAssembly where it can be, JavaScript for the rest
-    , boolCond : Bool -- a condition as `a < b`, not by way of 1 and 0
-    , countOps : Bool -- count the IR operations done as the code runs
+    { wasm : Bool
+    , boolCond : Bool
+    , countOps : Bool
     }
 
 
@@ -105,12 +26,6 @@ generate options library =
         |> Result.map (wholeLibrary options library)
 
 
-{-| The function from the runtime to the library's processes. Before the
-processes' definitions go what they need: a place for each process the host
-supplies, the WebAssembly modules, and the places where output is kept.
-After them, what lets a host pass parameters by name and read tokens by
-field.
--}
 wholeLibrary : Options -> Module -> Written -> String
 wholeLibrary options library written =
     String.join "\n"
@@ -134,17 +49,11 @@ wholeLibrary options library written =
         )
 
 
-{-| A place for a process the host supplies, which it fills before any
-process that names it is made.
--}
 hostProcess : { host | name : String } -> String
 hostProcess { name } =
     "R[" ++ quote name ++ "] = rt.hostProcess(R, " ++ quote name ++ ");"
 
 
-{-| What has been written so far: the WebAssembly modules, the places
-where output is kept between runs, and the processes' definitions.
--}
 type alias Written =
     { wasmModules : List String
     , memos : List String
@@ -182,8 +91,6 @@ define options process written =
                 Ok (kept fused.name parts after)
 
 
-{-| A kernel by itself is a run of one, its arguments its own parameters.
--}
 kernelAlone : Options -> Kernel -> Part
 kernelAlone options kernel =
     let
@@ -196,10 +103,6 @@ kernelAlone options kernel =
     { code = runOfKernels options [ alone ], holdsStream = False, reads = params }
 
 
-{-| A part of a process, as the runtime is told of it: the JavaScript that
-makes it; whether the stream is whole again after it, so that a later run
-over the same tokens can start from there; and the parameters it reads.
--}
 type alias Part =
     { code : String
     , holdsStream : Bool
@@ -207,8 +110,7 @@ type alias Part =
     }
 
 
-{-| A process whose output the runtime keeps for a run over the same
-tokens (rt.memoPipeline), in its parts, each made when it is first needed.
+{-| A process whose output the runtime keeps for a run over the same tokens, defined in its parts.
 -}
 kept : String -> List Part -> Written -> Written
 kept name parts written =
@@ -235,20 +137,12 @@ kept name parts written =
     }
 
 
-{-| Whether a fused pipeline can be one WebAssembly module: each of its
-runs can be, and so can the tokens it is given. A pipeline with no kernel
-in it, only sorts and the like, does not say how wide its tokens are, and
-stays in JavaScript.
--}
 wholeInWasm : Fused -> Bool
 wholeInWasm fused =
     List.all Wasm.inWasm fused.runs
         && Maybe.withDefault False (Maybe.map Wasm.crosses (Ir.inputWidthOf fused))
 
 
-{-| A fused pipeline all of which WebAssembly takes: one module, which
-reads what all its runs read.
--}
 oneWasmModule : Fused -> Written -> Result String Written
 oneWasmModule fused written =
     case Ir.inputWidthOf fused of
@@ -266,10 +160,6 @@ oneWasmModule fused written =
             Ok (kept fused.name [ { code = code, holdsStream = False, reads = reads } ] after)
 
 
-{-| One part of a fused pipeline: a stage the runtime supplies; kernels,
-in WebAssembly if that was asked for and can be; or a stretch that works
-key by key, which holds the stream as the sort in it would have.
--}
 part : Options -> Int -> Taken -> Written -> ( Part, Written )
 part options paramWidth taken written =
     case taken of
@@ -298,8 +188,7 @@ part options paramWidth taken written =
                         ( made (runOfKernels options stages), written )
 
 
-{-| A run after which the stream is whole again: where a later run over the
-same tokens can start from.
+{-| A run after which the stream is whole again: where a later run over the same tokens can start.
 -}
 holdsStream : Run -> Bool
 holdsStream run =
@@ -317,8 +206,7 @@ holdsStream run =
             False
 
 
-{-| Runs as a WebAssembly module: what makes an instance of it here, and
-its bytes among the modules.
+{-| Runs as a WebAssembly module: what makes an instance of it, and its bytes among the modules.
 -}
 wasmPart : List Run -> Int -> Int -> Written -> ( String, Written )
 wasmPart runs width paramWidth written =
@@ -384,10 +272,6 @@ runName run =
                     name
 
 
-
--- PIPELINES: stages the runtime joins up
-
-
 pipeline : Options -> List Stage -> String
 pipeline options stages =
     "rt.pipeline([" ++ String.join ", " (List.map (pipelineStage options) stages) ++ "])"
@@ -403,8 +287,6 @@ pipelineStage options stage =
             wholeStream options stage
 
 
-{-| A stage that needs the whole stream: the runtime supplies each.
--}
 wholeStream : Options -> Stage -> String
 wholeStream options stage =
     let
@@ -437,17 +319,10 @@ wholeStream options stage =
             "R[" ++ quote name ++ "]()"
 
 
-{-| A field a ReduceBy reduces, with its operator as a function of what
-there is so far and the newcomer.
--}
 reducedField : Options -> ( Int, ScalarExpr ) -> String
 reducedField options ( index, operator ) =
     ("{ index: " ++ String.fromInt index)
         ++ (", fn: (" ++ local "#ra" ++ ", " ++ local "#rb" ++ ") => " ++ overParams options operator ++ " }")
-
-
-
--- RUNS: kernels handing tokens straight to one another
 
 
 runOfKernels : Options -> List FusedStage -> String
@@ -473,26 +348,19 @@ runOfKernels options stages =
         )
 
 
-{-| How wide the tokens a run takes are: its first kernel says.
--}
 inputWidth : List FusedStage -> Int
 inputWidth stages =
     Maybe.withDefault 0 (Maybe.map (\first -> first.kernel.inputWidth) (List.head stages))
 
 
-{-| A stage of a run, with what writing it needs worked out once: its
-number as its names carry it (`S0`, `st0`, `q0`), how its body loops, its
-token as its function takes it, and its slots. A stage that feeds reads its
-token from locals it can overwrite; one that does not, from its arguments.
--}
 type alias RunStage =
     { kernel : Kernel
     , number : String
     , looping : Looping
     , hasPrologue : Bool
     , hasFlush : Bool
-    , arguments : String -- a0, a1, …
-    , tokenLocals : List String -- ij_0, ij_1, …
+    , arguments : String
+    , tokenLocals : List String
     , slots : Slots
     }
 
@@ -514,9 +382,6 @@ stageAt options position stage =
     }
 
 
-{-| A prologue that feeds needs the list of tokens waiting, whatever the
-body does.
--}
 loopingOf : Kernel -> Looping
 loopingOf kernel =
     if Tail.looping kernel.prologue /= Straight then
@@ -531,9 +396,6 @@ tokenLocal stageNumber index =
     "i" ++ String.fromInt stageNumber ++ "_" ++ String.fromInt index
 
 
-{-| The stage, and what the run's `end()` must do for it, in order: the
-prologue if no token came, what is still waiting, the flush.
--}
 writtenStage : Options -> RunStage -> { lines : List String, atEnd : List String }
 writtenStage options stage =
     { lines = List.concat [ state options stage, prologue options stage, body options stage, flush options stage ]
@@ -546,13 +408,6 @@ writtenStage options stage =
     }
 
 
-{-| A stage's state, as it starts:
-
-    const S0 = new Float64Array(2);
-    S0[0] = P[1];
-    S0[1] = 0;
-
--}
 state : Options -> RunStage -> List String
 state options stage =
     let
@@ -563,17 +418,6 @@ state options stage =
         :: List.indexedMap starts stage.kernel.stateInit
 
 
-{-| A stage's prologue, if it has one. It runs once: before the first
-token, or at the end if none came.
-
-    let seeded0 = false;
-    function sd0() {
-      if (seeded0) return;
-      seeded0 = true;
-      …the prologue
-    }
-
--}
 prologue : Options -> RunStage -> List String
 prologue options stage =
     when stage.hasPrologue
@@ -591,13 +435,6 @@ prologueCall stage =
     when stage.hasPrologue [ "sd" ++ stage.number ++ "();" ]
 
 
-{-| A stage's flush, if it has one:
-
-    function fl0() {
-      …the flush
-    }
-
--}
 flush : Options -> RunStage -> List String
 flush options stage =
     when stage.hasFlush
@@ -607,9 +444,6 @@ flush options stage =
         ]
 
 
-{-| A stage's function for a token, `stj(a0, …)`, as its body loops
-(Umgeni.Pass.Tail says what the ways are).
--}
 body : Options -> RunStage -> List String
 body options stage =
     case stage.looping of
@@ -623,15 +457,6 @@ body options stage =
             worklist options stage
 
 
-{-| A body that never feeds reads the token from its arguments. (In this
-and the two after it, `sd1();` is there only if the stage has a prologue.)
-
-    function st1(a0, a1, a2) {
-      sd1();
-      …the body
-    }
-
--}
 straight : Options -> RunStage -> List String
 straight options stage =
     List.concat
@@ -643,20 +468,6 @@ straight options stage =
         ]
 
 
-{-| A body whose every feed is a tail feed. The token goes into the
-locals; a tail feed writes the next token over them and goes round, and
-without one the body is done.
-
-    function st0(a0, a1) {
-      sd0();
-      let i0_0 = a0, i0_1 = a1;
-      for (;;) {
-        …the body
-        return;
-      }
-    }
-
--}
 loop : Options -> RunStage -> List String
 loop options stage =
     List.concat
@@ -672,24 +483,6 @@ loop options stage =
         ]
 
 
-{-| A body with a feed that something follows. The token goes onto the
-list `q0`; `run0` takes each off into the locals and runs the body, which
-may put more on, until none is left.
-
-    const q0 = [];
-    function run0() {
-      if (q0.length === 0) return;
-      let i0_0, i0_1;
-      let T0 = q0.pop(); i0_0 = T0[0]; i0_1 = T0[1];
-      for (;;) {
-        …the body
-        if (q0.length === 0) return;
-        T0 = q0.pop(); i0_0 = T0[0]; i0_1 = T0[1];
-      }
-    }
-    function st0(a0, a1) { sd0(); q0.push([a0, a1]); run0(); }
-
--}
 worklist : Options -> RunStage -> List String
 worklist options stage =
     let
@@ -721,8 +514,7 @@ worklist options stage =
     ]
 
 
-{-| Locals declared in one `let`; nothing, if there are none (a token of no
-numbers).
+{-| Locals declared in one `let`; nothing, if there are none.
 -}
 declared : List String -> String
 declared names =
@@ -733,49 +525,6 @@ declared names =
         "let " ++ String.join ", " names ++ ";"
 
 
-
--- BY KEY: kernels and a reduction, each key's state and sums in its own place
-
-
-{-| A stretch that works key by key (Umgeni.ByKey), with no sort. This,
-
-    Showing : Pixel >> Pixel
-        ∀ (x, y, C) with T = ×[ 1 - C.a ] by (@y, @x)
-            >> (x, y, C × T)
-
-    … → GroupBy stable (@y, @x) → Showing → ReduceBy (@y, @x; C ⊕ +)
-
-becomes one stage. The runtime (`rt.byKey`) gives every key a cell as its
-first token comes, and hands each token over with its cell. What a kernel
-keeps is a table with a row for each cell, and so is what the reduction has
-so far (`KEPT`, and `SEEN` for whether a cell has had a token). The tables
-start with no room, and the runtime asks for more as the cells mount up
-(`grow`). The kernels are written as in a run, each calling the next, and
-the last calls the reduction:
-
-    () => rt.byKey([1, 0], () => { // by key: Showing, then ReduceBy
-      let CELL = 0;
-      let S0 = new Float64Array(0);
-      function st0(a0, a1, a2, a3, a4, a5) {
-        …the body, its running product at S0[CELL]
-        st1(a0, a1, (a2 * _T), …);
-      }
-      let KEPT = new Float64Array(0);
-      let SEEN = new Uint8Array(0);
-      function st1(a0, a1, a2, a3, a4, a5) {
-        const at = 6 * CELL;
-        if (SEEN[CELL] === 0) { SEEN[CELL] = 1; KEPT[at] = a0; … return; }
-        { const __ra = KEPT[at + 2], __rb = a2; KEPT[at + 2] = (__ra + __rb); }
-        …
-      }
-      return {
-        grow(cells) { S0 = rt.grown(S0, cells, 1, 1); KEPT = rt.grown(KEPT, cells, 6, 0); SEEN = rt.grown(SEEN, cells, 1, 0); },
-        take(t, cell) { CELL = cell; st0(t[0], …); },
-        give(cell, emit) { if (SEEN[cell] !== 0) { const at = 6 * cell; emit([KEPT[at], …]); } },
-      };
-    }),
-
--}
 byKey : Options -> ByKey -> String
 byKey options stretch =
     let
@@ -820,8 +569,7 @@ byKey options stretch =
         )
 
 
-{-| A number of what the reduction has so far for a cell, `at` being where
-the cell's row starts.
+{-| A number of what the reduction has so far for a cell, `at` being where the cell's row starts.
 -}
 soFar : String -> String
 soFar i =
@@ -832,24 +580,6 @@ soFar i =
         "KEPT[at + " ++ i ++ "]"
 
 
-{-| A kernel of a stretch by key: a stage of a run, never the last (after
-the kernels comes the reduction). If it keeps a running sum by the key,
-that is one number for each cell, in the table `Sj`, and a new cell's is
-the sum's identity: `grown` is how the table is given more room.
-
-sugar.mooi wrote the sum as state: the sum, the last token's key field by
-field, and whether a token has come, which it asks about before it trusts
-the sum. In a cell the answers are known: the key is the token's own, and
-a token has come or the sum is still its identity. So those are locals
-here that say so, and only the sum is kept.
-
-    let S0 = new Float64Array(0);
-    function st0(a0, a1, a2, a3, a4, a5) {
-      let K0_1 = a1, K0_2 = a0, K0_3 = 1;
-      …the body, its sum at S0[CELL]
-    }
-
--}
 stageByKey : Options -> Int -> FusedStage -> { lines : List String, grown : List String }
 stageByKey options number stage =
     let
@@ -906,11 +636,6 @@ stageByKey options number stage =
     }
 
 
-{-| The reduction of a stretch by key, as the function after the last
-kernel's. The first token of a key is kept whole, and each one after it is
-combined into what is kept, field by field as the `ReduceBy` says, the
-operator an expression over what there is so far and the newcomer.
--}
 reductionByKey : Options -> String -> ByKey -> List String
 reductionByKey options number stretch =
     let
@@ -937,13 +662,7 @@ reductionByKey options number stretch =
         ]
 
 
-
--- STATEMENTS AND EXPRESSIONS
-
-
-{-| An expression over a process's own parameters: `P`, as it was called
-with them. A stage's argument and a reduction's operator are such; they
-are worked out where there is no kernel, so no state and no token.
+{-| An expression over a process's own parameters, `P`: it has no state and no token to read.
 -}
 overParams : Options -> ScalarExpr -> String
 overParams options =
@@ -954,10 +673,6 @@ overParams options =
     CLike.expression (dialect options (Statements.leafOverParams { param = param, local = local }))
 
 
-{-| A stage of a run. Its parameters are what the pipeline gave it, as
-expressions over the pipeline's own; `>>` calls the next stage, or `EMIT`
-from the last; and `<<` puts a token on the list.
--}
 stageSlots : Options -> Position -> Looping -> FusedStage -> Slots
 stageSlots options position looping stage =
     let
@@ -991,11 +706,7 @@ stageSlots options position looping stage =
     }
 
 
-{-| A tail feed. The next token is worked out whole, since its values read
-this one's; then it is put in this one's locals, and the body goes round.
-
-    { const n0 = (i0_0 + 1); const n1 = i0_1; i0_0 = n0; i0_1 = n1; continue; }
-
+{-| A tail feed: the next token worked out whole and put in this one's locals, then `continue`.
 -}
 goRound : (Int -> String) -> List String -> String
 goRound tokenLocalOf values =
@@ -1016,8 +727,7 @@ statements options slots =
         }
 
 
-{-| With operations counted, a statement that does any adds them to `OPS`
-before it does them.
+{-| With operations counted, the line that adds a statement's to `OPS` before it does them.
 -}
 operationsCounted : Options -> Statement -> List String
 operationsCounted options statement =
@@ -1033,8 +743,6 @@ expression options slots =
     CLike.expression (dialect options (Statements.leaf slots))
 
 
-{-| JavaScript's spellings, around how a slot or a local is spelled.
--}
 dialect : Options -> (ScalarExpr -> String) -> Dialect
 dialect options leaf =
     { number =
@@ -1055,15 +763,9 @@ dialect options leaf =
     }
 
 
-{-| A local as JavaScript spells it.
--}
 local : String -> String
 local name =
     "_" ++ CLike.sanitize name
-
-
-
--- HELPERS
 
 
 {-| So many of something, each by its number, with commas between.

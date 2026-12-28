@@ -1,10 +1,5 @@
 module Nile.Encode exposing (expr, module_, param, pattern, pipelineElem, process, statement, type_)
 
-{-| The syntax tree as plain data: each node a record with its `kind`, as
-the equations that say what Nile means (and anything else that reads the
-tree as data) expect it.
--}
-
 import Mooi exposing (Value(..))
 import Mooi.Data exposing (node, record)
 import Nile.Ast as A
@@ -15,8 +10,6 @@ list encode items =
     List (List.map encode items)
 
 
-{-| What may be absent is the missing value when it is.
--}
 maybe : (a -> Value s) -> Maybe a -> Value s
 maybe encode optional =
     Maybe.withDefault Null (Maybe.map encode optional)
@@ -47,10 +40,6 @@ topLevel declaration =
             process definition
 
 
-
--- TYPES
-
-
 type_ : A.Type -> Value s
 type_ aType =
     case aType of
@@ -77,10 +66,6 @@ processType aType =
 
         A.NamedProcess name ->
             node "namedType" [ ( "name", Str name ) ]
-
-
-
--- OPERATORS AND PROCESSES
 
 
 operator : A.OpDef -> Value s
@@ -136,9 +121,6 @@ forAll arm =
         ]
 
 
-{-| What a ∀ takes along with its item: nothing, the pattern for the item
-after it, or "end" where it asks for the last item (`∷ ∅`).
--}
 cons : A.Cons -> Value s
 cons taken =
     case taken of
@@ -152,8 +134,6 @@ cons taken =
             Str "end"
 
 
-{-| The key of `∷ next by @key`, where there is one.
--}
 consKey : A.Cons -> Value s
 consKey taken =
     case taken of
@@ -172,10 +152,6 @@ scan running =
         , ( "expr", expr running.expr )
         , ( "keys", list Str running.keys )
         ]
-
-
-
--- STATEMENTS
 
 
 statement : A.Statement -> Value s
@@ -220,10 +196,6 @@ pattern aPattern =
             node "tuplePat" [ ( "elements", list pattern elements ) ]
 
 
-
--- PIPELINES
-
-
 pipelineElem : A.PipelineElem -> Value s
 pipelineElem element =
     case element of
@@ -259,10 +231,6 @@ stageArg argument =
 
         A.ArgPipeline elements ->
             node "pipelineArg" [ ( "elements", list pipelineElem elements ) ]
-
-
-
--- EXPRESSIONS
 
 
 expr : A.Expr -> Value s

@@ -1,12 +1,5 @@
 #!/usr/bin/env node
-// Oblique Strategies, by Brian Eno and Peter Schmidt (1975 and later
-// editions): draw a card, or several, at random.
-//
-//   node tools/oblique.mjs        one card
-//   node tools/oblique.mjs 3      three different cards
-//
-// This is a selection from the deck, not the whole of it: the editions
-// differ, and the deck is Eno and Schmidt's published work.
+// Draws a card, or several, at random from a selection of Eno and Schmidt's Oblique Strategies.
 
 import { randomInt } from 'node:crypto';
 
@@ -67,8 +60,6 @@ const cards = [
   'Change nothing and continue with immaculate consistency',
 ];
 
-// n different cards: a partial Fisher-Yates shuffle, drawn from the
-// system's source of randomness.
 function draw(n) {
   const deck = [...cards];
   const hand = [];

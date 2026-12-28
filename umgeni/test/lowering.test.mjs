@@ -1,16 +1,11 @@
-// The GPU lowering: what a plan gives a host, and what is refused, in what
-// words. (The WGSL itself, for every pipeline of every demo library, is held
-// to the recording in tools/corpus.json by tools/corpus.test.ts.)
 import { describe, expect, it } from 'vitest';
 import { ask, hasElm } from '../umgeni.mjs';
 import { gezira, library, mooi, roda } from './sources.mjs';
 
-// gezira's rasterizer, and roda's said for the GPU: what the refusals below are made from.
 const rasterizers = ['types.nl', 'bezier.nl', 'rasterize.nl', 'texture.nl'].map(gezira);
 const parallel = roda('rasterize-parallel.nl');
 
 describe.skipIf(!hasElm)('the GPU lowering', () => {
-  // What a host needs beside the shaders, on a pipeline every page draws with.
   it('gives a plan the runtime can run: the rasterizer in two passes', () => {
     const sources = library('vector.nl-lib');
     const [{ plan }] = ask({ task: 'lower', sources, mooi, pipelines: [{ process: 'RasterizePixels', extent: [480, 640], sink: 'coverage' }] });
@@ -20,8 +15,6 @@ describe.skipIf(!hasElm)('the GPU lowering', () => {
     expect(plan.passes[0].bindings[0]).toEqual({ name: 'META', role: 'meta', access: 'uniform', type: 'Meta' });
   });
 
-  // A pipeline with no kernel between its input and a grid, or between a
-  // grid and the sink, still makes a pass there: the tokens straight through.
   it('makes a pass of no kernels where a pipeline only groups and sums', () => {
     const sources = [...rasterizers, `${parallel}\nSummed : EdgeSample >> EdgeSample\n    ⇒ GroupBy (@y, @x) → ReduceBy (@y, @x; a ⊕ +, h ⊕ +)\n`];
     const [{ plan }] = ask({ task: 'lower', sources, mooi, pipelines: [{ process: 'Summed', extent: [36, 88], sink: { appended: 4 } }] });
@@ -29,7 +22,6 @@ describe.skipIf(!hasElm)('the GPU lowering', () => {
     expect(plan.passes[1].bindings.map((b) => b.name)).toEqual(['META', 'G0', 'G1', 'OUT', 'COUNT']);
   });
 
-  // Each kind of refusal, in its words.
   it('refuses what the Nile does not say enough for, naming what is missing', () => {
     const refused = (nile, process, extent = [36, 88]) => ask({ task: 'lower', sources: [...rasterizers, nile], mooi, pipelines: [{ process, extent, sink: 'coverage' }] })[0].refused;
     expect(refused(parallel.replace('GroupBy (@y, @x)', 'GroupBy stable (@y, @x)'), 'RasterizeParallel'))
@@ -50,10 +42,8 @@ describe.skipIf(!hasElm)('the GPU lowering', () => {
       .toBe("'JustSorted': cannot tell its input width");
     expect(refused(parallel, 'Rasterize'))
       .toBe("'Rasterize': SortBy needs the whole stream in order, which has no parallel lowering");
-    // A cell of the grid is a group only if the reduction is by the keys grouped by.
     expect(refused(parallel.replace('ReduceBy (@y, @x;', 'ReduceBy (@y;'), 'RasterizeParallel'))
       .toBe("'RasterizeParallel': ReduceBy reduces by other keys than the GroupBy before it groups by");
-    // A kernel that keeps state: only by a declared scan or window, by the grid's major key.
     expect(refused(parallel.replace('+[ h ] by @y', '+[ h ] by @x'), 'RasterizeParallel'))
       .toBe("'WindScan' in 'RasterizeParallel': scans by a field that is not the grid's major key");
     expect(refused(parallel.replace('∀ p ∷ q by @y', '∀ p ∷ q'), 'RasterizeParallel'))
@@ -74,7 +64,6 @@ describe.skipIf(!hasElm)('the GPU lowering', () => {
     const [said] = ask({ task: 'lower', sources, mooi, pipelines: [{ process: 'Nowhere', extent: [8, 8], sink: 'coverage' }] });
     expect(said.refused).toMatch(/'Nowhere' is not a fused pipeline/);
     expect(ask({ task: 'textures', sources, mooi, processes: ['Nowhere'] })).toEqual([{ ok: false, reason: "'Nowhere' did not compile" }]);
-    // A texture is called with a point and nothing else, so a process that wants parameters is not one by itself.
     expect(ask({ task: 'textures', sources, mooi, processes: ['UniformColor'] })).toEqual([
       { ok: false, reason: "'UniformColor' takes parameters, and a texture is given none: name a pipeline that gives it them" },
     ]);

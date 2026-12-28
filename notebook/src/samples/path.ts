@@ -1,9 +1,3 @@
-// Paths, built the way Cairo builds them (move_to, line_to, curve_to, arc,
-// rectangle, close_path), as cubics. Building a path is the host's part, as
-// lexing the SVG is for the tiger; everything from the cubics on is Nile.
-// A subpath is closed if close_path closed it; filling closes every subpath,
-// stroking only the closed ones (so the stroker caps or joins the ends).
-
 import type { Cubic } from '../vector/svg.js';
 
 export type { Cubic };
@@ -15,14 +9,12 @@ interface Subpath {
   closed: boolean;
 }
 
+// `cubics`: every subpath closed, to fill. `subpaths`: as drawn, closed only by closePath, to stroke.
 export interface Path {
-  /** Every subpath closed: the fill geometry. */
   cubics: Cubic[];
-  /** As drawn, closed only by close_path: the stroke geometry, one list per subpath. */
   subpaths: Cubic[][];
 }
 
-// A straight segment as a cubic, its controls at a third and two thirds.
 export const lineCubic = (p: readonly number[], q: readonly number[]): Cubic =>
   [p[0], p[1], p[0] + (q[0] - p[0]) / 3, p[1] + (q[1] - p[1]) / 3, p[0] + (2 * (q[0] - p[0])) / 3, p[1] + (2 * (q[1] - p[1])) / 3, q[0], q[1]];
 const same = (p: Pt, q: Pt) => p[0] === q[0] && p[1] === q[1];
@@ -38,7 +30,6 @@ export class PathBuilder {
     this.current = [x, y];
     return this;
   }
-  /** Cairo's new_sub_path: the next segment starts a subpath of its own. */
   newSubPath(): this {
     this.open = null;
     this.current = null;
@@ -63,8 +54,7 @@ export class PathBuilder {
   rectangle(x: number, y: number, w: number, h: number): this {
     return this.moveTo(x, y).relLineTo(w, 0).relLineTo(0, h).relLineTo(-w, 0).closePath();
   }
-  /** An arc, angles increasing (clockwise on a y-down page), as Cairo's: a
-   *  line from the current point to its start, if there is one. */
+  /** An arc, angles increasing (clockwise on a y-down page), joined by a line from the current point. */
   arc(cx: number, cy: number, r: number, a1: number, a2: number): this {
     while (a2 < a1) a2 += 2 * Math.PI;
     return this.arcCubics(cx, cy, r, a1, a2);
@@ -78,7 +68,7 @@ export class PathBuilder {
       if (this.current && !same(this.current, this.open.start)) this.open.cubics.push(lineCubic(this.current, this.open.start));
       this.open.closed = true;
       this.current = this.open.start;
-      this.open = null; // Cairo: a move_to to the start follows, implicitly
+      this.open = null;
     }
     return this;
   }
@@ -101,7 +91,6 @@ export class PathBuilder {
     }
     return this.current!;
   }
-  // At most a quarter turn per cubic (the usual 4/3 tan(θ/4) controls).
   private arcCubics(cx: number, cy: number, r: number, a1: number, a2: number): this {
     const at = (a: number): Pt => [cx + r * Math.cos(a), cy + r * Math.sin(a)];
     const n = Math.max(1, Math.ceil(Math.abs(a2 - a1) / (Math.PI / 2) - 1e-9));

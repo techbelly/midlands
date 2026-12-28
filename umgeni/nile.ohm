@@ -1,25 +1,10 @@
-// Nile grammar (core).
-//
-// The input is preprocessed: physical lines are joined into logical lines
-// (inside brackets, or after a trailing "→"), then indentation is encoded as
-// sentinel characters so this grammar stays context-free:
-//   \u{1} = end of logical line ("eol")
-//   \u{2} = indent
-//   \u{3} = dedent
-//
-// User-defined operators: infix operators are parsed generically (any run of
-// operator glyphs that is not a reserved builtin). Prefix and outfix operators
-// are ambiguous without registration, so a scanning pass collects opDef
-// headers and generates an extension grammar overriding userPrefixOp,
-// UserOutfix, and extraReservedTok. In this core grammar those rules match
-// nothing (\u{0} never appears in input).
+// The input is preprocessed: \u{1} ends a logical line, \u{2} indents, \u{3} dedents.
 
 Nile {
   Start = TopLevel*
 
   TopLevel = TypeDef | OpDef | Process
 
-  // --- type definitions ---
   TypeDef = ident "<:" AType eol                 -- record
           | ident "::" (ParamProcType | ProcType) eol      -- process
 
@@ -31,14 +16,12 @@ Nile {
         | ident              -- named
   ParamProcType = "(" NonemptyListOf<FieldGroup, ","> ")" ":" ProcType
 
-  // --- operator definitions ---
   OpDef = OpDefHeader eol OpBody
   OpDefHeader = "(" ident ":" AType ")" opSeq "(" ident ":" AType ")" ":" AType  -- infix
               | opSeq "(" ident ":" AType ")" opSeq ":" AType                    -- outfix
               | opSeq "(" ident ":" AType ")" ":" AType                          -- prefix
   OpBody = indent Expr eol dedent
 
-  // --- kernels ---
   Process = ident ProcessSig eol ProcessBody
   ProcessSig = ParamProcType        -- params
             | ":" ProcType     -- plain
@@ -52,7 +35,6 @@ Nile {
            | KeyRef                               -- one
   Block = indent Statement* dedent
 
-  // --- statements ---
   Statement = OutStatement | InStatement | IfStatement | Forwarding | TypedDecl | Decl | PatAssign
   OutStatement = OutPart+ eol
   OutPart = ">>" Expr
@@ -70,7 +52,6 @@ Nile {
       | "_"                               -- wildcard
       | ident                             -- var
 
-  // --- pipelines ---
   Pipeline = NonemptyListOf<Stage, "→">
   Stage = GroupByStage
      | ReduceByStage
@@ -86,7 +67,6 @@ Nile {
   StageApp = ident "(" NonemptyListOf<StageArg, ","> ")"
   IdentityStage = "(" "→" ")"
 
-  // --- expressions (precedence low to high) ---
   Expr = OrExpr
   CondExpr = Expr ifKw Expr "," CondExpr  -- cond
            | Expr
@@ -103,8 +83,6 @@ Nile {
           | MulExpr
   MulExpr = MulExpr mulOp PostExpr  -- bin
           | PostExpr
-  // (No `e[i]`: the old OMeta grammar parsed it but nothing ever gave it a
-  // meaning, and Amelang's final maru grammar dropped it.)
   PostExpr = PostExpr "." ident     -- field
            | UnExpr ":" AType       -- typed
            | UnExpr
@@ -123,7 +101,6 @@ Nile {
            | number                              -- num
            | ident                               -- var
 
-  // --- lexical rules ---
   eqOp = ("=" | "≠") ~opChar
   relOp = ("≤" | "≥" | "<" | ">") ~opChar
   addOp = ("+" | "-") ~opChar

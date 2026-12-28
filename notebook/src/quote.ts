@@ -1,6 +1,4 @@
-// The Nile a page runs, quoted from its source files (so the page can't
-// drift from the code): a pipeline (⇒) in full, a kernel by its signature.
-
+// The named definitions quoted from Nile sources: a pipeline (⇒) in full, a kernel by its signature.
 export function quoteNile(sources: string[], names: string[]): string {
   const defs = new Map<string, string[]>();
   for (const src of sources) {

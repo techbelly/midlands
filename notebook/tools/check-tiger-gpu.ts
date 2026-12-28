@@ -1,12 +1,3 @@
-// The tiger on the GPU, verified headless: CPU front half per path
-// (compiled Nile), then the multi-path GPU rasterizer+compositor into an
-// offscreen texture (one submission, zero fences in frame()); readback is
-// test-only. Compared against the all-CPU image and timed.
-//
-// Run: npm run check:tiger [-- size zoom [exact]]  (deno, with WebGPU)
-// (zoom > 1 magnifies about the centre, as the demo's double-click does;
-// `exact` rasterizes by roda/rasterize-exact.nl on both sides)
-
 import { compileLibraryFile, read } from '../src/sources.js';
 import { createPresenter } from '../../runtime/gpu/present.js';
 import { parseSvg } from '../src/vector/svg.js';
@@ -25,13 +16,11 @@ const [spans, pixels] = exact ? ['RasterizeExact', 'RasterizePixelsExact'] : ['R
 const fit = fitView(W, H);
 const view = fit.map((v, i) => (i < 4 ? v * zoom : v * zoom + (1 - zoom) * (i === 4 ? W : H) / 2));
 
-// CPU end-to-end image (f64 throughout) — the informational comparison.
 const cpuImg = blankImage(W, H);
 let t0 = performance.now();
 paintPaths(cpuImg, vector.api, tigerPaths(tiger, view, vector.api, W, H), spans);
 const cpuMs = performance.now() - t0;
 
-// GPU: front half on CPU, then one zero-fence submission.
 const device = await requireDevice();
 const gpu = createPresenter(device, coveragePlan(vector, pixels, W, H), { format: 'rgba8unorm' });
 const tex = offscreenTexture(device, W, H);
@@ -44,11 +33,10 @@ t0 = performance.now();
 gpu.frame(batches, tex.createView());
 const submitMs = performance.now() - t0;
 t0 = performance.now();
-await device.queue.onSubmittedWorkDone(); // timing only; not part of frame()
+await device.queue.onSubmittedWorkDone();
 const gpuMs = performance.now() - t0;
 const validation = await device.popErrorScope();
 if (validation) throw new Error(`GPU validation error (the frame was dropped): ${validation.message}`);
-// Warm frame (buffers allocated, pipelines hot).
 t0 = performance.now();
 gpu.frame(batches, tex.createView());
 const warmSubmitMs = performance.now() - t0;
@@ -56,10 +44,6 @@ t0 = performance.now();
 await device.queue.onSubmittedWorkDone();
 const warmGpuMs = performance.now() - t0;
 
-// The like-for-like CPU reference: the SAME f32 batches through the CPU back
-// end (the same rasterizer the GPU lowers), composited with the same
-// colors. This isolates GPU raster+composite correctness from f32-vs-f64
-// front-half precision (which only shifts antialiased edge pixels).
 const refImg = blankImage(W, H);
 paintPaths(refImg, vector.api, batches.map((b) => ({
   beziers: Array.from({ length: b.n }, (_, i) => [...b.tokens.slice(i * 6, i * 6 + 6)]),

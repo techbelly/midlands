@@ -1,13 +1,3 @@
-// Derivative: a circle looks for a letter by the derivative of the
-// rasterizer that draws it. The Nile is nl/derivative.nl-lib; the page
-// compiles it a second time here, in the browser, as its own derivative
-// (umgeni's Pass/Derivative.elm), and src/derivative/fit.ts does the
-// looking. Two shapes take the same steps side by side from the same
-// circle, one led by roda's exact rasterizer and one by gezira's; the
-// circle is set down at random within a pixel each time, and the page
-// keeps count of how far each has got, since one of them ends somewhere
-// else for every start.
-
 import { compileLibrary, type CompiledLibrary } from '../runtime/compile.js';
 import { agreement, circle, coverageOf, createFit, fitted, type Fit, type Rasterizer } from './src/derivative/fit.js';
 import { parseTrueType } from './src/text/ttf.js';
@@ -16,22 +6,20 @@ import { nile, sources } from './nl/derivative.nl-lib';
 // Source Serif 4: SIL OFL 1.1 (fonts/OFL.txt)
 import sourceSerif from './fonts/SourceSerif4.ttf';
 
-const SIZE = 96;      // the picture, in pixels
-const POINTS = 32;    // the shape's control points
+const SIZE = 96;
+const POINTS = 32;
 const STEPS = 900;
 const el = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
 el('nile').textContent = quoteNile(sources, ['RasterizeBy', 'EdgeSums', 'RasterizeExact', 'RasterizeParallel', 'MonotoneBeziers', 'DecomposeExact', 'DecomposeBeziers', 'WindScan', 'SpansOf', 'EdgeCharge']);
 
-// The same sources, as their own derivative: 2 directions a control point.
-// WebAssembly if the browser will compile a module this size where it
-// stands, else JavaScript.
+// The same sources, as their own derivative, 2 directions a control point: WebAssembly, else JavaScript.
 function derivative(): { library: CompiledLibrary; note: string } {
   const t0 = performance.now();
   for (const target of ['wasm', 'js'] as const) {
     try {
       const library = compileLibrary(sources, { directions: 2 * POINTS, target });
-      library.api.RasterizeExact().run([]); // a module that will not instantiate says so now
+      library.api.RasterizeExact().run([]);
       return { library, note: `${2 * POINTS} directions, compiled in your browser in ${(performance.now() - t0).toFixed(0)} ms to ${target === 'wasm' ? 'WebAssembly' : 'JavaScript'}` };
     } catch (e) {
       if (target === 'js') throw e;
@@ -42,30 +30,27 @@ function derivative(): { library: CompiledLibrary; note: string } {
 const { library, note } = derivative();
 const font = parseTrueType(sourceSerif as Uint8Array);
 
-// --- the two shapes ---
-
 interface Side {
   rasterizer: Rasterizer;
   canvas: HTMLCanvasElement;
   said: HTMLElement;
   fit: Fit | null;
-  held: number | null; // the control point being dragged
-  ends: number[];      // how far each start for this letter got, once settled
+  held: number | null;
+  ends: number[];
 }
 const sides: Side[] = [
   { rasterizer: 'RasterizeExact', canvas: el('exact'), said: el('exact-said'), fit: null, held: null, ends: [] },
   { rasterizer: 'RasterizeParallel', canvas: el('snapped'), said: el('snapped-said'), fit: null, held: null, ends: [] },
 ];
 let target: Float64Array = new Float64Array(SIZE * SIZE);
-let marked = 0;       // the control point the derivative panel is about
-let down = false;     // …moving down, not right (shift)
+let marked = 0;
+let down = false;
 let stepMs = 0;
-let looking = '';     // the letter being looked for
-let nudge = [0, 0];   // where within a pixel this start's circle was set down
-let counted = true;   // this start's ends are in the tally (or it was touched, and will not be)
+let looking = '';
+let nudge = [0, 0];
+let counted = true;
 
-// How far a shape has got: its picture as the exact rasterizer draws it,
-// whichever rasterizer led it, against the letter's.
+// How far a shape has got: its picture as the exact rasterizer draws it, against the letter's.
 const reached = (fit: Fit) => agreement(coverageOf(nile.RasterizeExact().run(fit.beziers()), SIZE), target);
 
 function lookFor(ch: string): boolean {
@@ -82,8 +67,6 @@ function lookFor(ch: string): boolean {
   }
   return true;
 }
-
-// --- drawing ---
 
 const INK = [25, 25, 25], OVER = [244, 114, 48], UNDER = [132, 185, 243];
 const LESS = [23, 87, 172], MORE = [220, 60, 61], NONE = [246, 246, 243];
@@ -121,7 +104,6 @@ function outline(ctx: CanvasRenderingContext2D, fit: Fit, forces: boolean): void
   ctx.stroke();
   fit.points.forEach(([x, y], i) => {
     if (forces) {
-      // Which way the point is being asked to go: against the slope.
       const gx = -fit.gradient[2 * i], gy = -fit.gradient[2 * i + 1];
       const long = Math.hypot(gx, gy);
       const show = Math.min(28, 9 * Math.sqrt(long));
@@ -157,7 +139,6 @@ function draw(): void {
     outline(ctx, fit, forces);
     s.said.textContent = `step ${Math.min(fit.step, STEPS)} of ${STEPS} · shape and letter agree over ${(100 * reached(fit)).toFixed(1)}%`;
   }
-  // Once both have settled untouched, where they ended joins the count.
   if (!counted && sides.every((s) => s.fit!.settled)) {
     counted = true;
     for (const s of sides) s.ends.push(reached(s.fit!));
@@ -171,7 +152,6 @@ function draw(): void {
   el('tally').textContent =
     `Both start from one circle, set down at random within a pixel: this time ${signedPx(nudge[0])}, ${signedPx(nudge[1])} px from the middle.` +
     (starts === 0 ? '' : ` Over ${starts === 1 ? 'the one start' : `the ${starts} starts`} for ${looking} that settled untouched: the exact rasterizer's shape ended at ${range(sides[0].ends)}, gezira's at ${range(sides[1].ends)}.`);
-  // What the pipeline says of the shape on the left.
   const fit = sides[0].fit!;
   const ring = (ctx: CanvasRenderingContext2D) => {
     const k = ctx.canvas.width / SIZE, [x, y] = fit.points[marked];
@@ -192,7 +172,6 @@ function draw(): void {
   const sumCtx = el<HTMLCanvasElement>('sum').getContext('2d')!;
   pixels(sumCtx, (i) => mix(NONE, INK, fit.coverage[i]));
   ring(sumCtx);
-  // Each pixel's coverage as the marked point moves: two of the 64 slopes.
   const slope = [new Float64Array(SIZE * SIZE), new Float64Array(SIZE * SIZE)];
   let most = 1e-9;
   for (const s of fit.spans) {
@@ -212,8 +191,6 @@ function draw(): void {
   pixels(movingCtx, (i) => signed(slope[down ? 1 : 0][i], most));
   ring(movingCtx);
   el('which').textContent = down ? 'down' : 'right';
-  // The panel summed is how the shape's area changes, which the curve's own
-  // formula also says; and the same sum by gezira's rasterizer, of this shape.
   const direction = 2 * marked + (down ? 1 : 0);
   const summed = (spans: number[][]) => spans.reduce((sum, s) => sum + s[4 * (direction + 1) + 2] * s[3], 0);
   const px = (v: number) => `${v < 0 ? '−' : ''}${Math.abs(v).toFixed(4)}`;
@@ -224,8 +201,6 @@ function draw(): void {
   el('perf').textContent = `The rasterizer as its own derivative: ${note} · ${stepMs.toFixed(1)} ms a step for each shape`;
   el('stats').textContent = `${POINTS} control points, ${POINTS} beziers · ${SIZE} × ${SIZE} px · each token ${1 + 2 * POINTS} times as wide as the rasterizer's own`;
 }
-
-// --- the loop: a few steps a frame until both have settled ---
 
 let scheduled = false;
 function frame(): void {
@@ -246,8 +221,6 @@ function frame(): void {
     if (steps > 0) stepMs = (performance.now() - t0) / steps;
     draw();
   } catch (e) {
-    // Nothing here should throw; if something does, say so and stop, where
-    // a loop that died quietly would look like a shape that had settled.
     el('perf').textContent = `Stopped: ${String((e as Error).message ?? e)}`;
     el('perf').className = 'perf err';
     return;
@@ -261,12 +234,9 @@ function schedule(): void {
   requestAnimationFrame(frame);
 }
 
-// --- the interface ---
-
 const letter = el<HTMLInputElement>('letter');
 function start(): void {
   const ch = [...letter.value].pop();
-  // A character with no outline (a space) is not something to look for.
   letter.value = ch && lookFor(ch) ? ch : looking;
   schedule();
 }
@@ -284,18 +254,14 @@ for (const ch of ['S', 'C', 'G', '5', 'L', 'r', '&', '?']) {
   el('quick').append(b, ' ');
 }
 
-// Pointing marks a control point; dragging takes it somewhere, and letting
-// go sets the shape looking again from there.
 for (const s of sides) {
-  // Where the pointer is in the picture, kept to the picture: a captured
-  // pointer can be anywhere on the screen.
   const where = (e: PointerEvent): number[] => {
     const r = s.canvas.getBoundingClientRect();
     const within = (v: number) => Math.max(0, Math.min(SIZE, v));
     return [within(((e.clientX - r.left) / r.width) * SIZE), within(((e.clientY - r.top) / r.height) * SIZE)];
   };
   const nearest = (at: number[]): number | null => {
-    let best: number | null = null, d = 4; // pixels of the picture
+    let best: number | null = null, d = 4;
     s.fit!.points.forEach((p, i) => {
       const far = Math.hypot(p[0] - at[0], p[1] - at[1]);
       if (far < d) (d = far, best = i);
@@ -316,7 +282,7 @@ for (const s of sides) {
     const i = nearest(where(e));
     if (i === null) return;
     s.held = marked = i;
-    counted = true; // a start that was helped is not one to count
+    counted = true;
     s.canvas.setPointerCapture(e.pointerId);
   });
   const release = () => {

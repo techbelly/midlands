@@ -1,12 +1,9 @@
-// Regenerate test/fixtures/stroke-oracle.json: random curved paths (open and
-// closed) through the original gezira stroke processes, every cap and join.
-// Needs the oracle binary: `sh umgeni/tools/oracle/build.sh` first.
-//   npx tsx umgeni/tools/oracle/gen-stroke-fixtures.ts
+// Regenerates test/fixtures/stroke-oracle.json; run sh umgeni/tools/oracle/build.sh first.
 import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 
 const harness = new URL('./build/harness', import.meta.url).pathname;
-const q = (x: number) => Math.round(x * 16) / 16; // exactly representable inputs
+const q = (x: number) => Math.round(x * 16) / 16;
 let seed = 7;
 const rnd = () => (seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648;
 
@@ -23,8 +20,8 @@ const cases = [];
 for (let k = 0; k < 27; k++) {
   const input = path(1 + (k % 5), k % 2 === 0);
   const w = q(2 + rnd() * 20);
-  const join = [-1, 4, 1.5][k % 3]; // round, miter, miter with a tight limit
-  const cap = [-1, 0, 1][Math.floor(k / 3) % 3]; // round, butt, square
+  const join = [-1, 4, 1.5][k % 3];
+  const cap = [-1, 0, 1][Math.floor(k / 3) % 3];
   for (const [process, params] of [
     ['StrokeOneSide', [w, join, cap]],
     ['OffsetBezier', [w / 2, ...input[0]]],

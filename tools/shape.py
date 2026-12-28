@@ -1,10 +1,5 @@
 #!/usr/bin/env python3
-# The shape of the Elm, measured the same way every time: for each area,
-# its longest function, its deepest indentation, and how many functions
-# take more than five parameters.
-#
-#   python3 tools/shape.py            every area, one line each
-#   python3 tools/shape.py middle     one area, with its ten longest functions
+# The Elm's shape by area: longest function, deepest indent, functions of more than five parameters.
 import glob, re, sys
 
 AREAS = {

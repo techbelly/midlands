@@ -1,14 +1,3 @@
-// Scan-design step 1 (docs/scan-design.md): validate that CombineEdgeSamples
-// decomposes into reduce-by-key → segmented scan → pairwise window, written
-// as ORDINARY sequential Nile (test/fixtures/combine-scan.nl, no new syntax), before any
-// language design happens.
-//
-// Expected equivalence: identical span structure (positions, lengths, count);
-// coverage values equal up to float reassociation — the reference interleaves
-// the winding sum into per-pixel accumulation ((H+a1)+a2), the decomposition
-// sums the pixel first (H+(a1+a2)). Equal in real arithmetic; the test pins
-// the float gap to ≤1e-12 absolute and reports it.
-
 import { describe, expect, it } from 'vitest';
 import { read } from '../src/sources.js';
 import { compileLibrary } from '../../runtime/compile.js';
@@ -32,7 +21,7 @@ function decomposed(): rt.Op {
   ]);
 }
 
-// Compare span streams: structure exactly, coverage within `tol`.
+// Expects the same span structure and coverage within `tol`; gives the largest coverage difference.
 function compareSpans(actual: number[][], reference: number[][], tol: number): number {
   expect(actual.length).toBe(reference.length);
   let maxDiff = 0;
@@ -54,7 +43,6 @@ function lcg(seed: number): () => number {
   };
 }
 
-// Sorted edge samples with repeated pixels (exercising the merge).
 function sampleStream(seed: number, count: number): number[][] {
   const rand = lcg(seed);
   const samples: number[][] = [];
@@ -101,7 +89,6 @@ describe('CombineEdgeSamples ≡ SumByPixel → WindScanline → SpansOfPixels',
       const dec = rt.run(decomposed(), [first]);
       expect(dec).toEqual(ref);
     }
-    // Empty stream: both emit the reference's (0, 0, 0, 1) flush span.
     expect(rt.run(decomposed(), [])).toEqual(
       rt.run(library.api.CombineEdgeSamples(), []),
     );
@@ -115,7 +102,6 @@ describe('CombineEdgeSamples ≡ SumByPixel → WindScanline → SpansOfPixels',
     const dec = rt.run(library.api.RasterizeScan(), beziers);
     expect(ref.length).toBeGreaterThan(500);
     const maxDiff = compareSpans(dec, ref, 1e-12);
-    // Report the actual float-reassociation gap in the test output.
     // eslint-disable-next-line no-console
     console.log(`RasterizeScan vs Rasterize: ${ref.length} spans, max coverage diff ${maxDiff.toExponential(2)}`);
   });

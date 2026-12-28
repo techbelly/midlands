@@ -1,9 +1,3 @@
-// Differential test against the ORIGINAL system: gezira's stroke processes as
-// compiled by Amelang's own Nile compiler and run on the original C runtime
-// (tools/oracle/, float widened to double), recorded in
-// fixtures/stroke-oracle.json. These processes use mid-stream ⇒, generator
-// recursion, DupCat and Reverse — the higher-order constructs — and Umgeni
-// compiles the corpus source unmodified.
 import { describe, expect, it } from 'vitest';
 import { collect, strokeOracle, strokeSources } from './sources.js';
 import { compileLibrary, makeStreamer } from '../../runtime/compile.js';

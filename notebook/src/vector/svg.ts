@@ -1,24 +1,19 @@
-// SVG → cubics: the subset the Ghostscript tiger uses (a root `matrix(…)`
-// transform; <g> groups each holding one <path> with fill / stroke /
-// stroke-width; path commands M L H V C S Z, absolute and relative).
-// Regex-based, DOM-free: runs in the browser and in tests. The path
-// commands are interpreted in Nile (nl/svg.nl), so parsing takes the
-// compiled vector library.
-
 import { IDENTITY, type Api } from './draw.js';
 
-export type Cubic = number[]; // 8 floats: A B C D as x,y pairs
+// 8 floats: A B C D as x,y pairs.
+export type Cubic = number[];
 
+// `cubics`: every subpath closed, the fill geometry. `subpaths`: closed only by Z, the stroke geometry.
 export interface SvgPath {
   fill: string | null;
   stroke: string | null;
   strokeWidth: number;
-  cubics: Cubic[]; // every subpath closed: the fill geometry
-  subpaths: Cubic[][]; // as drawn: closed only by Z — the stroke geometry
+  cubics: Cubic[];
+  subpaths: Cubic[][];
 }
 
 export interface Svg {
-  matrix: number[]; // root transform [a,b,c,d,e,f]
+  matrix: number[];
   paths: SvgPath[];
 }
 
@@ -34,12 +29,10 @@ function parseMatrix(t: string | null): number[] {
 
 const norm = (c: string | null): string | null => (c && c.toLowerCase() !== 'none' ? c : null);
 
-// Lexing is the host's part: `d` → one PathCommand token per command as
-// written, implicit repeats made explicit (after M they are L). What the
-// commands mean is Nile's part (nl/svg.nl, PathCubics).
 const TOKENS = /([MmLlHhVvCcSsZz])|(-?(?:\d*\.\d+|\d+\.?)(?:[eE][+-]?\d+)?)/g;
 const ARITY: Record<string, number> = { M: 2, L: 2, H: 1, V: 1, C: 6, S: 4, Z: 0 };
 
+// `d` as one PathCommand token per command as written, implicit repeats made explicit.
 export function pathCommands(nile: Api, d: string): number[][] {
   const { PathCommand } = nile.types;
   const toks = d.match(TOKENS) ?? [];
@@ -48,7 +41,7 @@ export function pathCommands(nile: Api, d: string): number[][] {
   for (let i = 0; i < toks.length; ) {
     let cmd = toks[i];
     if (/[A-Za-z]/.test(cmd)) i++;
-    else if (prev === '' || /[Zz]/.test(prev)) { i++; continue; } // stray number
+    else if (prev === '' || /[Zz]/.test(prev)) { i++; continue; }
     else cmd = prev === 'M' ? 'L' : prev === 'm' ? 'l' : prev;
     const op = cmd.toUpperCase();
     const args = toks.slice(i, i + ARITY[op]).map(Number);
@@ -60,14 +53,13 @@ export function pathCommands(nile: Api, d: string): number[][] {
   return out;
 }
 
-// Every subpath closed: the fill geometry, each PathCubic's cubic Z.
+// Every subpath closed: the fill geometry.
 export function pathCubics(nile: Api, d: string): Cubic[] {
   const { PathCubic } = nile.types;
   return nile.PathCubics({ closeAll: 1 }).run(pathCommands(nile, d)).map((t) => PathCubic.get(t, 'Z') as Cubic);
 }
 
 // Subpaths as SVG strokes them: a closing segment only where `Z` says so.
-// Each PathCubic carries its subpath's number n.
 export function pathSubpaths(nile: Api, d: string): Cubic[][] {
   const { PathCubic } = nile.types;
   const subpaths = new Map<number, Cubic[]>();
@@ -78,6 +70,7 @@ export function pathSubpaths(nile: Api, d: string): Cubic[][] {
   return [...subpaths.values()];
 }
 
+// The subset the Ghostscript tiger uses: a root `matrix(…)` transform, <g> groups of one <path> each.
 export function parseSvg(svg: string, nile: Api): Svg {
   const matrix = parseMatrix(svg.match(/<g\b[^>]*\btransform\s*=\s*"([^"]*)"/)?.[1] ?? null);
   const paths: SvgPath[] = [];

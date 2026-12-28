@@ -1,14 +1,4 @@
-// Each figure on a page is an Elm program (figures.js holds them all). Elm
-// cannot read files, so this fetches what a figure asks for and starts it
-// with them:
-//
-//   <div class="figure" data-figure="Coverage" data-nile="gezira/types.nl gezira/rasterize.nl"></div>
-//
-// data-nile lists Nile sources, in the order to compile them. Every figure
-// is also given the equations that say what Nile means (meaning/*.mooi),
-// and any other texts it names in data-texts, and is told how many of the
-// screen's pixels wide it is. A figure that runs the code it generates asks
-// host.js to (see there).
+// Starts each [data-figure] with the texts it names in data-nile and data-texts, and with meaning/*.mooi.
 import { attach } from './host.js';
 
 const text = async (path) => {

@@ -1,22 +1,6 @@
-// The stages the runtime supplies: the barriers that need the whole stream
-// (a stable sort by keys, which GroupBy is too; Reverse), ReduceBy, and
-// the two that run a pair of pipelines over one input (DupCat, DupZip).
-
 import type { Emit, Op, Token } from './op.js';
 
-// A stable sort by one or more keys (flattened field offsets, major first):
-// by the first key, then within equal first keys by the rest, then by
-// arrival. `SortBy (@x) → SortBy (@y)` fuses to keys [y, x], and GroupBy is
-// the same sort by its keys.
-//
-// The sort itself exploits the keys rasterization produces — pixel
-// coordinates, i.e. half-integers in a bounded range: tokens are bucketed by
-// the integer part of the key (O(n), stable by construction), and a bucket
-// only pays for a comparison sort if it actually contains distinct keys.
-// For scanline data every bucket is single-keyed, so no comparisons happen
-// at all; the remaining keys then sort each bucket on its own. Keys that
-// don't fit (wide range, non-finite) fall back to a plain stable sort, so
-// the result is always exactly a stable sort by key.
+// A stable sort by keys (flattened field offsets, major first); may sort the array given in place.
 export function sortTokens(buffer: Token[], keys: number[]): Token[] {
   if (keys.length === 0) return buffer;
   const [keyIndex, ...rest] = keys;
@@ -36,9 +20,8 @@ export function sortTokens(buffer: Token[], keys: number[]): Token[] {
     if (v > max) max = v;
   }
 
-  // Bucket count must stay O(n) for this to be a win.
   if (!finite || max - min > 4 * n + 1024) {
-    return sortTokens(buffer, rest).sort((a, b) => a[keyIndex] - b[keyIndex]); // native sort is stable
+    return sortTokens(buffer, rest).sort((a, b) => a[keyIndex] - b[keyIndex]);
   }
 
   const base = Math.floor(min);
@@ -65,13 +48,10 @@ export function sortTokens(buffer: Token[], keys: number[]): Token[] {
   return out;
 }
 
-// A barrier is a function on finite streams: buffer every token, apply f at
-// end of stream, emit the result (whole, to a stage that takes batches).
-// One that only reads what it is given (`reads`) takes a stream handed to
-// it whole as it is, and holds no copy of it.
+// Buffers every token and emits f of them at the end; reads says f only reads what it is given.
 function barrier(f: (ts: Token[]) => Token[], reads = false): Op {
   let buffer: Token[] = [];
-  let whole: Token[] | null = null; // a stream handed over whole, and nothing since
+  let whole: Token[] | null = null;
   let emit: Emit = () => {};
   let emitAll: ((ts: Token[]) => void) | null = null;
   const own = () => {
@@ -109,18 +89,11 @@ function barrier(f: (ts: Token[]) => Token[], reads = false): Op {
   };
 }
 
-// A buffering sort stage: it stalls the streaming overlap but composes
-// through the same end() propagation as any other op.
 export const sortBy = (keys: number[]): Op => barrier((ts) => sortTokens(ts, keys));
 
-// GroupBy: buffer, order by keys (major first), emit on end(). The language
-// contract is key order only; a stable sort is a valid instance, so it is
-// the sort.
 export const groupBy = sortBy;
 
-// ReduceBy: merge adjacent same-key runs (the upstream GroupBy guarantees
-// grouping) with per-field combining functions; other fields keep the first
-// token's values.
+// Merges adjacent same-key tokens with each field's fn; other fields keep the first token's values.
 export function reduceBy(
   keyIndexes: number[],
   fields: { index: number; fn: (a: number, b: number) => number }[],
@@ -153,23 +126,14 @@ export const reverse = (): Op =>
     return out;
   }, true);
 
-// A stretch of a pipeline that works key by key, with no sort. Where a
-// GroupBy is followed by kernels that keep nothing, or keep it by that key,
-// and then by a ReduceBy by it, the compiler writes the three as one stage
-// (Umgeni.ByKey says when, Umgeni.Js how). Every key is given a cell; what
-// the kernels keep and what the reduction has so far are tables with a row
-// for each cell; and each token is taken as it comes, with its cell, and
-// then let go. So the stage holds a row for each key and never the stream.
-// At the end the groups are given in the order of their keys. Every number
-// is what the sort and the stages after it would have made: the tokens of
-// one key still meet in the order they arrived.
+// What byKey keeps, a row for each cell: grow makes room for so many, and what is in them stays.
 export interface Keyed {
-  /** Room in the tables for so many cells: what is in them stays. */
   grow(cells: number): void;
   take(t: Token, cell: number): void;
   give(cell: number, emit: Emit): void;
 }
 
+// A stretch of a pipeline that works key by key with no sort: groups come at the end, in key order.
 export function byKey(keyIndexes: number[], make: () => Keyed): Op {
   let keyed: Keyed | null = null;
   let cells: Cells | null = null;
@@ -217,8 +181,7 @@ export function byKey(keyIndexes: number[], make: () => Keyed): Op {
   };
 }
 
-// A table with room for so many cells, each `width` numbers, holding what
-// the table before it held; the new cells start as `fill`.
+// A table with room for so many cells of width numbers, holding what table held; new cells are fill.
 export function grown<Table extends Float64Array | Uint8Array>(table: Table, cells: number, width: number, fill: number): Table {
   const next = new (table.constructor as new (length: number) => Table)(cells * width);
   if (fill !== 0) next.fill(fill, table.length);
@@ -226,28 +189,18 @@ export function grown<Table extends Float64Array | Uint8Array>(table: Table, cel
   return next;
 }
 
-// The keys met so far, each with a cell: a number from 0, in the order the
-// keys were first met, so a cell's number never changes.
+// Keys met so far, each with a cell numbered as first met; of gives -1 for a key it cannot place.
 interface Cells {
   count: number;
-  /** The cell of a token's key, a new one if the key is new; or -1 if the
-   *  key cannot be given one this way. */
   of(t: Token): number;
-  /** Every cell, in the order of the keys. */
   inOrder(each: (cell: number) => void): void;
-  /** Every cell's key, cell by cell, one number after another. */
   keys(): number[];
 }
 
-// Keys on a grid: every key a whole number plus the same part of one (a
-// pixel's middle is its number and a half). Then a cell is found by its
-// keys' whole parts, one after another, each a place in a list that starts
-// at the least met so far. A list grows at either end as keys arrive, twice
-// as long each time, so that a row of pixels met one by one is not a list
-// made again for each.
 type Listed<Item> = { base: number; items: Item[] | Int32Array };
-const FARTHEST = 1 << 22; // a list longer than this is no grid worth having
+const FARTHEST = 1 << 22;
 
+// Cells for keys on a grid (a whole number plus the same part of one); null if not finite.
 function onAGrid(keyIndexes: number[], first: Token): Cells | null {
   const parts = keyIndexes.map((k) => first[k] - Math.floor(first[k]));
   if (!parts.every(Number.isFinite)) return null;
@@ -259,7 +212,6 @@ function onAGrid(keyIndexes: number[], first: Token): Cells | null {
   const root: Listed<unknown> = last === 0 ? leaf(Math.floor(first[lastKey])) : branch(Math.floor(first[keyIndexes[0]]));
   let off = false;
 
-  // The place of a whole number in a list, the list made longer if it must be.
   const place = (list: Listed<unknown>, whole: number): number => {
     const length = list.items.length;
     let at = whole - list.base;
@@ -285,7 +237,7 @@ function onAGrid(keyIndexes: number[], first: Token): Cells | null {
       for (let j = 0; j < last; j++) {
         const value = t[keyIndexes[j]];
         const whole = Math.floor(value);
-        if (value - whole !== parts[j]) return -1; // and so for a key that is not a number
+        if (value - whole !== parts[j]) return -1;
         const at = place(list, whole);
         if (off) return -1;
         const lists = list.items as (Listed<unknown> | undefined)[];
@@ -329,8 +281,7 @@ function onAGrid(keyIndexes: number[], first: Token): Cells | null {
   return cells;
 }
 
-// Keys on no grid: each looked up as it is, and the cells put in the order
-// of their keys at the end. `keys` are those of the cells there are already.
+// Cells for keys on no grid; keys are those of the cells there are already.
 function asMet(keyIndexes: number[], keys: number[]): Cells {
   const wide = keyIndexes.length;
   const last = wide - 1;
@@ -369,8 +320,7 @@ function asMet(keyIndexes: number[], keys: number[]): Cells {
   return cells;
 }
 
-// DupCat: the first branch streams; the second replays the buffered input
-// once the first has finished.
+// The first branch streams; the second replays the buffered input once the first has finished.
 export function dupCat(a: Op, b: Op): Op {
   const buffer: Token[] = [];
   return {
@@ -390,8 +340,7 @@ export function dupCat(a: Op, b: Op): Op {
   };
 }
 
-// DupZip: both branches stream; each output of the first pairs with the
-// matching output of the second, emitted as soon as both exist.
+// Both branches stream; each output of the first is emitted joined to the second's matching one.
 export function dupZip(a: Op, b: Op): Op {
   const qa: Token[] = [];
   const qb: Token[] = [];

@@ -1,13 +1,5 @@
 module Mooi.Parse exposing (Definition, Parsed, parse)
 
-{-| mooi's text as its definitions. The grammar is written out in
-mooi/grammar.ohm, and this reads text the same way: a line that starts at
-column 0 starts a definition, `--` starts a comment, a node is a name with
-`{` hard against it, and the operators bind in the order
-; |> ?? || && comparisons ++ + - \* / with application tighter than all of
-them.
--}
-
 import Mooi.Lex as Lex exposing (Token(..))
 import Mooi.Notation
 import Mooi.Syntax exposing (Binding, Clause, Expr(..), FieldInit(..), Lit(..), Pat(..))
@@ -21,9 +13,6 @@ type alias Definition =
     }
 
 
-{-| What a text says: its definitions, and the ways it declared of writing
-the language it is about.
--}
 type alias Parsed =
     { definitions : List Definition
     , notations : List Mooi.Notation.Notation
@@ -39,10 +28,6 @@ parse source =
                 program expanded.tokens []
                     |> Result.map (\definitions -> { definitions = definitions, notations = expanded.notations })
             )
-
-
-
--- RULES: each takes the tokens and gives what it read and the tokens after
 
 
 type alias Rule a =
@@ -79,8 +64,6 @@ skip skipped rule =
     rule |> andThen (\value -> map (always value) skipped)
 
 
-{-| This token, or the complaint.
--}
 expect : Token -> String -> Rule ()
 expect token complaint tokens =
     if List.head tokens == Just token then
@@ -90,8 +73,7 @@ expect token complaint tokens =
         Err complaint
 
 
-{-| The rule once for each time the token comes next. The token is passed
-over, and the rule reads what follows it.
+{-| The rule once for each time the token comes next; the token is passed over.
 -}
 afterEach : Token -> Rule a -> Rule (List a)
 afterEach token rule tokens =
@@ -102,14 +84,6 @@ afterEach token rule tokens =
         Ok ( [], tokens )
 
 
-
--- WORDS
-
-
-{-| What a name is, where a value could stand: one of the three literals
-that are written as words; a keyword, which cannot stand there; or an
-ordinary name, which means what the program says it does.
--}
 type Word
     = Literal Lit
     | Keyword
@@ -139,10 +113,6 @@ word name =
 keywords : List String
 keywords =
     [ "let", "in", "if", "then", "else" ]
-
-
-
--- DEFINITIONS
 
 
 program : List Token -> List Definition -> Result String (List Definition)
@@ -193,8 +163,7 @@ definition tokens =
             Err "mooi: a definition is missing"
 
 
-{-| What comes after a definition's patterns: `= expression`, or
-`| condition = expression` for each condition it sets.
+{-| What follows a definition's patterns: `= expression`, or a `| condition = expression` for each.
 -}
 clauses : String -> List Pat -> Rule (List Clause)
 clauses name pats tokens =
@@ -223,12 +192,7 @@ guardedClause pats =
         |> keep expr
 
 
-
--- PATTERNS
-
-
-{-| Whether a pattern could start here. A keyword could not, and `pattern`
-is left to say so.
+{-| Whether a pattern could start here; a keyword could not, and `pattern` is left to say so.
 -}
 startsPattern : List Token -> Bool
 startsPattern tokens =
@@ -243,8 +207,7 @@ startsPattern tokens =
             False
 
 
-{-| What a pattern and an expression can both start with, names apart: a
-node, a number, a text, a list, or something in parentheses.
+{-| What a pattern and an expression can both start with, names apart.
 -}
 opensPatternOrAtom : Token -> Bool
 opensPatternOrAtom token =
@@ -268,8 +231,6 @@ opensPatternOrAtom token =
             False
 
 
-{-| As many patterns as come next.
--}
 patterns : Rule (List Pat)
 patterns tokens =
     if startsPattern tokens then
@@ -334,8 +295,7 @@ fieldPattern tokens =
             Err "mooi: a field of a node pattern should be here"
 
 
-{-| A list pattern after its `[`, given the items read so far, latest
-first. It may end by naming the rest of the list: `[first, ...others]`.
+{-| A list pattern after its `[`, given the items read so far, latest first.
 -}
 listPattern : List Token -> List Pat -> Result String ( Pat, List Token )
 listPattern tokens done =
@@ -372,8 +332,6 @@ listOf item closing tokens =
         (succeed (::) |> keep item |> keep (afterEach (Sym ",") item) |> skip (listEnd closing)) tokens
 
 
-{-| The symbol that closes a list, after its last item.
--}
 listEnd : String -> Rule ()
 listEnd closing tokens =
     case tokens of
@@ -386,10 +344,6 @@ listEnd closing tokens =
 
         _ ->
             Err ("mooi: '" ++ closing ++ "' is missing")
-
-
-
--- EXPRESSIONS
 
 
 expr : Rule Expr
@@ -452,8 +406,7 @@ ifThenElse =
         |> keep expr
 
 
-{-| Operators that bind equally. Most chain, to the left: `a - b - c` is
-`(a - b) - c`. A comparison does not: it has one operator.
+{-| Operators that bind equally; those that chain do so to the left: `a - b - c` is `(a - b) - c`.
 -}
 type alias Level =
     { operators : List String
@@ -461,8 +414,7 @@ type alias Level =
     }
 
 
-{-| The operators, loosest first. `x |> f` is `f x`, written in the order
-things happen.
+{-| The operators, loosest first.
 -}
 levels : List Level
 levels =
@@ -488,8 +440,7 @@ binary tiers tokens =
             (binary tighter |> andThen (operations level tighter)) tokens
 
 
-{-| What may follow a left side: an operator of the level and its right
-side, and where the level chains, the same again.
+{-| What may follow a left side: an operator of the level and its right side, again where it chains.
 -}
 operations : Level -> List Level -> Expr -> Rule Expr
 operations level tighter left tokens =
@@ -508,8 +459,7 @@ operations level tighter left tokens =
             Ok ( left, tokens )
 
 
-{-| What comes after an operator: something that binds tighter, or a
-lambda, a `let` or an `if`, which runs on to the end of the expression.
+{-| What comes after an operator: something that binds tighter, or a lambda, a `let` or an `if`.
 -}
 operand : List Level -> Rule Expr
 operand tighter tokens =
@@ -587,7 +537,6 @@ atom : Rule Expr
 atom tokens =
     case tokens of
         (Sym "(") :: (Sym ")") :: rest ->
-            -- nothing: what a function that wants no argument is given
             Ok ( Lit LNull, rest )
 
         (Sym "(") :: rest ->

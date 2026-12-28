@@ -1,13 +1,3 @@
-// The GPU-resident rasterizer vs the CPU reference, on real text.
-//
-// Both sides share the CPU front half (layout → transform → clip, compiled
-// from Nile). The back half — decompose → sort → combine → paint on CPU;
-// decompose → grid → resolve on GPU, both shaders generated from
-// RasterizeParallel's IR — is what's compared: max pixel difference (tolerance:
-// fixed-point atomics + f32) and wall time with a single fence per frame.
-//
-// Run: npm run bench:gpu:resident   (Deno; panics at exit — wgpu teardown bug)
-
 import { PARAGRAPH, median } from './bench-text.js';
 import { compileLibraryFile } from '../src/sources.js';
 import { createCoverageReadback } from '../../runtime/gpu/readback.js';
@@ -17,9 +7,8 @@ import { coverageDiff, coveragePlan, requireDevice } from './gpu-check.js';
 const library = compileLibraryFile('notebook/nl/text.nl-lib');
 const nile = library.api;
 
-const PARA = `${PARAGRAPH} `; // repeated, so a space between paragraphs
+const PARA = `${PARAGRAPH} `;
 
-// CPU back half: decompose → sort → sort → combine → paint.
 const cpuCoverage = (beziers: number[][], width: number, height: number): Float64Array =>
   paintCoverage(nile.Rasterize().run(beziers), width, height);
 
@@ -40,7 +29,6 @@ const CASES: Case[] = [
 
 for (const c of CASES) {
   const params = textSpansParams({ size: c.size, width: c.width, height: c.height, margin: 8 });
-  // The front half once, as f32: both back halves see the same geometry.
   const flat = new Float32Array(textBeziers(nile, c.text, params).flat());
   const n = flat.length / 6;
   const beziers = Array.from({ length: n }, (_, i) => Array.from(flat.subarray(i * 6, i * 6 + 6)));

@@ -1,52 +1,6 @@
 module Umgeni.Substitute exposing (Family, Generator, assembleFamily, plainKernel)
 
-{-| A `⇒` in the middle of a process, compiled away.
-
-`⇒ S1 → … → Sn` replaces the running process with that pipeline, which
-receives the rest of the input. A process with no ∀ (a generator) runs its
-prologue and then removes itself: it emits a finite sequence and becomes the
-identity. That makes every substitution gezira uses sayable in first-order
-Nile:
-
-  - Generators are calls. A generator's invocation is a frame token (a tag,
-    then its arguments) fed back into one `gen` kernel that runs the tagged
-    generator's body; recursion is the worklist that `<<` already is.
-  - A stream process that substitutes `⇒ S1 → G2 → … → Gn` emits Gn…G2's
-    frames and then becomes S1. Becoming is a write to state: the `head`
-    kernel's state is which process it is, with each one's parameters and
-    own state.
-
-So a process with a mid-stream ⇒ compiles to the ordinary pipeline
-`P#head → P#gen`, the head's own `>>` outputs travelling as frames tagged 0.
-
-An example. This process passes its first token on and from then on is
-`Swap`:
-
-    FirstThenSwap : Point >> Point
-        ∀ (x, y)
-            >> (x, y)
-            ⇒ Swap
-
-Its family has two members, itself (member 0) and Swap (member 1), and no
-generators. These are the two kernels it becomes, written out as Nile. A
-frame is a tag and a Point, and `which` is the head's state, 0 to begin
-with:
-
-    FirstThenSwap#head : Point >> Frame
-        ∀ (x, y)
-            if which = -1       >> (0, x, y)
-            else if which = 0   >> (0, x, y)
-                                which' = 1
-            else if which = 1   >> (0, y, x)
-
-    FirstThenSwap#gen : Frame >> Point
-        ∀ (tag, x, y)
-            if tag = 0          >> (x, y)
-
-This module reads top down: the two kernels, the layout they share, a
-member's statements as the head does them, a generator's as the `gen`
-kernel does them.
-
+{-| A `⇒` in the middle of a process, compiled away: the process becomes `P#head → P#gen`.
 -}
 
 import Mooi exposing (Error(..))
@@ -55,25 +9,28 @@ import Umgeni.Results as Results
 import Umgeni.Substitute.Lowering as Lowering exposing (Lowering)
 
 
+{-| A generator: its body's parameters are the frame's slots after the tag.
+-}
 type alias Generator =
     { name : String
     , paramWidth : Int
-    , body : List Statement -- its parameters are the frame's slots after the tag
+    , body : List Statement
     }
 
 
+{-| A root and what it can become; the first member is the root unless the root is a generator.
+-}
 type alias Family =
-    { root : String -- the process being compiled
+    { root : String
     , paramWidth : Int
     , inputWidth : Int
     , outputWidth : Int
-    , members : List Kernel -- stream processes it can become; the first is the root unless the root is a generator
+    , members : List Kernel
     , generators : List Generator
     }
 
 
-{-| A kernel that has no ⇒, as it must not: one that has is a mistake in
-the elaborator, which should have compiled it as a family.
+{-| The kernel, if it has no ⇒; one that has was not compiled as a family, and is broken.
 -}
 plainKernel : Kernel -> Result Error Kernel
 plainKernel kernel =
@@ -94,12 +51,7 @@ isForward statement =
             False
 
 
-
--- THE TWO KERNELS
-
-
-{-| A family as ordinary processes: the head kernel, the `gen` kernel, and
-under the root's own name the pipeline of the two.
+{-| A family as processes: its head kernel, its `gen` kernel, and under the root's name their pipeline.
 -}
 assembleFamily : Family -> Result Error (List Process)
 assembleFamily family =
@@ -122,9 +74,7 @@ assembleFamily family =
         (generatorKernel layout)
 
 
-{-| The head is whichever member the process is now: for each token it does
-that member's body, and at the end that member's flush. Once it is the
-identity it passes its input on.
+{-| The head is whichever member the process is now; once it is the identity it passes its input on.
 -}
 headKernel : Layout -> Result Error Kernel
 headKernel layout =
@@ -165,10 +115,6 @@ forwardsComeLast family member =
         |> Result.map (always ())
 
 
-{-| The head starts as the root, the family's parameters being the root's.
-A root that is a generator is called by the head's prologue, and the head
-starts as the identity.
--}
 headState : Layout -> List ScalarExpr
 headState layout =
     let
@@ -199,8 +145,7 @@ headPrologue layout =
             Lowering.fail (Broken ("'" ++ layout.family.root ++ "' is a family of nothing"))
 
 
-{-| Each member's part of the head (its body, or its flush), in the order
-the members are in, for the head to choose among.
+{-| Each member's part of the head (its body, or its flush), for the head to choose among.
 -}
 ofEachMember : Layout -> (Kernel -> List Statement) -> { atEndOfStream : Bool } -> Lowering (List Arm)
 ofEachMember layout part when =
@@ -209,9 +154,7 @@ ofEachMember layout part when =
         layout.members
 
 
-{-| The `gen` kernel takes frames. One tagged as an output token it emits,
-without the tag. One that calls a generator it answers with that
-generator's body.
+{-| The `gen` kernel: a frame tagged as output it emits without the tag, a generator's call it runs.
 -}
 generatorKernel : Layout -> Result Error Kernel
 generatorKernel layout =
@@ -246,24 +189,18 @@ generatorBody layout { tag, generator } =
         |> Result.map (Arm tag)
 
 
-{-| What is done for one value of a tag.
--}
 type alias Arm =
     { tag : Int
     , statements : List Statement
     }
 
 
-{-| if (tag = k0) … else if (tag = k1) …: one dispatch a token.
--}
 dispatch : ScalarExpr -> List Arm -> List Statement
 dispatch tag arms =
     List.foldr (\arm rest -> [ If (Bin "eq" tag (Const (toFloat arm.tag))) arm.statements rest ]) [] arms
 
 
-{-| `⇒` ends the process, so nothing may follow it: it must be the last
-statement of its block, in a block that is itself last, and so on outward.
-`tail` says whether the block these statements are is such a one.
+{-| Refuses a `⇒` that anything follows; `tail` says whether this block is the last thing done.
 -}
 checkTail : String -> Bool -> List Statement -> Result Error ()
 checkTail where_ tail statements =
@@ -276,9 +213,6 @@ checkTail where_ tail statements =
                 |> Result.andThen (\_ -> checkTail where_ tail rest)
 
 
-{-| One statement, with whether it is the last thing its process does:
-only then may it be a `⇒`.
--}
 checkLast : String -> Bool -> Statement -> Result Error ()
 checkLast where_ last statement =
     case statement of
@@ -302,28 +236,12 @@ inFamily family member =
     "'" ++ member.name ++ "' in '" ++ family.root ++ "'"
 
 
-{-| So many slots of one kind, from the first.
--}
 slots : (Int -> ScalarExpr) -> Int -> List ScalarExpr
 slots kind width =
     List.map kind (List.range 0 (width - 1))
 
 
-
--- THE LAYOUT
-
-
-{-| How a family lies in the head kernel's state and in the frames the head
-emits.
-
-The state: slot 0 says which member the process is now, by its index, or
-that it has become the identity. After it come the members, each with its
-parameters and then its own state.
-
-A frame: slot 0 is a tag, 0 for an output token or a generator's own tag
-for a call of it, and after it the token or the call's arguments. Every
-frame is as wide as the widest.
-
+{-| How a family lies in the head kernel's state and in the frames the head emits.
 -}
 type alias Layout =
     { family : Family
@@ -333,10 +251,12 @@ type alias Layout =
     }
 
 
+{-| A member of a family; `base` is where its parameters start in the head's state.
+-}
 type alias Member =
     { index : Int
     , kernel : Kernel
-    , base : Int -- where its parameters start in the head's state
+    , base : Int
     }
 
 
@@ -382,8 +302,7 @@ setWhichMember index =
     SetState 0 (Const (toFloat index))
 
 
-{-| What `whichMember` is when the process has become the identity and
-passes its input on: no member's index.
+{-| What `whichMember` is when the process has become the identity and passes its input on.
 -}
 passingOn : Int
 passingOn =
@@ -406,7 +325,7 @@ generatorTag layout name =
         |> Maybe.map .tag
 
 
-{-| A member's own state, as slots of the head's.
+{-| A slot of a member's own state, as a slot of the head's.
 -}
 ownState : Member -> Int -> Int
 ownState member index =
@@ -457,15 +376,7 @@ callFrame layout where_ call =
                 )
 
 
-
--- A MEMBER'S STATEMENTS, AS THE HEAD DOES THEM
-
-
-{-| Where lowering stands: in which member's statements, and whether they
-run at the end of the stream (a member become then is flushed at once).
-A member's statements written in where another becomes it are so many
-becomings deep, and their locals are renamed so that they cannot shadow
-the code they are written into.
+{-| Where lowering stands: in which member's statements, and how many becomings deep.
 -}
 type alias Place =
     { layout : Layout
@@ -476,7 +387,7 @@ type alias Place =
     }
 
 
-{-| A member's statements where the head does them as that member.
+{-| Where a member's statements stand when the head does them as that member.
 -}
 asItself : Layout -> { atEndOfStream : Bool } -> Member -> Place
 asItself layout when member =
@@ -488,17 +399,14 @@ asItself layout when member =
     }
 
 
-{-| Substitution chains (a member becoming a member becoming…) are inlined,
-so they end somewhere: this deep.
+{-| How deep a chain of members becoming members may be inlined.
 -}
 maxDepth : Int
 maxDepth =
     8
 
 
-{-| A member's statements rewritten into the head's space: its slots
-relocated, its emits as frames, each ⇒ as the generator frames it emits and
-what it becomes.
+{-| A member's statements rewritten into the head's space: its slots relocated, its emits as frames.
 -}
 lower : Place -> List Statement -> Lowering (List Statement)
 lower place statements =
@@ -551,8 +459,7 @@ lowerExpr place expr =
             )
 
 
-{-| `⇒ S1 → G2 → … → Gn`: the downstream generators' frames first, the last
-stage first (the worklist runs them in order); then the head becomes S1.
+{-| `⇒ S1 → G2 → … → Gn`: the generators' frames, last stage first; then the head becomes S1.
 -}
 forward : Place -> List ForwardStage -> Lowering (List Statement)
 forward place stages =
@@ -576,10 +483,6 @@ callsOf place stages =
         |> Result.map (List.map Emit)
 
 
-{-| What the head is from here on: the first stage of a ⇒. It becomes a
-member; or it passes its input on, when the stage is `(→)`, or is a
-generator, which is called first.
--}
 turnInto : Place -> ForwardStage -> Lowering (List Statement)
 turnInto place stage =
     case stage of
@@ -603,9 +506,6 @@ whereIs place =
     inFamily place.layout.family place.member.kernel
 
 
-{-| Become a member: bind its parameters, give its state its first values,
-run its prologue; at the end of the stream it is flushed at once too.
--}
 become : Place -> Member -> List ScalarExpr -> Lowering (List Statement)
 become from member args =
     Lowering.nextNumber |> Lowering.andThen (becomeNumbered from member args)
@@ -631,9 +531,6 @@ becomeNumbered from member args number =
         (flushedAtOnce writtenIn)
 
 
-{-| A member's parameters set from the arguments, by way of temporaries:
-the arguments may read the very slots being overwritten.
--}
 bindParams : Int -> Member -> List ScalarExpr -> List Statement
 bindParams number member args =
     let
@@ -653,19 +550,12 @@ flushedAtOnce place =
         Lowering.succeed []
 
 
-{-| Statements with a scope of their own for the locals they declare.
--}
 scoped : List Statement -> Statement
 scoped statements =
     If (Const 1) statements []
 
 
-
--- A GENERATOR'S STATEMENTS, AS THE GEN KERNEL DOES THEM
-
-
-{-| A generator's ⇒ feeds its stages back first to last, so the worklist
-runs them last to first.
+{-| A generator's statements, each ⇒ made feeds of its stages' frames.
 -}
 toFeeds : Layout -> String -> List Statement -> Result Error (List Statement)
 toFeeds layout where_ statements =

@@ -1,8 +1,3 @@
-// Nile kernel semantics, written once (umgeni/meaning/nile.mooi). Run on
-// numbers it is an interpreter; staged, it is the compiler's front end. Here
-// every plain kernel in every program is run both ways — the interpreter vs
-// the ordinary compiler's code — on random parameters and streams, and must
-// agree bit for bit (Object.is on every output value).
 import { describe, expect, it } from 'vitest';
 import { compileLibrary } from '../../runtime/compile.js';
 import { agree } from './agree.js';
@@ -20,9 +15,6 @@ const PROGRAMS: [string, string[]][] = [
 
 describe.each(PROGRAMS)('interpreter ≡ compiler, kernel by kernel: %s', (_, sources) => agree(sources));
 
-// Mid-stream ⇒, interpreted literally (the process becomes the pipeline, as
-// in the 2012 C runtime) vs the compiler's defunctionalization
-// (Umgeni.Substitute) vs the 2012 runtime itself (fixtures/stroke-oracle.json).
 import { dupCat, pipeline, reverse, run, type Op } from '../../runtime/cpu/runtime.js';
 
 describe('mid-stream ⇒: interpreter ≡ compiler ≡ the 2012 runtime', () => {
@@ -45,20 +37,17 @@ describe('mid-stream ⇒: interpreter ≡ compiler ≡ the 2012 runtime', () => 
         const want = run(compiled.api[process](c.params), c.input.map((t) => [...t]));
         expect(got.length).toBe(c.output.length);
         got.forEach((t, i) => t.forEach((x, j) => {
-          expect(Math.abs(x - c.output[i][j])).toBeLessThan(1e-6); // the 2012 runtime
-          expect(Object.is(x, want[i][j])).toBe(true); // the compiler, bit for bit
+          expect(Math.abs(x - c.output[i][j])).toBeLessThan(1e-6);
+          expect(Object.is(x, want[i][j])).toBe(true);
         }));
       }
     });
   }
 });
 
-// The same ⇒, said in mooi (streams.mooi: a process over a whole stream),
-// against the interpreter above, bit for bit, and the 2012 runtime.
 describe('mid-stream ⇒ as streams.mooi says it ≡ the interpreter ≡ the 2012 runtime', () => {
   const sources = strokeSources();
   const { op: interp, byStreams: proc } = interpreter(sources);
-  // StrokeBezierPath's DupCat and Reverse are pipeline structure, not ⇒.
   const strokePath = (p: number[], xs: number[][]) => {
     const s = proc('SanitizeBezierPath', [], xs);
     return [...proc('StrokeOneSide', p, s), ...proc('StrokeOneSide', p, proc('ReverseBeziers', [], [...s].reverse()))];
@@ -86,10 +75,6 @@ describe('mid-stream ⇒ as streams.mooi says it ≡ the interpreter ≡ the 201
   }
 });
 
-// Where there is no recording: a prologue that feeds back (RectangleSpans),
-// a step that feeds back before a ⇒ downstream (DashBeziers into the
-// stroker roda had for pieces, fixtures/stroke-pieces.nl), against the
-// interpreter bit for bit.
 describe('streams.mooi ≡ the interpreter, beyond the recordings', () => {
   const sources = [...['types', 'bezier', 'stroke', 'rasterize'].map((n) => gezira(`${n}.nl`)), ...['vector', 'stroke', 'dash'].map((n) => roda(`${n}.nl`)), fixture('stroke-pieces.nl')];
   const { run: interp, byStreams: proc } = interpreter(sources);

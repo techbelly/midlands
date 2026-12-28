@@ -1,9 +1,5 @@
 module Mooi.Json exposing (decoder, encode)
 
-{-| mooi's values to and from JSON: everything but a function has a JSON of
-its own. (A function is written as the text "<function>".)
--}
-
 import Dict
 import Json.Decode as D
 import Json.Encode as E

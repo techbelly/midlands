@@ -1,11 +1,4 @@
--- Painting with an image. Nile has no memory to read, so ReadImage is a
--- process the host supplies, declared here by its signature alone: the
--- colour (premultiplied) of the pixel under a point, transparent outside
--- the image. Everything around it is Nile: M places the image on the page,
--- so its inverse carries each pixel into the image's space, where it is
--- sampled bilinearly as Cairo's default filter does. A pattern repeats the
--- image across the plane, and has a matrix of its own, from the page's
--- user space into the image's (Cairo's pattern matrix).
+-- The host supplies this: the premultiplied colour of image img under a point, transparent outside it.
 ReadImage :: (img : Real) : Point >> Color
 
 PaintImage (M : Matrix, img : Real) : CoverageSpan >> PaintedPixel

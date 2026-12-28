@@ -1,33 +1,16 @@
 module Nile.Parse exposing (parseProgram)
 
-{-| Nile source to its syntax tree. The grammar is the one in
-umgeni/nile.ohm, read as that reads it: a rule's alternatives
-are tried in order and the first to fit is taken; spaces may come before
-anything a rule of the syntax names, and never inside a word. Most rules
-here have the name that grammar gives them (`ident`, `opSeq`, `aType`); a
-few are spelled out where the grammar's name is an abbreviation.
-
-A program's prefix and outfix operators have to be known before its
-expressions can be read (`|x|` and `-x` are otherwise anybody's), so the
-operator definitions' headers are found first, a line at a time.
-
--}
-
 import Array exposing (Array)
 import Nile.Ast as A exposing (Expr(..), Pattern(..), PipelineElem(..), Statement(..), Type(..))
 import Nile.Preprocess as Preprocess
 
 
-{-| The operators a program has declared so far, in the order declared.
--}
 type alias Operators =
     { prefix : List String
     , outfix : List Outfix
     }
 
 
-{-| An operator written around its operand, as `|x|` is.
--}
 type alias Outfix =
     { open : String
     , close : String
@@ -39,8 +22,7 @@ noOperators =
     { prefix = [], outfix = [] }
 
 
-{-| What a rule reads from: the text, the operators that may be used in it,
-and for each logical line of the text the line of the source it starts on.
+{-| What a rule reads from; `lineStarts` has, for each logical line of the text, its line in the source.
 -}
 type alias Input =
     { text : Array Char
@@ -58,19 +40,9 @@ inputFrom operators prepared =
 
 
 {-| A rule: from a place in the text, what it read and where it stopped.
-
-Elm will not have a value defined by way of itself. So in each ring of
-rules that lead back to one another, one is written as a function of the
-text and the place: `aType`, `pattern`, `ifStatement`, `stageArg`, `unExpr`.
-(`primExpr` is written so too, to read the declared operators.)
-
 -}
 type alias Rule a =
     Input -> Int -> Maybe ( a, Int )
-
-
-
--- COMBINING RULES
 
 
 succeed : a -> Rule a
@@ -143,7 +115,6 @@ manyHelp rule input at done =
     case rule input at of
         Just ( value, after ) ->
             if after == at then
-                -- a rule that reads nothing would be read here for ever
                 Just ( List.reverse (value :: done), after )
 
             else
@@ -186,12 +157,7 @@ ignored rule =
     map (always ()) rule
 
 
-
--- WORDS: no spaces inside these
-
-
-{-| The character at a place. Past the end of the text it is the null
-character, which is no letter, no digit and no part of an operator.
+{-| The character at a place; past the end of the text, the null character.
 -}
 charAt : Input -> Int -> Char
 charAt input at =
@@ -268,8 +234,7 @@ keyword name input at =
             Nothing
 
 
-{-| After any spaces, the characters up to where `endOf` says the word that
-starts there ends, if one does start there.
+{-| After any spaces, the characters up to where `endOf` says the word that starts there ends.
 -}
 word : (Input -> Int -> Int) -> Rule String
 word endOf input at =
@@ -292,8 +257,6 @@ ident =
     word identEnd
 
 
-{-| A name is a letter, then letters and digits, then `'` if it likes.
--}
 identEnd : Input -> Int -> Int
 identEnd input start =
     if isLetter (charAt input start) then
@@ -321,9 +284,6 @@ number input at =
             Nothing
 
 
-{-| A number is digits, and may go on with a point and more digits. A point
-with no digit after it is no part of the number.
--}
 numberEnd : Input -> Int -> Int
 numberEnd input start =
     let
@@ -345,8 +305,7 @@ opSeq =
     word (past isOpChar)
 
 
-{-| A letter of any alphabet. `Char.isAlpha` knows only A to Z; beyond
-those, a letter is taken to be what has an upper and a lower case.
+{-| A letter of any alphabet.
 -}
 isLetter : Char -> Bool
 isLetter char =
@@ -358,9 +317,6 @@ isAlphaNum char =
     isLetter char || Char.isDigit char
 
 
-{-| What an operator can be made of: anything but letters, digits, and what
-the grammar and the preprocessor keep for themselves.
--}
 isOpChar : Char -> Bool
 isOpChar char =
     not (isAlphaNum char || Preprocess.isMark char || List.member char keptFromOperators)
@@ -371,8 +327,7 @@ keptFromOperators =
     [ ' ', '\t', '\n', '\u{000D}', '(', ')', '{', '}', '[', ']', ',', ':', '@', '_', '"', '\\' ]
 
 
-{-| The first of the candidates that is exactly what is here, and where it
-ends.
+{-| The first of the candidates that is exactly what is here, and where it ends.
 -}
 firstOf : List String -> Input -> Int -> Maybe ( String, Int )
 firstOf candidates input at =
@@ -389,9 +344,7 @@ firstOf candidates input at =
                     firstOf others input at
 
 
-{-| The first of the candidates that is here, if it stands alone: if no
-more of an operator runs on from it. The grammar's own operators are read
-so, which leaves `a +. b` for whoever defines `+.`.
+{-| The first of the candidates that is here, if no more of an operator runs on from it.
 -}
 standingAlone : List String -> Rule String
 standingAlone candidates input at =
@@ -407,9 +360,6 @@ standingAlone candidates input at =
             Nothing
 
 
-{-| What the grammar keeps for itself, in the order nile.ohm lists them.
-The first that fits is the one taken, so `>>` comes before `>`.
--}
 reserved : List String
 reserved =
     List.concat
@@ -420,8 +370,7 @@ reserved =
         ]
 
 
-{-| A run of operator glyphs, unless it is one of the grammar's own (or a
-declared prefix or outfix operator) standing alone.
+{-| A run of operator glyphs that is not the grammar's own or a declared prefix or outfix operator.
 -}
 userInfixOp : Rule String
 userInfixOp input at =
@@ -438,8 +387,6 @@ signsOf operators =
     operators.prefix ++ List.concatMap (\outfix -> [ outfix.open, outfix.close ]) operators.outfix
 
 
-{-| One of the preprocessor's marks.
--}
 mark : Char -> Rule ()
 mark wanted input at =
     let
@@ -468,10 +415,6 @@ dedent =
     mark Preprocess.dedent
 
 
-
--- TYPES
-
-
 aType : Rule Type
 aType input at =
     oneOf
@@ -496,9 +439,6 @@ procType =
         ]
 
 
-{-| What a process is declared to be: its parameters, if it has any, and
-its type.
--}
 type alias Signature =
     { params : Maybe (List A.Param)
     , type_ : A.ProcessType
@@ -522,10 +462,6 @@ typeDef =
             |> keep (oneOf [ paramProcType, map (Signature Nothing) procType ])
             |> skip eol
         ]
-
-
-
--- OPERATOR DEFINITIONS
 
 
 operand : Rule A.Operand
@@ -584,10 +520,6 @@ opDef =
         |> skip dedent
 
 
-
--- PROCESSES
-
-
 process : Rule A.TopLevel
 process =
     succeed
@@ -611,9 +543,6 @@ type alias ProcessHeader =
     }
 
 
-{-| A process's first line: its name, its parameters if it has any, and
-its type.
--}
 processLine : Rule ProcessHeader
 processLine =
     succeed ProcessHeader
@@ -622,9 +551,6 @@ processLine =
         |> skip eol
 
 
-{-| What a process does: before its stream starts, for each item of the
-stream, and when the stream has ended.
--}
 type alias ProcessBody =
     { prologue : List Statement
     , forAlls : List A.ForAll
@@ -690,17 +616,11 @@ block =
     succeed identity |> skip indent |> keep (many statement) |> skip dedent
 
 
-
--- STATEMENTS
-
-
 statement : Rule Statement
 statement =
     oneOf (ifStatement :: oneLineStatements)
 
 
-{-| The statements that are a line each (an `if` has a block under it).
--}
 oneLineStatements : List (Rule Statement)
 oneLineStatements =
     [ outStatement, inStatement, forwarding, typedDecl, decl, patAssign ]
@@ -716,8 +636,7 @@ inStatement =
     map In (sent "<<")
 
 
-{-| A line of one or more expressions, each with the sign before it:
-`>> a >> b`.
+{-| A line of one or more expressions, each with the sign before it: `>> a >> b`.
 -}
 sent : String -> Rule (List Expr)
 sent sign =
@@ -774,8 +693,6 @@ ifStatement input at =
         at
 
 
-{-| `else if …`, which is an `if` alone in the else; or `else` and a block.
--}
 elsePart : Rule (List Statement)
 elsePart =
     oneOf
@@ -793,10 +710,6 @@ pattern input at =
         ]
         input
         at
-
-
-
--- PIPELINES
 
 
 stage : Rule PipelineElem
@@ -862,10 +775,6 @@ multiPipeline =
     succeed (::) |> keep stage |> keep (some (succeed identity |> skip (symbol "→") |> keep stage))
 
 
-
--- EXPRESSIONS, loosest first
-
-
 expr : Rule Expr
 expr =
     chained (symbol "∨") andExpr
@@ -896,8 +805,7 @@ mulExpr =
     chained (standingAlone [ "×", "/" ]) postExpr
 
 
-{-| Operands with an operator between each two, taken from the left:
-`a - b - c` is `(a - b) - c`.
+{-| Operands with an operator between each two, taken from the left: `a - b - c` is `(a - b) - c`.
 -}
 chained : Rule String -> Rule Expr -> Rule Expr
 chained operator side =
@@ -916,8 +824,7 @@ more operator side left input at =
             Just ( left, at )
 
 
-{-| One side alone, or two with an operator between. A comparison is read
-so: it does not chain.
+{-| One side alone, or two with an operator between: what does not chain, as a comparison.
 -}
 once : Rule String -> Rule Expr -> Rule Expr
 once operator side =
@@ -969,9 +876,6 @@ unExpr input at =
         at
 
 
-{-| A prefix operator the program declared, before what it applies to. The
-tree names a unary operator by its whole shape, with `_` where that goes.
--}
 userPrefix : String -> Rule Expr
 userPrefix op =
     succeed (UnOp (op ++ "_")) |> skip (symbol op) |> keep unExpr
@@ -999,8 +903,6 @@ userOutfix { open, close } =
     succeed (UnOp (open ++ "_" ++ close)) |> skip (symbol open) |> keep expr |> skip (symbol close)
 
 
-{-| One expression in parentheses is itself. More are a tuple.
--}
 tupleUnlessOne : List Expr -> Expr
 tupleUnlessOne elements =
     case elements of
@@ -1018,8 +920,7 @@ condExpr =
     expr |> andThen conditional
 
 
-{-| After a value: `if condition,` and the rest of the conditional. Or
-nothing more, and the value is what the conditional is otherwise.
+{-| After a value: `if condition,` and the rest of the conditional, or nothing more.
 -}
 conditional : Expr -> Rule Expr
 conditional value =
@@ -1029,8 +930,6 @@ conditional value =
         ]
 
 
-{-| A conditional with one more case in front of those it has.
--}
 withCase : Expr -> Expr -> Expr -> Expr
 withCase value condition rest =
     case rest of
@@ -1039,10 +938,6 @@ withCase value condition rest =
 
         _ ->
             Cond [ { value = value, condition = condition } ] rest
-
-
-
--- A PROGRAM
 
 
 {-| Files in order, sharing one table of operators.
@@ -1067,9 +962,6 @@ parseModules earlier sources =
                 |> Result.andThen (\first -> Result.map ((::) first) (parseModules operators later))
 
 
-{-| One source file, given the operators that it and the files before it
-declare.
--}
 parseModule : Operators -> String -> Result String A.Module
 parseModule operators source =
     Preprocess.preprocess source
@@ -1095,20 +987,12 @@ topLevel =
     oneOf [ typeDef, opDef, process ]
 
 
-{-| Whether nothing but spaces is left to read.
--}
 atEnd : Input -> Int -> Bool
 atEnd input at =
     pastSpaces input at >= Array.length input.text
 
 
-
--- THE OPERATORS A SOURCE DECLARES
-
-
-{-| The table with a source's prefix and outfix operators added. A line
-declares one if it starts at the margin and is, whole, an operator
-definition's header.
+{-| The table with a source's prefix and outfix operators added.
 -}
 declaredOps : Operators -> String -> Operators
 declaredOps earlier source =
@@ -1123,9 +1007,7 @@ startsAtMargin line =
     not (String.startsWith " " line || String.startsWith "\t" line)
 
 
-{-| The operator definition a line is the header of, if it is one and
-nothing more. It is read before any operator is known, as a header needs
-none.
+{-| The operator definition a line is the header of, if it is one and nothing more.
 -}
 wholeHeader : String -> Maybe A.OpDef
 wholeHeader line =
@@ -1136,7 +1018,6 @@ wholeHeader line =
     case opDefHeader input 0 of
         Just ( header, end ) ->
             if atEnd input end then
-                -- only the operator is wanted, so any body will do
                 Just (header (Num 0))
 
             else
@@ -1163,9 +1044,6 @@ declare definition operators =
             operators
 
 
-{-| An outfix operator declared a second time keeps its place among the
-others, and closes as the later declaration says.
--}
 withOutfix : Outfix -> List Outfix -> List Outfix
 withOutfix declared outfixes =
     case outfixes of
@@ -1180,15 +1058,7 @@ withOutfix declared outfixes =
                 first :: withOutfix declared others
 
 
-
--- SAYING WHAT IS WRONG
-
-
-{-| Why the definition that starts here could not be read. Most mistakes
-are inside one line, so each of its lines is tried by itself, as any kind
-of line Nile has; the first that cannot be read is the one named. If every
-line reads, they do not go together (a statement where a ∀ should be, a
-block under nothing), and the definition is named.
+{-| Why the definition that starts here could not be read.
 -}
 complaint : Input -> Int -> String
 complaint input start =
@@ -1207,9 +1077,7 @@ complaint input start =
             numbered start ++ "the lines of this definition can each be read, but not together: " ++ shown start
 
 
-{-| The line of the source a place in the text is on. Every logical line
-ends in one end of line mark, so the marks before a place count the logical
-lines before it.
+{-| The line of the source a place in the text is on.
 -}
 lineAt : Input -> Int -> Int
 lineAt input at =
@@ -1222,16 +1090,12 @@ lineAt input at =
     Maybe.withDefault 0 (List.head (List.drop linesBefore input.lineStarts))
 
 
-{-| Where the definition that starts here ends: at the next line that
-starts at the margin, which is where no block is open.
--}
 definitionEnd : Input -> Int -> Int
 definitionEnd input start =
     nextAtMargin input start 0
 
 
-{-| The start of the next line at the margin, from a place where so many
-blocks are open.
+{-| The start of the next line at the margin, from a place where so many blocks are open.
 -}
 nextAtMargin : Input -> Int -> Int -> Int
 nextAtMargin input at open =

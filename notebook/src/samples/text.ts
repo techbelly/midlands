@@ -1,9 +1,3 @@
-// Text as a path: a glyph's TrueType outline (quadratics, from ttf.ts) placed
-// at a size with its baseline at (x, y), each quadratic raised to a cubic
-// (exactly: the controls at two thirds of the way), so text fills and
-// strokes like any other path. Extents are those of the outline's points,
-// close enough to Cairo's ink extents for the samples.
-
 import type { Font } from '../text/ttf.js';
 import type { Cubic, Path } from './path.js';
 
@@ -15,8 +9,7 @@ export interface Extents {
   xAdvance: number;
 }
 
-// The glyphs' cubics in em units from (0, baseline), each glyph a list of
-// contours (consecutive beziers that connect).
+// The glyphs' cubics in em units from (0, baseline), a list for each contour, and the text's advance.
 function contours(font: Font, text: string): { cubics: Cubic[][]; advance: number } {
   const out: Cubic[][] = [];
   let pen = 0;

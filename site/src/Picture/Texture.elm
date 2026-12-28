@@ -1,19 +1,10 @@
 module Picture.Texture exposing (color, inNile, named, painting, real, written)
 
-{-| A file's gradients, written in Nile.
-
-gezira has gradients, but a gradient of a picture's own has no process to
-be run by until someone writes one. This writes a texture for each, in
-Nile's text, for the page to compile with gezira.
-
--}
-
 import Dict
 import Picture.Scene exposing (Color, Gradient, Point, Reach(..), Scene)
 
 
-{-| A texture for each of the file's gradients, and under each the
-pipeline that paints spans with it.
+{-| A texture for each of the file's gradients, and under each the pipeline that paints spans with it.
 -}
 inNile : Scene -> String
 inNile scene =
@@ -22,10 +13,7 @@ inNile scene =
         |> String.join "\n\n"
 
 
-{-| A gradient as gezira has them: how far along a pixel is, from 0 to 1,
-and then the colour at that far along, each stretch between two stops a
-ColorSpan. The pixel is taken back to the drawing's units first (⁻¹ V),
-since that is where the file says the gradient lies.
+{-| The Nile texture for a gradient: how far along a pixel is, then the colour at that far along.
 -}
 written : String -> Gradient -> String
 written name gradient =
@@ -53,10 +41,7 @@ paintingInNile name =
         ]
 
 
-{-| A ColorSpan for each two stops next to each other, as long as they are
-apart. A ColorSpan goes on past its end at the same slope, so the stops
-are made to run the whole way: from 0, in the first stop's colour, and to
-1, in the last's.
+{-| A ColorSpan for each two stops next to each other; the stops are made to run the whole way from 0 to 1.
 -}
 stretches : List ( Float, Color ) -> List String
 stretches stops =
@@ -81,9 +66,7 @@ stretches stops =
     List.map2 stretch wholeWay (List.drop 1 wholeWay)
 
 
-{-| The Nile name of the texture for the gradient a file calls by this
-name, and of the pipeline that paints with it. A Nile process's name is
-letters and digits and starts with a capital.
+{-| The Nile name of the texture for the gradient a file calls by this name.
 -}
 named : String -> String
 named name =

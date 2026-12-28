@@ -1,8 +1,5 @@
--- One colour laid over another, the plain way: the pieces at each pixel
--- brought together in the order they came, and each laid over what is
--- there, which is gezira's CompositeOver, A + B × (1 - A.a). roda/over.nl
--- says the same picture as a sum, and is held to this. A pixel with
--- nothing in it is not said.
+-- Laying one colour over another the plain way, which roda/over.nl is held to.
+
 OverInOrder : Pixel >> Pixel
     x = 0
     y = 0

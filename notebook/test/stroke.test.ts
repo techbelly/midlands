@@ -1,9 +1,3 @@
-// roda/stroke.nl on the tiger: every path the tiger strokes, outlined by
-// gezira's stroker a subpath at a time, as the page does, and by roda's
-// with the whole path in one stream. The two give the same beziers to the
-// last bit, in another order. (The tiger has no path through one of its own
-// corners, which is where roda's stroker would fall short: stroke.test.ts
-// in umgeni.)
 import { describe, expect, it } from 'vitest';
 import { compileLibrary } from '../../runtime/compile.js';
 import { librarySourceTexts, read } from '../src/sources.js';

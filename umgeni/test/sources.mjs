@@ -1,5 +1,3 @@
-// What the tests of the compiler read: the equations that say what Nile
-// means, and Nile sources by name.
 import { readdirSync, readFileSync } from 'node:fs';
 
 const ROOT = new URL('../../', import.meta.url);
@@ -10,11 +8,10 @@ export const mooi = Object.fromEntries(['syntax', 'values', 'nile', 'sugar', 'pi
 
 export const gezira = (file) => read(`gezira/${file}`);
 export const roda = (file) => read(`roda/${file}`);
-// gezira whole. types.nl defines the operators the other files use, so it comes first.
+// All of gezira's sources, types.nl first.
 export const geziraWhole = () => ['types.nl', ...readdirSync(new URL('gezira/', ROOT)).filter((f) => f.endsWith('.nl') && f !== 'types.nl').sort()].map(gezira);
 
-// The libraries the demos compile: each a .nl-lib file naming its sources,
-// one to a line, relative to itself (`--` starts a comment).
+// The libraries the demos compile, by file name; `library` gives the sources one names.
 export const libraries = readdirSync(new URL('notebook/nl/', ROOT)).filter((f) => f.endsWith('.nl-lib'));
 export const library = (name) =>
   read(`notebook/nl/${name}`)

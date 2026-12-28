@@ -1,42 +1,21 @@
-// Presentation: many paths rasterized and composited on the GPU, straight to
-// a canvas — the text, paint, tiger and samples demos all draw through it.
-//
-// Per frame, for each path: clear the grids and coverage over the path's
-// rows → the plan's passes (plan.ts, lowered with the coverage sink) → a blended
-// fullscreen draw of the coverage in the path's colour (or a paint lowered
-// from Nile). All paths (the tiger's 240, say) encode into ONE command buffer
-// and ONE submission: zero fences. Per-path variation (token count, input
-// offset, colour, band) rides on dynamic buffer offsets, so the generated
-// shaders run unmodified.
-//
-// A frame may draw its paths through several plans (the samples page fills
-// under either rule): each path names its plan, and the plans share the
-// frame's extent and coverage. Each path's clears and draw are bounded to
-// its rows, and its passes to its bounding box. Paths still run one after
-// another (they share the grids), so a frame costs roughly a fixed amount
-// per path; rasterizing all paths in one batch is the next step.
-
 import { createExecutor, type Executor } from './execute.js';
 import { bandSegments, META_BYTES, metaWords, sized, wholeGrid, type Band, type Plan } from './plan.js';
 
+// tokens are n × the plan's inputWidth, flat, already transformed and clipped; color is 0..1.
 export interface PathBatch {
-  tokens: Float32Array<ArrayBuffer>; // n × plan.inputWidth flat, already transformed/clipped
+  tokens: Float32Array<ArrayBuffer>;
   n: number;
-  color: readonly [number, number, number] | readonly [number, number, number, number]; // 0..1, alpha 1 if absent
-  plan?: string; // which of the presenter's plans; the only one, if absent
+  color: readonly [number, number, number] | readonly [number, number, number, number];
+  plan?: string;
 }
-// A batch from flat beziers: the tokens as f32, their count, the colour.
 export const pathBatch = (beziers: number[][], color: PathBatch['color'], plan?: string): PathBatch =>
   ({ tokens: new Float32Array(beziers.flat()), n: beziers.length, color, ...(plan ? { plan } : {}) });
 
 export interface Presenter {
-  /** Encode and submit the whole frame. Zero fences. */
   frame(paths: PathBatch[], target: GPUTextureView): void;
   dispose(): void;
 }
 
-// The composite pass: coverage × the path's colour — or, given a texture
-// lowered from Nile (library.texture), coverage × paint(pixel centre).
 const compositeShader = (paint?: string) => `
 struct Frame { width : u32, height : u32 }
 struct Color { rgba : vec4f }
@@ -65,22 +44,17 @@ fn fs(@builtin(position) p : vec4f) -> @location(0) vec4f {
 ${paint ?? ''}
 `;
 
-// The plans' grid is the frame: extent [height, width], their sink COV.
-// framePlan is a plan lowered with the coverage sink, at the frame's size.
+// A plan lowered with the coverage sink, at the frame's size.
 export const framePlan = (plan: Plan, width: number, height: number): Plan => sized(plan, [height, width]);
 
 const isPlan = (p: Plan | Record<string, Plan>): p is Plan => Array.isArray((p as Plan).passes);
 
-// A lane: one of the presenter's plans and the executor that runs it. A
-// path names its lane (or takes the only one).
 interface Lane {
   name: string;
   plan: Plan;
   executor: Executor;
 }
 
-// A path in a frame: its lane, the band of the frame it touches, and the
-// bytes its tokens take at the storage alignment.
 interface Item {
   p: PathBatch;
   lane: Lane;
@@ -88,10 +62,7 @@ interface Item {
   bytes: number;
 }
 
-// The band of the frame a path touches: its bounding box padded a pixel,
-// rows as segments and columns as the minor key. A token is (x, y) pairs
-// throughout (a Bezier is three points), so every even slot is an x and
-// every odd one a y.
+// The band of the frame a path touches, padded a pixel; its tokens must be (x, y) pairs throughout.
 function bandOf(p: PathBatch, inputWidth: number, height: number, width: number): Band {
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
   for (let j = 0; j < p.n * inputWidth; j += 2) {
@@ -106,13 +77,10 @@ function bandOf(p: PathBatch, inputWidth: number, height: number, width: number)
   return { segBase, segEnd: Math.max(segBase, Math.min(height, Math.ceil(y1) + 2)), minBase, minEnd: Math.max(minBase, Math.min(width, Math.ceil(x1) + 2)) };
 }
 
-// The per-frame buffers, sized for the largest frame so far and regrown
-// together: per-path meta and colours at uniform stride, the paths' tokens
-// at aligned offsets, and the bind groups over them.
 interface FrameBuffers {
   pathCap: number;
   inCap: number;
-  maxPathBytes: number; // the dynamic INBUF binding needs one fixed bound size
+  maxPathBytes: number;
   meta: GPUBuffer;
   color: GPUBuffer;
   input: GPUBuffer;
@@ -120,8 +88,6 @@ interface FrameBuffers {
   composite: GPUBindGroup;
 }
 
-// What the frame buffers are made over: the device, the lanes they bind
-// for, the frame's coverage buffer, the compositor, and the uniform stride.
 interface FrameSetup {
   device: GPUDevice;
   lanes: Record<string, Lane>;
@@ -144,8 +110,7 @@ function releaseFrameBuffers(b: FrameBuffers): void {
   for (const buf of [b.meta, b.color, b.input]) buf.destroy();
 }
 
-// Buffers that hold these paths: the current ones if they fit, else larger
-// (the old ones released).
+// Buffers that hold these paths: the current ones if they fit, else larger (the old ones released).
 function ensureFrameBuffers(f: FrameSetup, current: FrameBuffers | null, items: Item[]): FrameBuffers {
   let needIn = 0;
   let maxBytes = 4096;
@@ -153,10 +118,6 @@ function ensureFrameBuffers(f: FrameSetup, current: FrameBuffers | null, items: 
     needIn += it.bytes;
     maxBytes = Math.max(maxBytes, it.bytes);
   }
-  // Every path binds maxPathBytes at its own offset, so the buffer must
-  // extend that far past the last offset — not just hold the paths. (Short
-  // of this, a large frame fails validation and the whole submission is
-  // dropped: the tiger went black at 4× zoom.)
   maxBytes = Math.max(maxBytes, current?.maxPathBytes ?? 0);
   needIn += maxBytes;
   if (current && items.length <= current.pathCap && needIn <= current.inCap && maxBytes <= current.maxPathBytes) return current;
@@ -165,6 +126,7 @@ function ensureFrameBuffers(f: FrameSetup, current: FrameBuffers | null, items: 
   return next;
 }
 
+// The plans must share one extent, [height, width]; paint is WGSL from library.texture.
 export function createPresenter(
   device: GPUDevice,
   plan: Plan | Record<string, Plan>,
@@ -206,7 +168,6 @@ export function createPresenter(
       const items = paths.filter((p) => p.n > 0).map(item);
       const b = ensureFrameBuffers(setup, buffers, items);
       buffers = b;
-      // Upload per-path meta, colours and tokens at aligned offsets.
       const inOffsets: number[] = [];
       let at = 0;
       items.forEach(({ p, lane, band, bytes }, i) => {
@@ -218,14 +179,9 @@ export function createPresenter(
       });
 
       const enc = device.createCommandEncoder({ label: 'present-frame' });
-      // Clear the target on its own. (Folding the clear into the first path's
-      // draw left that draw unscissored, so it painted the coverage buffer's
-      // stale rows outside its band — ghosts whenever the drawing shrank.)
       enc.beginRenderPass({
         colorAttachments: [{ view: target, loadOp: 'clear', storeOp: 'store', clearValue: { r: 1, g: 1, b: 1, a: 1 } }],
       }).end();
-      // Each path clears, computes and draws only its own row band: rows
-      // outside it hold earlier paths' (or frames') coverage.
       items.forEach(({ p, lane, band }, i) => {
         const rows = bandSegments(band);
         if (rows === 0 || band.minEnd === band.minBase) return;
@@ -234,7 +190,7 @@ export function createPresenter(
         lane.executor.encode(enc, b.groups[lane.name], { n: p.n, band, metaOffset: i * uStride, inputOffset: inOffsets[i] });
         compositor.draw(enc, target, b.composite, i * uStride, band);
       });
-      device.queue.submit([enc.finish()]); // one submission, zero fences
+      device.queue.submit([enc.finish()]);
     },
     dispose() {
       frameBuf.destroy();
@@ -247,8 +203,6 @@ export function createPresenter(
 
 type Compositor = ReturnType<typeof createCompositor>;
 
-// The composite pass: a fullscreen draw of the coverage in a path's colour
-// (or paint), blended onto the target and scissored to the path's band.
 function createCompositor(device: GPUDevice, format: GPUTextureFormat, paint: string | undefined, frameBuf: GPUBuffer, cov: GPUBuffer) {
   const layout = device.createBindGroupLayout({
     entries: [
@@ -276,7 +230,6 @@ function createCompositor(device: GPUDevice, format: GPUTextureFormat, paint: st
     primitive: { topology: 'triangle-list' },
   });
   return {
-    // The bind group over a colour buffer (one colour per path, at a dynamic offset).
     bind: (color: GPUBuffer): GPUBindGroup =>
       device.createBindGroup({
         layout,

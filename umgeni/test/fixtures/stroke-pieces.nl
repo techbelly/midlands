@@ -1,12 +1,5 @@
--- The stroker roda had for the pieces of a dashed line, before a stroke was
--- said with no order (roda/stroke.nl). It is gezira's with one change: a
--- bezier that does not begin where the last one ended starts a new piece,
--- the last piece is capped, and the new bezier is the first of its piece.
--- It is kept for two things. It turns into another process in the middle
--- of a stream, under a condition, which the tests of that ask of it. And
--- roda's stroke is held to it for pieces that do not close. (A piece that
--- closes, with others beside it, it joins on one side and caps on the
--- other: only the last piece of each pass is asked whether it closes.)
+-- The stroker roda had for the pieces of a dashed line, which roda/stroke.nl is held to.
+
 OffsetAndJoinPieces (o, l, c : Real, Z1, Zi : Bezier) : Bezier >> Bezier
     ∀ Zj
         if Zi.C =# Zj.A

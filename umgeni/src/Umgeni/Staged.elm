@@ -11,35 +11,7 @@ module Umgeni.Staged exposing
     , stageKernel
     )
 
-{-| Nile's meaning read with symbols: the compiler's front end.
-
-The equations (nile.mooi) ask a domain what a number is and what it is to
-emit one (Umgeni.Meaning). Here a number is a description of how to work
-one out, and to emit is to write down that something is to be emitted. So
-running the equations over a kernel does not run the kernel. It leaves the
-kernel's code behind.
-
-An example. For this Nile,
-
-    Scale (k : Real) : Point >> Point
-        ∀ (x, y)
-            >> (x × k, y × k)
-
-the equations ask this domain for the token's two numbers and are told
-`input{index: 0}` and `input{index: 1}`; for the parameter, `param{index: 0}`;
-for each product, a `bin{op: "mul", …}`. Then they ask it to emit, and it
-records
-
-    emit{values: [bin{op: "mul", a: input{index: 0}, b: param{index: 0}}, …]}
-
-All of that is mooi's data, since it passes through the equations'
-hands. When they have finished, what was recorded is read into the IR's
-own types (Umgeni.Ir.Read):
-
-    Emit [ Bin "mul" (Input 0) (Param 0), Bin "mul" (Input 1) (Param 0) ]
-
-That is the kernel's body.
-
+{-| Nile's meaning read with symbols: running the equations over a kernel leaves its code behind.
 -}
 
 import Dict
@@ -53,9 +25,6 @@ import Umgeni.Results as Results
 import Umgeni.Shape as Shape exposing (ParamGroup, Stream)
 
 
-{-| What staging carries along: the statements of the block being recorded
-(latest first), and every local name used so far in this kernel.
--}
 type Staging
     = Staging
         { block : List V
@@ -72,15 +41,9 @@ fresh =
     { host = Staging { block = [], used = Set.empty }, once = Dict.empty }
 
 
-{-| Run something from nothing, for its answer alone.
--}
 run : M Staging a -> Result Error a
 run action =
     Result.map Tuple.first (action fresh)
-
-
-
--- THE DOMAIN
 
 
 push : V -> M Staging ()
@@ -92,9 +55,6 @@ push statement store =
     Ok ( (), { store | host = Staging { staging | block = statement :: staging.block } } )
 
 
-{-| A name no local of this kernel has yet: a pattern's temporary or a name
-declared twice in one scope must not shadow.
--}
 freshName : String -> M Staging String
 freshName name store =
     let
@@ -107,9 +67,6 @@ freshName name store =
     Ok ( unique, { store | host = Staging { staging | used = Set.insert unique staging.used } } )
 
 
-{-| The name itself if no local has it; or else the name with a number
-after it, the first that makes a name no local has.
--}
 unused : Set String -> String -> String
 unused used name =
     if Set.member name used then
@@ -132,8 +89,7 @@ numbered used name number =
         candidate
 
 
-{-| The statements an action records, in order; the block being recorded
-when it began goes on afterwards as it was.
+{-| The statements an action records, in order, leaving the block being recorded as it was.
 -}
 recording : M Staging a -> M Staging (List V)
 recording action store =
@@ -157,11 +113,6 @@ local name =
     node "local" [ ( "name", Str name ) ]
 
 
-{-| A scalar is an expression. A number is a constant, an operation is a
-node over its operands' expressions, and a choice is a `select`. What is
-done (a value shared, a local assigned, a branch taken, a token emitted)
-is written down as a statement.
--}
 domain : Domain Staging
 domain =
     { num = \value -> node "const" [ ( "value", Num value ) ]
@@ -183,8 +134,6 @@ domain =
     }
 
 
-{-| A local, by its name, as a variable that can be assigned.
--}
 assignable : String -> Cell Staging
 assignable name =
     { get = succeed (local name)
@@ -199,8 +148,7 @@ stateSlot index =
     }
 
 
-{-| A local declared, under a name no local of this kernel has yet; the
-name it was given is the answer.
+{-| A local declared under a name no local of this kernel has yet; the answer is the name given it.
 -}
 declared : String -> V -> M Staging String
 declared name expr =
@@ -208,16 +156,10 @@ declared name expr =
         |> andThen (\unique -> push (node "let" [ ( "name", Str unique ), ( "expr", expr ) ]) |> Mooi.map (\_ -> unique))
 
 
-
--- NILE'S MEANING, bound to a program
-
-
 type alias Semantics =
     Meaning.Meaning Staging
 
 
-{-| syntax.mooi, values.mooi and nile.mooi, read with this domain.
--}
 load : { syntax : String, values : String, nile : String } -> ProgramInfo -> Result String Semantics
 load sources info =
     Meaning.load sources info domain
@@ -228,10 +170,6 @@ decoded =
     Result.mapError Broken
 
 
-{-| A kernel as it comes to be staged: its syntax with the sugar written
-out (which only the equations look into), its name, parameters and stream
-types, and what its sugar declared.
--}
 type alias Unstaged =
     { kernel : V
     , name : String
@@ -241,10 +179,7 @@ type alias Unstaged =
     }
 
 
-{-| A kernel, staged: the residue of running its meaning on symbolic
-scalars. Its parameters, its state and its token are slots to be read, so
-each phase is run once, and what it wrote down is that phase's code. A ⇒
-in it is still a statement (a family's member).
+{-| A kernel as IR; a ⇒ in it is still a statement.
 -}
 stageKernel : Semantics -> Unstaged -> Result Error Ir.Kernel
 stageKernel semantics unstaged =
@@ -258,8 +193,6 @@ stageKernel semantics unstaged =
         |> Result.andThen (\phases -> decoded (kernelRecorded unstaged phases))
 
 
-{-| The IR's kernel, read from what its phases wrote down.
--}
 kernelRecorded : Unstaged -> Recorded -> Result String Ir.Kernel
 kernelRecorded unstaged phases =
     let
@@ -282,9 +215,6 @@ kernelRecorded unstaged phases =
         (Read.statements phases.flush)
 
 
-{-| What each phase of a kernel wrote down, still as the equations left
-it. The step is given a token that reads the input's slots.
--}
 type alias Recorded =
     { initial : List V
     , prologue : List V
@@ -301,8 +231,7 @@ recorded stream made =
         |> andMap (recording (Mooi.apply made.flush Null))
 
 
-{-| A generator's prologue, for the frame interpreter (Umgeni.Substitute):
-its parameters are the frame's slots after the tag.
+{-| A generator's prologue as IR: its parameters are the frame's slots after the tag.
 -}
 stageGenerator :
     Semantics
@@ -321,8 +250,6 @@ stageGenerator semantics generator =
         |> Result.map (\body -> { name = generator.name, paramWidth = Shape.paramWidth generator.params, body = body })
 
 
-{-| A pure expression (an argument of a pipeline or a template): its value.
--}
 stageExpr : Semantics -> V -> V -> Result Error V
 stageExpr semantics expr environment =
     run (Meaning.call semantics "expr" [ environment, expr ])

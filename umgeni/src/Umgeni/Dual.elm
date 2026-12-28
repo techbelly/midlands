@@ -1,29 +1,5 @@
 module Umgeni.Dual exposing (Arithmetic, Base, Dual, arithmetic, still)
 
-{-| Dual numbers: a value together with how fast it moves along each of n
-directions.
-
-Read Nile's meaning with these in place of the reals and every output of
-a kernel comes with its derivatives. The equations are the interpreter's,
-unchanged; only what a number is has changed.
-
-Six operators have a derivative to say: + − × / negation and √. A
-comparison, a truth value, ⌊ ⌋ and ⌈ ⌉ stand still wherever they have a
-derivative at all, and a choice follows the value, so what comes out is
-the derivative of the branch that was taken.
-
-Where a function has no derivative the answer says so: √ at 0 of something
-that moves is ±∞, and what is worked out from that may be NaN. √ of what
-does not move is still, though, even at 0, where the rule would say 0/0.
-
-The rules are written once, here, over whatever the value and the
-derivatives are themselves made of (a `Base`). Made of numbers
-(Umgeni.Dual.Numbers) they are what the interpreter reads the equations
-with. Made of expressions (Umgeni.Pass.Derivative) they are how a library
-is compiled as its own derivative.
-
--}
-
 
 type alias Dual b =
     { value : b
@@ -31,10 +7,7 @@ type alias Dual b =
     }
 
 
-{-| What the value and the derivatives are made of. `zero` says that one
-is known to be zero without working anything out: never, for a number met
-as the program runs; a literal 0, for an expression. Where it is known,
-the rules leave out what would only add zero or multiply by it.
+{-| What the value and the derivatives are made of; `zero` says one is known to be zero.
 -}
 type alias Base b =
     { num : Float -> b
@@ -53,12 +26,6 @@ type alias Arithmetic b =
     }
 
 
-
--- THE RULES
-
-
-{-| Arithmetic on duals in so many directions, over a base.
--}
 arithmetic : Int -> Base b -> Arithmetic b
 arithmetic directions base =
     { num = \value -> still directions base (base.num value)
@@ -92,11 +59,9 @@ binary directions base op a b =
             moving (sub base)
 
         "mul" ->
-            -- (ab)' = a'b + ab'
             moving (\da db -> add base (mul base da b.value) (mul base a.value db))
 
         "div" ->
-            -- (a/b)' = (a' − (a/b) b') / b
             moving (\da db -> div base (sub base da (mul base value db)) b.value)
 
         _ ->
@@ -120,7 +85,6 @@ unary directions base op a =
             moving (base.un "neg")
 
         "sqrt" ->
-            -- (√a)' = a' / 2√a, and nothing where a does not move
             moving
                 (\da ->
                     base.select (base.bin "eq" da zero) zero (base.bin "div" da (base.bin "mul" (base.num 2) value))
@@ -130,8 +94,7 @@ unary directions base op a =
             still directions base value
 
 
-{-| A rule for a derivative, kept for one that may move: what is known to
-be zero stays zero, with nothing worked out.
+{-| A rule for a derivative, kept for one that may move: what is known to be zero stays zero.
 -}
 whereMoving : Base b -> (b -> b) -> b -> b
 whereMoving base rule derivative =
@@ -142,8 +105,6 @@ whereMoving base rule derivative =
         rule derivative
 
 
-{-| A choice moves as the branch taken moves.
--}
 select : Base b -> Dual b -> Dual b -> Dual b -> Dual b
 select base condition a b =
     let

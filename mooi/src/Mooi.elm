@@ -34,19 +34,6 @@ module Mooi exposing
     , truthy
     )
 
-{-| mooi: a small equational language for writing down what another
-language means. A program is definitions; a definition is clauses tried in
-order, each with patterns, perhaps a guard, and an expression. Functions are
-curried by their arity, the host's and mooi's alike.
-
-This is the evaluator. mooi's values are numbers, strings, truth values, one
-missing value, lists, records and functions. A function may do something as
-well as answer (a host's `emit` records a statement), so evaluation carries
-the host's state along: everything that runs is an `M s a`, which takes the
-state and gives an answer and the state after, or the reason there is none.
-
--}
-
 import Dict exposing (Dict)
 import Mooi.Heading
 import Mooi.Lex
@@ -64,8 +51,7 @@ type Value s
     | Fn (Function s)
 
 
-{-| A function is curried by its arity: it keeps the arguments it is given,
-latest first, until it has them all.
+{-| Curried by its arity: it keeps the arguments it is given, latest first, until it has them all.
 -}
 type alias Function s =
     { arity : Int
@@ -74,17 +60,14 @@ type alias Function s =
     }
 
 
-{-| Why there is no answer: the host's `fail` refused the program (it is
-beyond the host's reach, or wrong), or something is broken (a name unbound,
-a non-function applied: a mistake in the equations or the host).
+{-| Why there is no answer: the host's `fail` refused the program, or something in it is broken.
 -}
 type Error
     = Refused String
     | Broken String
 
 
-{-| The host's state, and the definitions without parameters that have been
-computed (each is computed once).
+{-| The host's state, and the definitions without parameters computed so far (each is computed once).
 -}
 type alias St s =
     { host : s
@@ -100,10 +83,6 @@ type alias Program s =
     { clauses : Dict String (List Clause)
     , host : Dict String (Value s)
     }
-
-
-
--- RUNNING THINGS IN ORDER
 
 
 succeed : a -> M s a
@@ -141,8 +120,6 @@ map function first state =
             Err why
 
 
-{-| Each in turn, first to last, keeping the answers.
--}
 traverse : (a -> M s b) -> List a -> M s (List b)
 traverse step items state =
     traverseHelp step items [] state
@@ -193,15 +170,7 @@ fold step soFar items state =
                     Err why
 
 
-
--- VALUES
-
-
-{-| mooi has one missing value; numbers, strings and truth values are the
-same when they are equal. A list or a record is the same as itself: here,
-as one of the same contents (the host's language tells two apart by where
-they were made, which this one cannot; the equations compare only names,
-numbers and the missing value).
+{-| Whether two values are the same: lists and records by their contents, a function never.
 -}
 same : Value s -> Value s -> Bool
 same left right =
@@ -228,8 +197,6 @@ same left right =
             False
 
 
-{-| Whether two lists are as long as each other and the same, item for item.
--}
 allSame : List (Value s) -> List (Value s) -> Bool
 allSame these those =
     List.length these == List.length those && List.all identity (List.map2 same these those)
@@ -264,8 +231,6 @@ truthy value =
             True
 
 
-{-| A value as text, as the host's language writes one.
--}
 toStr : Value s -> String
 toStr value =
     case value of
@@ -294,9 +259,6 @@ toStr value =
             "a function"
 
 
-{-| An item of a list as text. The host's language writes nothing for one
-that is missing, where by itself it writes "null".
--}
 itemToStr : Value s -> String
 itemToStr item =
     if isNull item then
@@ -306,8 +268,7 @@ itemToStr item =
         toStr item
 
 
-{-| What kind of node a value is, if it is one: a node is a record with a
-`kind`.
+{-| What kind of node a value is, if it is one: a node is a record with a `kind`.
 -}
 tagOf : Value s -> Maybe String
 tagOf value =
@@ -319,8 +280,6 @@ tagOf value =
             Nothing
 
 
-{-| The kind of node a record's fields make it, if they make it one.
--}
 kindOf : Dict String (Value s) -> Maybe String
 kindOf fields =
     case Dict.get "kind" fields of
@@ -331,9 +290,7 @@ kindOf fields =
             Nothing
 
 
-{-| The same value, for a program with another host. Numbers, text, lists
-and records are plain data and go as they are. A function belongs to the
-host it was made for, and goes as the missing value.
+{-| The same value, for a program with another host; a function goes as the missing value.
 -}
 plain : Value a -> Value b
 plain value =
@@ -373,13 +330,7 @@ describe value =
             toStr value
 
 
-
--- FUNCTIONS
-
-
-{-| Apply a function to one argument. Applied short of its arity it gives
-back a function of the arguments still owed; a function of no arguments (a
-cell's `get`) is called by applying it to anything.
+{-| Applies a function to one argument; one of no arguments is called by applying it to anything.
 -}
 apply : Value s -> Value s -> M s (Value s)
 apply applied argument =
@@ -389,8 +340,6 @@ apply applied argument =
                 function.withAll (List.reverse (argument :: function.given))
 
             else
-                -- written out whole: a record update copies field by field, and
-                -- every call with two arguments or more comes through here
                 succeed (Fn { arity = function.arity, given = argument :: function.given, withAll = function.withAll })
 
         _ ->
@@ -402,8 +351,6 @@ call function arguments =
     fold apply function arguments
 
 
-{-| A function of so many arguments, given none of them yet.
--}
 curried : Int -> (List (Value s) -> M s (Value s)) -> Value s
 curried arity withAll =
     Fn { arity = arity, given = [], withAll = withAll }
@@ -470,12 +417,7 @@ pure3 function =
     fn3 (\first second third -> succeed (function first second third))
 
 
-
--- LOADING
-
-
-{-| A program: the text's definitions, with what the host supplies. A
-definition shadows a host name.
+{-| A program: the text's definitions, with what the host supplies; a definition shadows a host name.
 -}
 load : String -> Dict String (Value s) -> Result String (Program s)
 load source host =
@@ -488,9 +430,6 @@ load source host =
         |> Result.map (\clauses -> { clauses = clauses, host = host })
 
 
-{-| Every clause of each name, in the order written: a name's clauses need
-not stand together in the text.
--}
 clausesByName : List Mooi.Parse.Definition -> Dict String (List Clause)
 clausesByName definitions =
     List.foldl withClauses Dict.empty definitions
@@ -505,8 +444,6 @@ withClauses definition clauses =
     Dict.insert definition.name (earlier ++ definition.clauses) clauses
 
 
-{-| The clauses, if those of each name all take as many arguments.
--}
 evenArity : Dict String (List Clause) -> Result String (Dict String (List Clause))
 evenArity clauses =
     case Dict.keys (Dict.filter (\_ ofOneName -> uneven ofOneName) clauses) of
@@ -532,8 +469,7 @@ arityOf clauses =
             0
 
 
-{-| What a name means at the top of a program: what the text defines it to
-be, or else what the host supplies.
+{-| What a name means at the top of a program: what the text defines, or else what the host supplies.
 -}
 global : Program s -> String -> M s (Value s)
 global program name =
@@ -554,9 +490,6 @@ global program name =
                     broken ("unbound '" ++ name ++ "'")
 
 
-{-| A definition with no parameters is a value, computed once, on first
-use.
--}
 constant : Program s -> String -> List Clause -> M s (Value s)
 constant program name clauses state =
     case Dict.get name state.once of
@@ -568,8 +501,6 @@ constant program name clauses state =
                 |> Result.map (\( value, after ) -> ( value, { after | once = Dict.insert name value after.once } ))
 
 
-{-| The first clause whose patterns fit the arguments and whose guard holds.
--}
 tryClauses : Program s -> String -> List Clause -> List (Value s) -> M s (Value s)
 tryClauses program name clauses arguments =
     case clauses of
@@ -596,17 +527,11 @@ tryClauses program name clauses arguments =
                             )
 
 
-
--- MATCHING
-
-
 type alias Env s =
     Dict String (Value s)
 
 
-{-| Patterns against values, one for one. Where the values run out, the
-patterns left are matched against the missing value; where the patterns
-run out, the values left are not looked at.
+{-| Patterns against values, one for one; a pattern left without a value is matched against Null.
 -}
 matchAll : List Pat -> List (Value s) -> Env s -> Maybe (Env s)
 matchAll pats values env =
@@ -621,9 +546,6 @@ matchAll pats values env =
             match pat Null env |> Maybe.andThen (matchAll laterPats [])
 
 
-{-| The environment with what a pattern names in a value added, if the
-value is of the pattern's shape.
--}
 match : Pat -> Value s -> Env s -> Maybe (Env s)
 match pat value env =
     case pat of
@@ -660,9 +582,6 @@ match pat value env =
                     Nothing
 
 
-{-| A node's pattern fits a record of its kind, each of whose named fields
-fits the pattern given for it.
--}
 matchNode : String -> List ( String, Pat ) -> Dict String (Value s) -> Env s -> Maybe (Env s)
 matchNode kind fieldPats fields env =
     if isKind kind fields then
@@ -672,8 +591,6 @@ matchNode kind fieldPats fields env =
         Nothing
 
 
-{-| A field the record does not have is matched as the missing value.
--}
 matchFields : List ( String, Pat ) -> Dict String (Value s) -> Env s -> Maybe (Env s)
 matchFields fieldPats fields env =
     case fieldPats of
@@ -685,10 +602,6 @@ matchFields fieldPats fields env =
                 |> Maybe.andThen (matchFields later fields)
 
 
-{-| A list's pattern fits a list of as many items as it has patterns, each
-fitting its own. If it names the rest (`[first, ...others]`), the list may
-be longer, and what is left over is bound to that name.
--}
 matchList : List Pat -> Maybe String -> List (Value s) -> Env s -> Maybe (Env s)
 matchList itemPats rest items env =
     let
@@ -712,10 +625,6 @@ matchList itemPats rest items env =
                 Nothing
 
 
-{-| Whether a record is a node of this kind. Every equation tried asks it
-of every node pattern, so the names are compared as two strings, which
-costs less than `kindOf fields == Just name`.
--}
 isKind : String -> Dict String (Value s) -> Bool
 isKind name fields =
     case kindOf fields of
@@ -740,10 +649,6 @@ literal lit =
 
         LStr text ->
             Str text
-
-
-
--- EVALUATING
 
 
 eval : Program s -> Env s -> Expr -> M s (Value s)
@@ -796,9 +701,6 @@ eval program env expr =
                 |> andThen (\leftSide -> applyOperator program env op leftSide right)
 
 
-{-| A field of a record. What is not a record has no fields, and to ask one
-of the missing value is a mistake.
--}
 field : String -> Value s -> M s (Value s)
 field name record =
     case record of
@@ -824,9 +726,6 @@ ofKind kind =
             Dict.empty
 
 
-{-| A record's fields with one more set, or with all of another record's
-(`...other`) set over them.
--}
 withField : Program s -> Env s -> Dict String (Value s) -> FieldInit -> M s (Dict String (Value s))
 withField program env fields init =
     case init of
@@ -847,9 +746,6 @@ fieldsOf value =
             Dict.empty
 
 
-{-| The environment with one binding of a `let` added: each sees those
-before it.
--}
 bind : Program s -> Env s -> Binding -> M s (Env s)
 bind program env binding =
     eval program env binding.value
@@ -864,8 +760,6 @@ bind program env binding =
             )
 
 
-{-| What a lambda does with its arguments: its body, where it was written.
--}
 closure : Program s -> Env s -> List Pat -> Expr -> List (Value s) -> M s (Value s)
 closure program env pats body arguments =
     case matchAll pats arguments env of
@@ -876,9 +770,6 @@ closure program env pats body arguments =
             broken "lambda pattern did not match"
 
 
-{-| An operator's answer, its left side known. The right side is evaluated
-only if the answer needs it.
--}
 applyOperator : Program s -> Env s -> String -> Value s -> Expr -> M s (Value s)
 applyOperator program env op left right =
     case afterLeft op left of
@@ -955,8 +846,6 @@ strict op left right =
             broken ("operator " ++ op ++ " on " ++ describe left ++ " and " ++ describe right)
 
 
-{-| The operators on two numbers.
--}
 onNumbers : String -> Float -> Float -> M s (Value s)
 onNumbers op left right =
     case op of
@@ -988,13 +877,7 @@ onNumbers op left right =
             broken ("operator " ++ op)
 
 
-
--- ASKING
-
-
-{-| What a definition answers when it is given these arguments, for a host
-that keeps no state of its own. Each asking starts from nothing: what an
-earlier one computed is not kept.
+{-| What a definition answers to these arguments, for a host with no state; each asking starts afresh.
 -}
 ask : Program () -> String -> List (Value ()) -> Result Error (Value ())
 ask program name arguments =
@@ -1002,8 +885,6 @@ ask program name arguments =
         |> Result.map Tuple.first
 
 
-{-| A definition of a program, found by its name and given these arguments.
--}
 callNamed : Program s -> String -> List (Value s) -> M s (Value s)
 callNamed program name arguments =
     global program name |> andThen (\definition -> call definition arguments)

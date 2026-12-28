@@ -1,20 +1,11 @@
 module Umgeni.CLike.Statements exposing (Slots, Writer, leaf, leafOverParams, statements)
 
-{-| A kernel's statements as text in a C-like language. JavaScript and
-WGSL write `let`, assignment, `if` and braces alike, so the statements are
-written here once, and whoever asks says what differs (a `Writer`): how the
-language spells an expression, how it binds a local, and how the kernel's
-slots and its `>>` and `<<` are written where it stands.
--}
-
 import Umgeni.CLike as CLike exposing (Dialect)
 import Umgeni.Ir exposing (ScalarExpr(..), Statement(..))
 import Umgeni.Lists as Lists
 
 
-{-| How a kernel's slots are spelled where it is written, and what its `>>`
-and `<<` come to there. The effects are given the indent to write at, since
-one may be several lines.
+{-| How a kernel's slots are spelled; its `>>` and `<<` are given the indent to write at first.
 -}
 type alias Slots =
     { param : Int -> String
@@ -23,28 +14,20 @@ type alias Slots =
     , local : String -> String
     , emit : String -> List String -> String
     , feed : String -> List String -> String
-    , tailFeed :
-        String
-        -> List String
-        -> String -- a feed that nothing follows (Umgeni.Pass.Tail)
+    , tailFeed : String -> List String -> String
     }
 
 
+{-| `bind` spells a local where it is first given a value; `before`, lines to go before a statement.
+-}
 type alias Writer =
     { dialect : Dialect
     , slots : Slots
-    , bind :
-        String
-        -> String -- a local where it is first given a value: `let _x`, or WGSL's `var vx`
-    , before :
-        Statement
-        -> List String -- lines of the language's own to go before a statement, if it has any
+    , bind : String -> String
+    , before : Statement -> List String
     }
 
 
-{-| A slot or a local as the slots spell it: what a `Dialect` wants for a
-leaf.
--}
 leaf : Slots -> ScalarExpr -> String
 leaf slots scalar =
     case scalar of
@@ -64,9 +47,7 @@ leaf slots scalar =
             ""
 
 
-{-| The same for an expression that is worked out before there is a kernel
-to have slots (a stage's argument, a reduction's operator): it reads
-parameters and locals, spelled as given, and nothing else.
+{-| A leaf where there is no kernel to have slots: parameters and locals, spelled as given.
 -}
 leafOverParams : { param : Int -> String, local : String -> String } -> ScalarExpr -> String
 leafOverParams spelled scalar =
@@ -81,9 +62,6 @@ leafOverParams spelled scalar =
             ""
 
 
-{-| The statements, each on its own lines at the indent, an `if`'s
-branches two spaces further in.
--}
 statements : Writer -> String -> List Statement -> String
 statements writer indent block =
     let
@@ -131,5 +109,4 @@ statement writer indent aStatement =
                 ]
 
         Forward _ ->
-            -- a mid-stream ⇒ is compiled away before a kernel is done
             []
