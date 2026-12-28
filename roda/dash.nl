@@ -4,16 +4,16 @@ DashBeziers (on1, off1, on2, off2, phase : Real) : Bezier >> Bezier
     b2 = b1 + (off1 ▷ 0)
     b3 = b2 + (on2 ▷ 0)
     b4 = b3 + (off2 ▷ 0)
-    d = phase
+    p = phase % b4
     ∀ (A, B, C)
         L = (‖B - A‖ + ‖C - B‖ + ‖C - A‖) / 2
-        p = d % b4
         lit = p < b1 ∨ (b2 ≤ p ∧ p < b3)
-        r = { b1 - p if p < b1, b2 - p if p < b2, b3 - p if p < b3, b4 - p }
+        switch = { b1 if p < b1, b2 if p < b2, b3 if p < b3, b4 }
+        r = switch - p
         if L ≤ r ∨ r ≤ 0
             if lit
                 >> (A, B, C)
-            d' = d + L
+            p' = (p + L) % b4
         else
             t = r / L
             AB = A + (B - A) × t
@@ -21,7 +21,7 @@ DashBeziers (on1, off1, on2, off2, phase : Real) : Bezier >> Bezier
             M = AB + (BC - AB) × t
             if lit
                 >> (A, AB, M)
-            d' = d + r
+            p' = switch % b4
             << (M, BC, C)
 
 DashedStroke (M : Matrix, w, l, c, on1, off1, on2, off2, phase : Real) : Cubic >> Bezier

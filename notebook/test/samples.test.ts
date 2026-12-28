@@ -61,6 +61,20 @@ describe('dashes (roda/dash.nl)', () => {
     const four = nile.DashBeziers({ on1: 50, off1: 10, on2: 10, off2: 10, phase: -50 }).run([segment(0, 0, 160, 0)]);
     expect(four.map((b) => [b[0], b[4]])).toEqual([[0, 20], [30, 40], [50, 100], [110, 120], [130, 160]]);
   });
+  it('ends when the distance travelled comes one rounding short of a switch', () => {
+    const pattern = { on1: 12.320268157553052, off1: 5.793172599185804, on2: 3.682554961965678, off2: 9.187244181142768, phase: 4.353823067785159 };
+    const curve = [126.5, 199.1875, 176.625, 141.4375, 134.625, 34.5625];
+    const dashes = nile.DashBeziers(pattern).run([curve]);
+    expect(dashes.length).toBeGreaterThan(5);
+    expect(dashes.length).toBeLessThan(40);
+  });
+  it('takes up the pattern again where the last bezier left it, however many times round', () => {
+    const dashes = nile.DashBeziers({ on1: 3, off1: 2, on2: 0, off2: 0, phase: 0 }).run(Array.from({ length: 40 }, (_, i) => segment(i * 2.5, 0, (i + 1) * 2.5, 0)));
+    const lit = dashes.reduce((n, b) => n + chord(b), 0);
+    expect(lit).toBeCloseTo(60, 9);
+    expect(Math.min(...dashes.map((b) => b[0] % 5))).toBe(0);
+    expect(Math.max(...dashes.map((b) => b[4] % 5 || 5))).toBeLessThanOrEqual(3);
+  });
   it('strokes disconnected pieces with caps at every end, nothing between', () => {
     const w = 4;
     const pieces = [segment(2, 10, 20, 10), segment(40, 10, 58, 10)];

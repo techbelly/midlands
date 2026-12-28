@@ -11,7 +11,7 @@ const RECORDED = [
   ['derivative.nl-lib', 64, 'ccd04371d8596f12'],
   ['hinting.nl-lib', 2, 'f873977f9b39519c'],
   ['hinting.nl-lib', 8, '1dbcf450057ec916'],
-  ['samples.nl-lib', 2, '48470f0de5682c83'],
+  ['samples.nl-lib', 2, '980a1fe56b0651b1'],
 ];
 
 describe.skipIf(!hasElm)('a library as its own derivative', () => {
