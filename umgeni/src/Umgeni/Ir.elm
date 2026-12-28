@@ -22,6 +22,7 @@ module Umgeni.Ir exposing
     , calls
     , carried
     , inputWidthOf
+    , isMap
     , localReads
     , mapArguments
     , mapKernels
@@ -379,6 +380,48 @@ statementExprs statement =
 
         Forward stages ->
             List.concatMap .args (calls stages)
+
+
+{-| Whether a kernel gives one token for each it takes, and keeps and feeds nothing.
+-}
+isMap : Kernel -> Bool
+isMap aKernel =
+    let
+        isEmit statement =
+            case statement of
+                Emit _ ->
+                    True
+
+                _ ->
+                    False
+
+        keepsOrFeeds statement =
+            case statement of
+                Feed _ ->
+                    True
+
+                TailFeed _ ->
+                    True
+
+                Assign _ _ ->
+                    True
+
+                SetState _ _ ->
+                    True
+
+                _ ->
+                    False
+    in
+    case List.reverse aKernel.body of
+        last :: before ->
+            (aKernel.access == Nothing)
+                && List.isEmpty aKernel.prologue
+                && List.isEmpty aKernel.flush
+                && isEmit last
+                && not (List.any (\statement -> isEmit statement || keepsOrFeeds statement) (allStatements before))
+
+        [] ->
+            False
 
 
 {-| The same statements with every expression rewritten, in the branches of an `if` too.

@@ -1,5 +1,5 @@
 import { compileLibrary, type CompiledLibrary } from '../../runtime/compile.js';
-import { compileLibraryFile, librarySourceTexts } from '../src/sources.js';
+import { compileLibraryFile, librarySourceTexts, read } from '../src/sources.js';
 import type { Plan } from '../../runtime/gpu/plan.js';
 import { paintCoverage, textBeziers, textSpansParams } from '../src/text/host.js';
 import { square } from '../test/fixtures.js';
@@ -270,4 +270,35 @@ export const sampleScenarios: Scenario[] = [
   },
 ];
 
-export const scenarios: Scenario[] = [...loweringScenarios, ...sampleScenarios];
+const BLURRED = `
+Sunset : Texture
+    ⇒ LinearGradient ((8, 8), (20, 14)) → ReflectGradient → ApplyColorSpans (ColorSpan ((1, 1, 0.8, 0), (1, 0, 0.2, 0.6), 1))
+GezirasBlurred : CoverageSpan >> Pixel
+    ⇒ ApplyTexture (GaussianBlur1x5 (0, GaussianBlur5x1 (0, Sunset))) → Covered
+Painted : Pixel >> Pixel
+    ∀ (x, y, C)
+        if C.a > 0
+            >> (x, y, C)
+RodasBlurred : CoverageSpan >> Pixel
+    ⇒ ExpandSpans → AskAtPixels → AskBlur5 (0, (0, 1)) → AskBlur5 (0, (1, 0)) → Answer (Sunset) → Painted
+`;
+const filters = once(() => {
+  const library = compiled(compileLibrary([...librarySourceTexts('notebook/nl/samples.nl-lib'), read('roda/over.nl'), read('roda/filter.nl'), BLURRED]));
+  return { library, nile: library.api, spans: library.api.RasterizeParallel().run(square(6.5, 6.5, 50, 50)) };
+});
+
+export const filterScenarios: Scenario[] = [
+  {
+    what: "RodasBlurred (a blurred gradient, asked for and summed per pixel) vs gezira's on the CPU",
+    cpu: () => tokens(filters().nile.GezirasBlurred().run(filters().spans)),
+    gpu: async (device) => {
+      const { readAppended } = await readback();
+      const { library, nile, spans } = filters();
+      const plan = library.lower('RodasBlurred', [64, 64], { appended: 6 });
+      return tokens(await readAppended(device, plan, spans, 6, nile.RodasBlurred().run(spans).length + 1024));
+    },
+    compare: comparePixels([2, 3, 4, 5], 0.02),
+  },
+];
+
+export const scenarios: Scenario[] = [...loweringScenarios, ...sampleScenarios, ...filterScenarios];

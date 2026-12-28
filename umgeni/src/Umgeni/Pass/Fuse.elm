@@ -1,7 +1,7 @@
 module Umgeni.Pass.Fuse exposing (fuse)
 
 import Dict exposing (Dict)
-import Umgeni.Ir as Ir exposing (FusedStage, Module, Pipeline, Process(..), Run(..), ScalarExpr(..), Stage(..))
+import Umgeni.Ir as Ir exposing (FusedStage, Module, Pipeline, Process(..), Run(..), ScalarExpr(..), Stage(..), Statement(..))
 
 
 {-| Each pipeline with the pipelines it names written out in place and its kernels gathered into runs.
@@ -84,8 +84,114 @@ flattenStage byName depth stage =
                 _ ->
                     Nothing
 
+        DupZip first second ->
+            Maybe.map2 sideBySide (maps byName depth first) (maps byName depth second)
+                |> Maybe.andThen identity
+                |> Maybe.map (List.map Kernel)
+                |> Maybe.withDefault [ Barrier stage ]
+                |> Just
+
         _ ->
             Just [ Barrier stage ]
+
+
+{-| The stages as kernels, if every one is a map.
+-}
+maps : Dict String Process -> Int -> List Stage -> Maybe (List FusedStage)
+maps byName depth stages =
+    let
+        map step =
+            case step of
+                Kernel one ->
+                    if Ir.isMap one.kernel then
+                        Just [ one ]
+
+                    else
+                        Nothing
+
+                Barrier Identity ->
+                    Just []
+
+                Barrier _ ->
+                    Nothing
+    in
+    flatten byName (depth + 1) stages
+        |> Maybe.andThen (List.foldr (\step rest -> Maybe.map2 (++) (map step) rest) (Just []))
+
+
+{-| A zip of two rows of maps as one row: the token twice, the first row on one copy, the second on the other.
+-}
+sideBySide : List FusedStage -> List FusedStage -> Maybe (List FusedStage)
+sideBySide first second =
+    let
+        row token =
+            let
+                left =
+                    List.head (List.reverse first)
+                        |> Maybe.map (\last -> last.kernel.outputWidth)
+                        |> Maybe.withDefault token
+            in
+            twice token :: List.map (carrying 0 token) first ++ List.map (carrying left 0) second
+    in
+    List.head (first ++ second)
+        |> Maybe.map (\one -> row one.kernel.inputWidth)
+
+
+twice : Int -> FusedStage
+twice width =
+    { name = "twice"
+    , kernel =
+        { name = "twice"
+        , paramWidth = 0
+        , inputWidth = width
+        , outputWidth = 2 * width
+        , stateInit = []
+        , prologue = []
+        , body = [ Emit (inputs 0 width ++ inputs 0 width) ]
+        , flush = []
+        , access = Nothing
+        }
+    , args = []
+    }
+
+
+inputs : Int -> Int -> List ScalarExpr
+inputs from count =
+    List.map Input (List.range from (from + count - 1))
+
+
+{-| A map with slots it passes on untouched: so many before the token it reads, so many after.
+-}
+carrying : Int -> Int -> FusedStage -> FusedStage
+carrying before after stage =
+    let
+        kernel =
+            stage.kernel
+
+        along leaf =
+            case leaf of
+                Input slot ->
+                    Input (slot + before)
+
+                _ ->
+                    leaf
+
+        withBoth statement =
+            case statement of
+                Emit values ->
+                    Emit (inputs 0 before ++ values ++ inputs (before + kernel.inputWidth) after)
+
+                _ ->
+                    statement
+    in
+    { stage
+        | kernel =
+            { kernel
+                | inputWidth = before + kernel.inputWidth + after
+                , outputWidth = before + kernel.outputWidth + after
+                , body = List.map withBoth (Ir.mapStatements (Ir.mapLeaves along) kernel.body)
+            }
+    }
 
 
 given : List ScalarExpr -> Step -> Step

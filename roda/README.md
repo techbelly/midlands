@@ -1,7 +1,7 @@
 # roda
 
 The Nile written beyond gezira: what a 2D graphics library needs that
-Amelang's 600 lines did not cover, in about 400 more. Gezira is the island
+Amelang's 600 lines did not cover, in about 450 more. Gezira is the island
 in the Nile at Cairo; Roda is the island beside it.
 
 Each file is one idea, and each is plain Nile apart from the declared access
@@ -20,6 +20,7 @@ adjacent pairs `p ∷ q`), which are what let a pipeline lower to the GPU.
 | [dash.nl](dash.nl) | dash patterns of up to four lengths: a path cut into its dashes, which the stroke in stroke.nl outlines, each with its own caps | 28 |
 | [clip.nl](clip.nl) | clipping to any shape, as a join of two pixel streams by pixel, reduced by `+` alone (the product of two coverages from their sum and sum of squares); masking by a texture's alpha | 26 |
 | [image.nl](image.nl) | painting with an image, once or repeated, through `ReadImage`, a process the host supplies by signature (Nile has no memory to read) | 8 |
+| [filter.nl](filter.nl) | gezira's filters as stages: a pixel asks for the colour at a point, a filter turns one ask into several with weights (`AskBilinear`, `AskBlur5`), and the answers are added up once, by pixel (`Answer`). gezira's filter wraps a texture, sends it points and counts the colours back in fours or fives; here a blur of a blur of a filter is three stages in a row, the pixels may come in any order, and the whole lowers to the GPU. The colours are gezira's to the last bit for one filter; where gezira holds each filter's sum between 0 and 1, this holds none, so the bicubic, whose weights go below nothing, is not here, nor the wider blurs | 52 |
 | [patch.nl](patch.nl) | mesh gradients: a Coons patch cut in two until a piece lies within a pixel, the pieces summed per pixel. Exact, and slow | 46 |
 | [text.nl](text.nl) | text layout: word widths by a backwards running sum, greedy line breaking, placement and clipping of the glyph outlines | 45 |
 

@@ -164,7 +164,7 @@ sideBySide first second painting =
 
 kernel : Kernel -> List String -> Step
 kernel aKernel params painting =
-    if not (isMap aKernel) then
+    if not (Ir.isMap aKernel) then
         Err ("'" ++ aKernel.name ++ "' is not a map kernel (one output per input, no carried state)")
 
     else if List.length painting.values /= aKernel.inputWidth then
@@ -225,47 +225,6 @@ own number name =
 emitted : Int -> Int -> String
 emitted number slot =
     own number ("out" ++ String.fromInt slot)
-
-
-{-| Whether a kernel gives one token for each it takes, and keeps and feeds nothing.
--}
-isMap : Kernel -> Bool
-isMap aKernel =
-    let
-        isEmit statement =
-            case statement of
-                Emit _ ->
-                    True
-
-                _ ->
-                    False
-
-        keepsOrFeeds statement =
-            case statement of
-                Feed _ ->
-                    True
-
-                TailFeed _ ->
-                    True
-
-                Assign _ _ ->
-                    True
-
-                SetState _ _ ->
-                    True
-
-                _ ->
-                    False
-    in
-    case List.reverse aKernel.body of
-        last :: before ->
-            List.isEmpty aKernel.prologue
-                && List.isEmpty aKernel.flush
-                && isEmit last
-                && not (List.any (\statement -> isEmit statement || keepsOrFeeds statement) (Ir.allStatements before))
-
-        [] ->
-            False
 
 
 {-| What a pipeline gives a stage for its parameters, as WGSL over the pipeline's own.

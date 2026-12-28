@@ -101,7 +101,9 @@ the order they run:
 - [Derivative](src/Umgeni/Pass/Derivative.elm), only if asked: the library
   rewritten as its own derivative, every token carrying how it changes.
 - [Fuse](src/Umgeni/Pass/Fuse.elm): a pipeline's kernels gathered into runs
-  that hand tokens straight to one another.
+  that hand tokens straight to one another. A `DupZip` of two rows of maps
+  (kernels that give one token for each they take, and keep nothing) is such
+  a run too: the token is copied, and each row works on its own copy.
 - [Fold](src/Umgeni/Pass/Fold.elm), [Share](src/Umgeni/Pass/Share.elm),
   [Prune](src/Umgeni/Pass/Prune.elm): constants worked out, what is worked
   out twice named once, what nothing reads dropped.
@@ -218,7 +220,11 @@ cd umgeni && elm make src/Main.elm --output=build/umgeni.js    # by hand; `ask` 
 - The parser names the line of a mistake, not the column.
 - The GPU lowering takes only pipelines that group and reduce by `+`; most
   of gezira is refused. WebAssembly leaves kernels with a prologue, and
-  `DupCat` and `DupZip`, to JavaScript.
+  `DupCat` and any `DupZip` that is not of maps, to JavaScript.
+- A grid on the GPU gives every cell, summed into or not, and takes a key's
+  whole part as its cell; the CPU gives the groups that have a token, by the
+  key's value. A pipeline that is to mean the same on both keys by pixel and
+  follows its sum with a kernel that drops what nothing was added to.
 - `Substitute` is still the hardest reading here, with the WebAssembly
   writer and its hand-written sort next.
 
